@@ -78,17 +78,14 @@ About the options in the command:
 
 ## 3. The model check
 
-The model guidance in `moda-skill/assets/models.json` lists Claude models only. With an OpenAI
-model, `$moda-skill start` stops and says the model is not in the guidance. Reply that you want to
-continue with the current model, for example:
+`$moda-skill start` reads the model and effort from the Codex session record
+(`~/.codex/sessions/<date>/rollout-*.jsonl`), so the check does not depend on what the agent says
+about itself. `gpt-6-astra` at effort `high` is the tested configuration and passes. A model that
+`moda-skill/assets/models.json` does not list yet is noted in one line and the run continues.
 
-```text
-Continue with the current model (openai.gpt-6-astra, effort high).
-```
-
-![Codex stops at the model check and asks whether to continue](../img/en/guides/codex-model-check.png)
-
-The decision is recorded in the run's notes.
+The run stops only for a known weaker model (for example a `mini` model) or an effort below
+`high`. Change it with `/model` and start again, or reply that you want to continue anyway; the
+decision is recorded in the run's notes.
 
 ## 4. Start the assessment
 

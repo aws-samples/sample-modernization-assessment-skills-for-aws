@@ -1,16 +1,28 @@
 {
  "schema_version": "1.0",
- "updated": "2026-11-09",
- "note": "Model guidance for the assessment. Tiers are matched on the model id (case-insensitive substring), so new versions of a family are classified without editing this file. Update `recommended` when a newer frontier model is available in the client.",
+ "updated": "2026-12-01",
+ "note": "Model guidance for the assessment. `moda.py model-check` reads the model and effort from the client's own session records (Kiro CLI session.json, Claude Code transcript, Codex rollout) and matches the id against the tiers below. A marker matches a whole id segment, and size markers (unsuitable, then reduced) win over family markers, so new versions of a family are classified without editing this file. A model that matches no tier is reported as not in the guidance and the run continues. Update `recommended_by_client` when a newer frontier model is tested in a client.",
  "recommended": [
   "claude-opus-5.5"
  ],
+ "recommended_by_client": {
+  "kiro-cli": [
+   "claude-opus-5.5"
+  ],
+  "claude-code": [
+   "claude-opus-5-5"
+  ],
+  "codex": [
+   "gpt-6-astra"
+  ]
+ },
  "tiers": {
   "frontier": {
    "match": [
-    "opus"
+    "opus",
+    "gpt-6"
    ],
-   "effect": "full quality: interpretation of findings, diagram redraw, recommendations and localization behave as designed"
+   "effect": "full quality: interpretation of findings, recommendations and localization behave as designed (tested: claude-opus-5.5 on Kiro CLI and Claude Code, gpt-6-astra on Codex)"
   },
   "reduced": {
    "match": [
@@ -32,6 +44,6 @@
  },
  "effort": {
   "recommended": "high",
-  "note": "On Kiro CLI the per-model effort setting (`chat.modelDefaults.<model>.output_config.effort`) matters almost as much as the model; keep it at high or xhigh for the analysis stages."
+  "note": "Effort matters almost as much as the model; keep it at high or xhigh for the analysis stages. Kiro CLI: /model, then the effort setting (`chat.modelDefaults.<model>.output_config.effort`). Claude Code: /effort. Codex: /model or `-c model_reasoning_effort=high`."
  }
 }

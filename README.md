@@ -320,9 +320,9 @@ Choose the model with `/model` (Kiro, Claude Code) or `-m` (Codex). In Kiro CLI,
 effort set for the model in `~/.kiro/settings/cli.json`
 (`chat.modelDefaults.<model>.output_config.effort`). The model tiers are listed in
 [skills/moda-skill/assets/models.json](skills/moda-skill/assets/models.json). Codex was tested with
-`openai.gpt-6-astra` at effort high. OpenAI models are not in the model guidance, so
-`$moda-skill start` asks you to confirm before it continues; the test run still produced a Final
-report.
+`openai.gpt-6-astra` at effort high, which the guidance lists in the recommended tier. The check
+reads the model and effort from the client's own session records, not from what the agent reports.
+A model the guidance does not list yet is noted and the run continues.
 
 ### Useful follow-up prompts
 

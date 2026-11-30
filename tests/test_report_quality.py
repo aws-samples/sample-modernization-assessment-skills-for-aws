@@ -4,7 +4,9 @@ import argparse
 import hashlib
 import importlib.util
 import json
+import os
 from pathlib import Path
+import re
 import sys
 import tempfile
 import unittest
@@ -546,16 +548,70 @@ class ModelGuidance(unittest.TestCase):
         self.assertEqual(moda.model_tier("claude-sonnet-4.6"), "reduced")
         self.assertEqual(moda.model_tier("claude-haiku-4.5"), "unsuitable")
         self.assertEqual(moda.model_tier("something-new"), "unknown")
+        self.assertEqual(moda.model_tier("openai.gpt-6-astra"), "frontier")
+        self.assertEqual(moda.model_tier("gpt-6-mini"), "unsuitable", "a size marker wins over a family marker")
+        self.assertEqual(moda.model_tier("gemini-3-pro"), "unknown", "markers match whole id segments: mini is not in gemini")
         self.assertTrue(moda.model_check("claude-opus-5.5", "high", "kiro-cli")["ok"])
         low = moda.model_check("claude-sonnet-4.6", "high", "kiro-cli")
         self.assertFalse(low["ok"]); self.assertIn("claude-opus-5.5", low["message"]); self.assertIn("shallower", low["message"])
         effort = moda.model_check("claude-opus-5.5", "medium", "kiro-cli")
         self.assertFalse(effort["ok"]); self.assertIn("Effort is 'medium'", effort["message"])
-        run = run_python(str(ROOT / "skills/moda-skill/scripts/moda.py"), "model-check", "--model", "claude-sonnet-4.6", capture_output=True, text=True)
-        self.assertEqual(run.returncode, 3)
+        self.assertIn("/effort high", moda.model_check("claude-opus-5-5", "low", "claude")["message"], "the effort hint names the client's own command")
+        new = moda.model_check("brand-new-model", "high", "codex")
+        self.assertTrue(new["ok"], "a model the guidance does not list yet is not a reason to stop")
+        self.assertIn("not in the model guidance yet", new["message"]); self.assertIn("gpt-6-astra", new["message"])
+        self.assertTrue(moda.model_check("openai.gpt-6-astra", "high", "codex")["ok"])
         kit = load("rq_kit2", "skills/aws-modernization-pathway/scripts/report_kit.py")
         self.assertEqual(kit.model_tier("claude-sonnet-4.6"), "reduced")
+        self.assertEqual(kit.model_tier("claude-opus-5-5, claude-haiku-4-5"), "frontier", "a side model does not lower the run's tier")
         self.assertEqual(kit.MODEL_RECOMMENDED, moda.MODELS["recommended"][0], "report_kit and models.json agree on the recommended model")
+        self.assertEqual({t: set(f) for t, f in kit.MODEL_TIERS.items()}, {t: set(v["match"]) for t, v in moda.MODELS["tiers"].items()},
+                         "report_kit and models.json agree on the tiers")
+
+    def test_model_and_effort_come_from_the_session_records(self):
+        moda = load("rq_moda_sessions", "skills/moda-skill/scripts/moda.py")
+        with tempfile.TemporaryDirectory() as tmp:
+            home, project = Path(tmp) / "home", Path(tmp) / "project"
+            project.mkdir()
+            lines = lambda *records: "\n".join(json.dumps(r) for r in records) + "\n"
+            claude = home / ".claude/projects" / re.sub(r"[^A-Za-z0-9]", "-", str(project.resolve()))
+            claude.mkdir(parents=True)
+            (claude / "s1.jsonl").write_text(lines(
+                {"type": "api-request", "querySource": "repl_main_thread", "params": {"model": "global.anthropic.claude-opus-5-5", "output_config": {"effort": "medium"}}},
+                {"type": "assistant", "message": {"model": "claude-opus-5-5"}},
+                {"type": "api-request", "querySource": "side_question", "params": {"model": "claude-haiku-4-5", "output_config": {"effort": "low"}}},
+                {"type": "api-request", "querySource": "repl_main_thread", "params": {"output_config": {"effort": "xhigh"}}}), encoding="utf-8")
+            self.assertEqual(moda.claude_session_model(project, home), ("claude-opus-5-5", "xhigh"), "the last main-thread request wins")
+            day = home / ".codex/sessions/2026/12/01"
+            day.mkdir(parents=True)
+            (day / "rollout-a.jsonl").write_text(lines(
+                {"type": "session_meta", "payload": {"id": "a", "cwd": str(project)}},
+                {"type": "turn_context", "payload": {"model": "openai.gpt-6-astra", "effort": "high"}}), encoding="utf-8")
+            (day / "rollout-b.jsonl").write_text(lines(
+                {"type": "session_meta", "payload": {"id": "b", "cwd": str(project), "source": {"subagent": {"thread_spawn": {"parent_thread_id": "a"}}}}},
+                {"type": "turn_context", "payload": {"model": "gpt-5.4-mini", "effort": "low"}}), encoding="utf-8")
+            (day / "rollout-c.jsonl").write_text(lines(
+                {"type": "session_meta", "payload": {"id": "c", "cwd": str(Path(tmp) / "elsewhere")}},
+                {"type": "turn_context", "payload": {"model": "gpt-5.4-mini", "effort": "low"}}), encoding="utf-8")
+            self.assertEqual(moda.codex_session_model(project, home), ("openai.gpt-6-astra", "high"), "sub-agent and other-folder rollouts are skipped")
+            for name, workspace, model, effort, stamp in (("sess_home", str(home), "claude-opus-5.5", "medium", "2026-12-01T09:00:00Z"),
+                                                          ("sess_here", str(project), "claude-opus-5.5", "high", "2026-12-01T08:00:00Z"),
+                                                          ("sess_empty", str(project), None, None, "2026-12-01T10:00:00Z")):
+                folder = home / ".kiro/sessions/h" / name
+                folder.mkdir(parents=True)
+                (folder / "session.json").write_text(json.dumps({"workspacePaths": [workspace], "modelId": model, "effortLevel": effort, "lastModifiedAt": stamp}), encoding="utf-8")
+            self.assertEqual(moda.kiro_session_model(project, home), ("claude-opus-5.5", "high"),
+                             "the folder's own session wins over a newer one in a parent folder; a session without a model is skipped")
+            script = str(ROOT / "skills/moda-skill/scripts/moda.py")
+            env = {**os.environ, "HOME": str(home)}
+            recorded = run_python(script, "model-check", "--client", "codex", "--model", "gpt-6", "--effort", "low", "--project-root", str(project), "--json",
+                                  capture_output=True, text=True, env=env)
+            self.assertEqual(recorded.returncode, 0, recorded.stdout + recorded.stderr)
+            self.assertEqual(json.loads(recorded.stdout)["source"], "session record", "the record wins over what the agent reports")
+            reported = run_python(script, "model-check", "--client", "codex", "--model", "claude-sonnet-4.6", "--project-root", str(Path(tmp) / "elsewhere-too"),
+                                  capture_output=True, text=True, env=env)
+            self.assertEqual(reported.returncode, 3)
+            self.assertIn("as reported by the agent", reported.stdout)
 
 
 class LocalizationLabels(unittest.TestCase):

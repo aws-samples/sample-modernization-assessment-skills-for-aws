@@ -288,8 +288,8 @@ Codex에서는 `$` 접두사를 씁니다(`$moda-skill start ...`). "prepare mod
 낮은 모델로 만든 보고서에는 그 사실이 표시됩니다. 모델은 `/model`(Kiro, Claude Code)이나 `-m`(Codex)으로 선택합니다.
 Kiro CLI에서는 `~/.kiro/settings/cli.json`에 설정된 모델별 effort(`chat.modelDefaults.<model>.output_config.effort`)도
 확인해 주세요. 모델 등급은 [skills/moda-skill/assets/models.json](skills/moda-skill/assets/models.json)에 정의되어 있습니다.
-Codex는 `openai.gpt-6-astra`(effort high)로 테스트했습니다. OpenAI 모델은 모델 기준에 없어서 `$moda-skill start`가 계속할지
-먼저 묻고, 테스트에서는 이 상태로도 Final 보고서까지 만들어졌습니다.
+Codex는 `openai.gpt-6-astra`(effort high)로 테스트했고, 모델 기준에서도 권장 등급으로 분류됩니다. 모델과 effort는
+에이전트가 말하는 값이 아니라 각 도구의 세션 기록에서 읽습니다. 모델 기준에 아직 없는 모델이면 안내만 하고 평가를 계속합니다.
 
 ### 평가 후 활용할 만한 요청
 

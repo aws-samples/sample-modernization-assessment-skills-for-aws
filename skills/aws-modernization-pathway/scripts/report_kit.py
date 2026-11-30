@@ -648,16 +648,22 @@ def run_metadata_rows(meta):
     return rows
 
 
-MODEL_TIERS = {"frontier": ("opus",), "reduced": ("sonnet", "fable"), "unsuitable": ("haiku", "nova-lite", "nova-micro", "mini", "flash")}
-MODEL_RECOMMENDED = "claude-opus-5.5"  # keep in step with skills/moda-skill/assets/models.json
+# Keep in step with skills/moda-skill/assets/models.json; checked in order, so a size marker wins over a family marker.
+MODEL_TIERS = {"unsuitable": ("haiku", "nova-lite", "nova-micro", "mini", "flash"), "reduced": ("sonnet", "fable"), "frontier": ("opus", "gpt-6")}
+MODEL_RECOMMENDED = "claude-opus-5.5"
 
 
 def model_tier(model_id):
-    text = (model_id or "").lower()
-    for tier, families in MODEL_TIERS.items():
-        if any(f in text for f in families):
-            return tier
-    return "unknown"
+    """unsuitable, reduced, frontier or unknown; a marker matches a whole id segment (`mini` is not in `gemini`).
+    A comma-separated list (every model a run used, side models included) takes the strongest tier in it."""
+    def one(text):
+        for tier, families in MODEL_TIERS.items():
+            if any(re.search(r"(?<![a-z0-9])" + re.escape(f) + r"(?![a-z0-9])", text) for f in families):
+                return tier
+        return "unknown"
+    rank = ("frontier", "unknown", "reduced", "unsuitable")
+    tiers = [one(part.strip().lower()) for part in (model_id or "").split(",") if part.strip()] or ["unknown"]
+    return min(tiers, key=rank.index)
 
 
 def fmt_breakdown(breakdown):

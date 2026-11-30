@@ -71,7 +71,9 @@ command, start `claude` without the flag and expect to confirm many read command
 ## 3. Set the model and effort
 
 Choose Opus with `/model`. The assessment is tested at effort `high` or above; set it with
-`--effort high` (or `xhigh`) at start, or with `effortLevel` in `~/.claude/settings.json`.
+`/effort high` (or `xhigh`) in the session, `--effort high` at start, or `effortLevel` in
+`~/.claude/settings.json`. The model check reads the effort of the session's latest request from
+the transcript, so it reports what Claude Code actually sent.
 
 ## 4. Start the assessment
 

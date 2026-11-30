@@ -68,8 +68,10 @@ claude --dangerously-skip-permissions --effort xhigh
 
 ## 3. 모델과 effort 설정
 
-`/model`로 Opus를 선택합니다. 이 평가는 effort `high` 이상에서 테스트했습니다. 시작할 때
-`--effort high`(또는 `xhigh`)를 지정하거나, `~/.claude/settings.json`의 `effortLevel`로 설정합니다.
+`/model`로 Opus를 선택합니다. 이 평가는 effort `high` 이상에서 테스트했습니다. 세션 안에서
+`/effort high`(또는 `xhigh`)를 입력하거나, 시작할 때 `--effort high`를 지정하거나,
+`~/.claude/settings.json`의 `effortLevel`로 설정합니다. 모델 확인은 대화 기록에서 세션의 마지막 요청에 쓰인
+effort를 읽으므로, Claude Code가 실제로 보낸 값을 알려 줍니다.
 
 ## 4. 평가 시작
 
