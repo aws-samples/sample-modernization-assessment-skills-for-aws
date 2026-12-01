@@ -64,11 +64,21 @@ arrows or make up topology. If workload relationships remain unavailable after e
 - A header (an eyebrow with the state, account, regions and collection date, the title, a one-line subtitle) and a
   legend strip under a hairline explain every mark drawn: connector styles, card states, the SPOF ring, aggregate
   (×N) cards, external components (`external: true`, grey card), public and private subnets, bands and frames.
-- A graph is one drawing unless it has more than 60 components or its layout is larger than 1,960 x 1,800 px; then
-  it is drawn as two or three views in the same SVG, one under the other ("View 1: VPC ...", "View 2: Regional
-  services"), cut along the top-level groups at the place that leaves the fewest connectors between views. A connector
-  to a component of another view is a chip under the component ("→ Secrets Manager · View 2"), not a line across the
-  drawing. When every cut would leave more than 30% of the connectors between views, the graph stays one drawing.
+- Every drawing is laid out for the report's fixed 1,200 px content column and shown there at 1:1 (12 px names stay
+  12 px): rows of AZ columns, VPCs and cards wrap to that width, and a services panel with a row to itself takes as many
+  card columns as fit. 1,200 px fits every common desktop browser window (1,280 px and wider) without a scroll bar.
+- A graph is one drawing unless it has more than 60 components or is taller than 1,800 px at that width; then it is
+  drawn as views: one per VPC (the busiest first), then the services and other groups of each region ("View 2: VPC
+  shop-vpc 10.70.0.0/16", "View 5: Regional services · Region us-east-1"). A connector to a component of another view
+  is a chip under the component ("→ Secrets Manager · View 5"), not a line across the drawing. A graph with one VPC
+  stays one drawing when more than 30% of its connectors would run between the views.
+- When the scope holds two or more VPCs or any connection between networks, diagram.py adds a network overview
+  (`overview` in the graph), drawn as View 1: a card per VPC (name, CIDR, AZ and subnet counts, internet and NAT
+  gateways), a hub per transit gateway (its shared default route table noted), the customer gateways and Direct
+  Connect links, and one connector per VPC peering, transit gateway attachment, VPN connection and Direct Connect
+  virtual interface. A connector no route table of the VPC uses is dashed grey ("peering, no route"); a peer VPC in
+  another account is an external card.
+- The `.aws.svg` file stacks the views; the report shows one at a time, picked with chips (CSS only), and prints all.
   `diagram-qa.json` records the views.
 - Grouping resources wrap what they apply to: a security group attachment is a red dashed frame around the attached
   component, a target group whose registered components sit in one zone (the services and pods registered in it, in

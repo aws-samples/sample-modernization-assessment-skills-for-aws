@@ -59,7 +59,10 @@ TYPE_LABEL = {"ec2.instance": "EC2 instance", "ec2.nat-gateway": "NAT gateway", 
               "opensearch.domain": "OpenSearch domain", "kinesis.stream": "Kinesis stream", "stepfunctions.state-machine": "Step Functions state machine",
               "apigateway.rest-api": "API Gateway", "apigatewayv2.api": "API Gateway", "cloudfront.distribution": "CloudFront distribution",
               "cognito.user-pool": "Cognito user pool", "kafka.cluster": "MSK cluster", "redshift.cluster": "Redshift cluster", "bedrock.agent": "Bedrock agent",
-              "bedrock.knowledge-base": "Bedrock knowledge base", "sagemaker.endpoint": "SageMaker endpoint", "cloudwatch.dashboard": "CloudWatch dashboard"}
+              "bedrock.knowledge-base": "Bedrock knowledge base", "sagemaker.endpoint": "SageMaker endpoint", "cloudwatch.dashboard": "CloudWatch dashboard",
+              "ec2.vpc-peering": "VPC peering", "ec2.transit-gateway-attachment": "TGW attachment", "ec2.customer-gateway": "Customer gateway",
+              "ec2.vpn-connection": "VPN connection", "directconnect.connection": "Direct Connect connection",
+              "directconnect.gateway": "Direct Connect gateway", "directconnect.virtual-interface": "Direct Connect VIF"}
 # Default edge labels for the inventory's relationship names.
 RELATION_LABEL = {"member": "cluster member", "member_of": "member of", "associated_with": "associated with", "registered_target": "registered target", "routes_to": "routes to",
                   "configured_target": "configured target", "configured_dead_letter": "dead-letter queue",
@@ -319,7 +322,8 @@ def graph_from_inventory(inventory, scope=None):
         group(f"region-{region}", f"Region {region}", "region")
     for vpc in [r for r in resources if r["type"] == "ec2.vpc"]:
         cidr = vpc["attributes"].get("CidrBlock", "")
-        group(vpc["native_id"], f"VPC {name_tag(vpc) or vpc['native_id']} {cidr}".strip(), "vpc", f"region-{vpc['region']}", [vpc["id"]])
+        title = f"VPC {name_tag(vpc)}" if name_tag(vpc) else "Default VPC" if vpc["attributes"].get("IsDefault") else f"VPC {vpc['native_id']}"
+        group(vpc["native_id"], f"{title} {cidr}".strip(), "vpc", f"region-{vpc['region']}", [vpc["id"]])
     routed_public, have_routes = public_subnets(inventory)
     for sub in subnets.values():
         a = sub["attributes"]
@@ -330,10 +334,16 @@ def graph_from_inventory(inventory, scope=None):
         public = sub["native_id"] in routed_public if have_routes else bool(a.get("MapPublicIpOnLaunch"))
         gid = group(sub["native_id"], f"{'Public' if public else 'Private'} subnet {name_tag(sub) or sub['native_id']} {a.get('CidrBlock', '')}".strip(), "subnet", az_id, [sub["id"]])
         groups[gid]["public"] = public
-    services_group = {region: group(f"services-{region}", "Regional services", "services", f"region-{region}") for region in regions}
+    class Services(dict):
+        """Regional services group of a region; resources of no region (CloudFront, Route 53, global Web ACLs) go to one
+        Global services group, made when the first one is placed."""
+        def __missing__(self, region):
+            self[region] = group("services-global", "Global services", "services")
+            return self[region]
+    services_group = Services({region: group(f"services-{region}", "Regional services", "services", f"region-{region}") for region in regions})
 
     def vpc_group(vpc, region):
-        return vpc if vpc and vpc in groups else services_group.get(region, f"region-{region}")
+        return vpc if vpc and vpc in groups else services_group[region]
 
     def subnet_or_vpc(subnet_ids, vpc, region):
         found = sorted(s for s in set(subnet_ids) if s in subnets)
@@ -359,6 +369,8 @@ def graph_from_inventory(inventory, scope=None):
             for att in r["attributes"].get("Attachments", []):
                 if att.get("InstanceId") in by_native:
                     attached[att["InstanceId"]].append(r["id"])
+        elif r["type"] == "ec2.transit-gateway-attachment" and r["attributes"].get("ResourceType") != "vpc" and r["attributes"].get("TransitGatewayId") in by_native:
+            attached[r["attributes"]["TransitGatewayId"]].append(r["id"])  # VPN, Direct Connect and peering attachments: on the hub's card
     vpc_names = [name_tag(r) for r in resources if r["type"] == "ec2.vpc" and name_tag(r)]
     db_roles = {}
     for r in resources:
@@ -378,10 +390,10 @@ def graph_from_inventory(inventory, scope=None):
     aggregates = defaultdict(list)
     for r in resources:
         a, kind, region = r["attributes"], r["type"], r["region"]
-        if kind in {"ec2.vpc", "ec2.subnet"} or (kind == "ec2.volume" and any(r["id"] in v for v in attached.values())):
+        if kind in {"ec2.vpc", "ec2.subnet"} or (kind in {"ec2.volume", "ec2.transit-gateway-attachment"} and any(r["id"] in v for v in attached.values())):
             continue
         if kind in AGGREGATE:
-            where = vpc_group(a.get("VpcId"), region) if a.get("VpcId") else services_group.get(region)
+            where = vpc_group(a.get("VpcId"), region) if a.get("VpcId") else services_group[region]
             aggregates[(kind, where)].append(r["id"])
             continue
         name = name_tag(r) or r["name"]
@@ -409,6 +421,10 @@ def graph_from_inventory(inventory, scope=None):
             where = subnet_or_vpc(group_subnets, subnet_group.get("VpcId"), region) if len([x for x in group_subnets if x in subnets]) > 1 else vpc_group(subnet_group.get("VpcId"), region)
         elif kind in {"ec2.internet-gateway"}:
             where = vpc_group(next((x.get("VpcId") for x in a.get("Attachments", [])), None), region)
+        elif kind == "ec2.vpn-gateway":
+            where = vpc_group(next((x.get("VpcId") for x in a.get("VpcAttachments") or [] if x.get("State") == "attached"), None), region)
+        elif kind == "ec2.transit-gateway-attachment":
+            where = vpc_group(a.get("ResourceId"), region)
         elif kind == "ec2.vpc-endpoint":
             where = vpc_group(a.get("VpcId"), region)
             if name == a.get("ServiceName"):
@@ -416,14 +432,14 @@ def graph_from_inventory(inventory, scope=None):
         elif kind == "lambda.function":
             where = subnet_or_vpc((a.get("VpcConfig") or {}).get("SubnetIds") or [], (a.get("VpcConfig") or {}).get("VpcId"), region)
         elif kind == "ecs.cluster":
-            where = services_group.get(region)
+            where = services_group[region]
         elif kind in {"elasticache.replication-group", "elasticache.cluster"}:
             # in the VPC of its cache nodes' security groups (the replication group itself records no VPC)
             clusters = [r] if kind == "elasticache.cluster" else [ctx["by_native"].get(m) for m in a.get("MemberClusters") or []]
             sgs = [sg.get("SecurityGroupId") for c in clusters if c for sg in c["attributes"].get("SecurityGroups") or []]
             where = vpc_group(next((ctx["by_native"][x]["attributes"].get("VpcId") for x in sgs if x in ctx["by_native"]), None), region)
         else:
-            where = services_group.get(region, f"region-{region}")
+            where = services_group[region]
         if str(name).startswith("arn:"):
             name = re.split(r"[:/]", str(name))[-1]  # an SNS topic or other resource known by its ARN: its name
         node_ids = [r["id"]] + attached.get(r["native_id"], [])
@@ -481,6 +497,22 @@ def graph_from_inventory(inventory, scope=None):
                           "group": services_group[region], "state": "declared", "resource_ids": [], "stack_resources": keys})
     if scope:
         account_for_stack_resources(nodes, groups, resources, scope, services_group, regions[0])
+    # Many endpoints in one VPC (an account-wide scope often has twenty or more) are one card: their kinds and services
+    # are on it, every resource ID kept.
+    endpoints = defaultdict(list)
+    for n in nodes:
+        if n["type"] == "ec2.vpc-endpoint":
+            endpoints[n["group"]].append(n)
+    for where, members in endpoints.items():
+        if len(members) <= MAX_ENDPOINT_CARDS:
+            continue
+        rids = sorted(rid for n in members for rid in n["resource_ids"])
+        kinds = defaultdict(int)
+        for rid in rids:
+            kinds[str((ctx["by_id"].get(rid) or {}).get("attributes", {}).get("VpcEndpointType") or "other").lower()] += 1
+        nodes[:] = [n for n in nodes if n not in members]
+        nodes.append({"id": f"vpce-{where}", "label": f"VPC endpoints × {len(rids)}", "detail": facts(*(f"{k} {v}" for k, v in sorted(kinds.items()))),
+                      "service": "ec2", "type": "ec2.vpc-endpoint", "group": where, "state": "observed", "resource_ids": rids})
     index = {rid: n["id"] for n in nodes for rid in n["resource_ids"]}
     for g in groups.values():
         for rid in g["resource_ids"]:
@@ -505,9 +537,170 @@ def graph_from_inventory(inventory, scope=None):
                                    "state": "observed_configuration", "evidence_ids": sorted(set(evidence))})
     used = {n["group"] for n in nodes} | {g["parent"] for g in groups.values() if g["parent"]}
     group_list = [g for g in groups.values() if g["id"] in used or g["resource_ids"]]
-    return {"title": "Current architecture from observed configuration", "eyebrow": context_line(inventory), "subtitle": AS_IS_SUBTITLE,
-            "aggregation": "Nodes are placed by recorded subnet, AZ or VPC; aggregate nodes keep every resource ID. Edges are configured relationships, not traffic.",
-            "groups": group_list, "nodes": nodes, "edges": list(edges.values())}
+    graph = {"title": "Current architecture from observed configuration", "eyebrow": context_line(inventory), "subtitle": AS_IS_SUBTITLE,
+             "aggregation": "Nodes are placed by recorded subnet, AZ or VPC; aggregate nodes keep every resource ID. Edges are configured relationships, not traffic.",
+             "groups": group_list, "nodes": nodes, "edges": list(edges.values())}
+    overview = network_overview(resources, routed_public)
+    if overview:
+        graph["overview"] = overview
+    return graph
+
+
+MAX_ENDPOINT_CARDS = 6   # more VPC endpoints than this in one VPC are drawn as one card
+
+
+# The network overview: drawn before the VPC views when the scope holds two or more VPCs or a connection between networks.
+OVERVIEW_TRIGGERS = ("ec2.vpc-peering", "ec2.transit-gateway", "ec2.vpn-connection", "directconnect.connection")
+
+
+def network_overview(resources, public):
+    """A small graph of the networks and how they connect: a card per VPC (name, CIDR, AZ and subnet counts, internet
+    and NAT gateways), a hub per transit gateway, the customer gateways and Direct Connect links, and one connector per
+    VPC peering, transit gateway attachment, VPN connection and Direct Connect virtual interface. A peering or attachment
+    that no route table of the VPC sends traffic over is dashed (state no_route); a peering to a VPC outside the scope
+    ends at an external VPC card. None when the scope holds one VPC and no connection."""
+    by_type = defaultdict(list)
+    for r in resources:
+        by_type[r["type"]].append(r)
+    vpcs = {r["native_id"]: r for r in by_type["ec2.vpc"]}
+    if len(vpcs) < 2 and not any(by_type[t] for t in OVERVIEW_TRIGGERS):
+        return None
+    routes, subnets = defaultdict(list), defaultdict(list)
+    for table in by_type["ec2.route-table"]:
+        routes[table["attributes"].get("VpcId")] += [x for x in table["attributes"].get("Routes") or [] if x.get("State", "active") == "active"]
+    for sub in by_type["ec2.subnet"]:
+        subnets[sub["attributes"].get("VpcId")].append(sub)
+    igw = {x.get("VpcId") for r in by_type["ec2.internet-gateway"] for x in r["attributes"].get("Attachments") or []}
+    nat = defaultdict(int)
+    for r in by_type["ec2.nat-gateway"]:
+        if r["attributes"].get("State", "available") == "available":
+            nat[r["attributes"].get("VpcId")] += 1
+    groups, nodes, edges, node_of = {}, [], [], {}
+
+    def region_group(region):
+        gid = f"ov-region-{region}"
+        groups.setdefault(gid, {"id": gid, "label": f"Region {region}", "kind": "region", "parent": None, "resource_ids": []})
+        return gid
+
+    def add(key, node):
+        node_of[key] = node["id"]
+        nodes.append(node)
+        return node["id"]
+
+    def edge(source, target, label, state="observed_configuration", ids=()):
+        edges.append({"id": f"ov-e{len(edges) + 1}", "source": source, "target": target, "label": label, "state": state, "resource_ids": sorted(ids)})
+
+    def routes_to(vpc, key, value):
+        return any(x.get(key) == value for x in routes.get(vpc, []))
+
+    for vid, v in vpcs.items():
+        a = v["attributes"]
+        subs = subnets.get(vid, [])
+        zones = {s["attributes"].get("AvailabilityZone") for s in subs} - {None}
+        exposed = sum(1 for s in subs if s["native_id"] in public)
+        detail = facts(a.get("CidrBlock"), f"{len(zones)} AZ" if zones else "",
+                       f"{len(subs)} subnets" + (f" ({exposed} public)" if exposed else "") if subs else "no subnets",
+                       "IGW" if vid in igw else "", f"NAT ×{nat[vid]}" if nat.get(vid) else "", vid)
+        label = f"VPC {name_tag(v)}" if name_tag(v) else "Default VPC" if a.get("IsDefault") else f"VPC {vid}"
+        add(vid, {"id": f"ov-{vid}", "label": label, "detail": detail, "detail_lines": 3, "service": "vpc", "type": "ec2.vpc",
+                  "group": region_group(v["region"]), "state": "observed", "resource_ids": [v["id"]]})
+
+    def vpc_node(vid, info, region):
+        """The card of a VPC in the scope, or an external card for one outside it (another account or region)."""
+        if vid in node_of:
+            return node_of[vid]
+        where = " · ".join(x for x in (f"account {info.get('OwnerId')}" if info.get("OwnerId") else "", info.get("Region") or "") if x)
+        return add(vid, {"id": f"ov-{vid}", "label": f"VPC {vid}", "detail": facts(info.get("CidrBlock"), where or "outside the scope"), "service": "vpc",
+                         "type": "ec2.vpc", "external": True, "state": "observed", "resource_ids": []})
+
+    for pcx in by_type["ec2.vpc-peering"]:
+        a = pcx["attributes"]
+        if ((a.get("Status") or {}).get("Code") or "active") not in {"active", "provisioning", "pending-acceptance"}:
+            continue
+        req, acc = a.get("RequesterVpcInfo") or {}, a.get("AccepterVpcInfo") or {}
+        source, target = vpc_node(req.get("VpcId"), req, pcx["region"]), vpc_node(acc.get("VpcId"), acc, pcx["region"])
+        sides = [vid for vid in (req.get("VpcId"), acc.get("VpcId")) if vid in vpcs]
+        routed = [vid for vid in sides if routes_to(vid, "VpcPeeringConnectionId", pcx["native_id"])]
+        state = "observed_configuration" if routed else "no_route"
+        label = "peering" if len(routed) == len(sides) else "peering, one-way routes" if routed else "peering, no route"
+        edge(source, target, label, state, [pcx["id"]])
+    tgw_ids = {}
+    for tgw in by_type["ec2.transit-gateway"]:
+        a, o = tgw["attributes"], tgw["attributes"].get("Options") or {}
+        shared = o.get("DefaultRouteTableAssociation") == "enable" and o.get("DefaultRouteTablePropagation") == "enable"
+        tgw_ids[tgw["native_id"]] = add(tgw["native_id"], {
+            "id": f"ov-{tgw['native_id']}", "label": f"Transit gateway {name_tag(tgw) or ''}".strip(), "service": "ec2", "type": "ec2.transit-gateway",
+            "detail": facts(f"ASN {o.get('AmazonSideAsn')}" if o.get("AmazonSideAsn") else "", "default route table shared" if shared else "", tgw["native_id"]),
+            "group": region_group(tgw["region"]), "state": "observed", "resource_ids": [tgw["id"]]})
+    attachments = [r for r in by_type["ec2.transit-gateway-attachment"] if (r["attributes"].get("State") or "available") in {"available", "pending", "modifying"}]
+    linked = set()
+    for att in attachments:
+        a = att["attributes"]
+        hub = tgw_ids.get(a.get("TransitGatewayId"))
+        if not hub or a.get("ResourceType") != "vpc":
+            continue
+        vid = a.get("ResourceId")
+        source = vpc_node(vid, {"OwnerId": a.get("ResourceOwnerId")}, att["region"])
+        linked.add((vid, a.get("TransitGatewayId")))
+        routed = vid not in vpcs or routes_to(vid, "TransitGatewayId", a.get("TransitGatewayId"))
+        edge(source, hub, "attachment" if routed else "attachment, no route", "observed_configuration" if routed else "no_route", [att["id"]])
+    for vid in vpcs:  # without the attachments listed (an older inventory), a route to a transit gateway still shows the link
+        for tid in sorted({x.get("TransitGatewayId") for x in routes.get(vid, []) if x.get("TransitGatewayId")}):
+            if tid in tgw_ids and (vid, tid) not in linked:
+                linked.add((vid, tid))
+                edge(node_of[vid], tgw_ids[tid], "route to TGW")
+    vgw_vpc = {r["native_id"]: next((x.get("VpcId") for x in r["attributes"].get("VpcAttachments") or [] if x.get("State") == "attached"), None)
+               for r in by_type["ec2.vpn-gateway"]}
+    cgws = {r["native_id"]: r for r in by_type["ec2.customer-gateway"]}
+    for vpn in by_type["ec2.vpn-connection"]:
+        a = vpn["attributes"]
+        if a.get("State") in {"deleted", "deleting"}:
+            continue
+        cid = a.get("CustomerGatewayId")
+        cgw = cgws.get(cid)
+        tunnels = a.get("VgwTelemetry") or []
+        up = sum(1 for t in tunnels if t.get("Status") == "UP")
+        if cid not in node_of:
+            info = (cgw or {}).get("attributes") or {}
+            add(cid, {"id": f"ov-{cid}", "label": f"Customer gateway {(name_tag(cgw) if cgw else None) or ''}".strip(), "service": "vpn", "type": "ec2.customer-gateway",
+                      "detail": facts(info.get("IpAddress"), f"ASN {info.get('BgpAsn')}" if info.get("BgpAsn") else "", cid), "external": True, "state": "observed",
+                      "resource_ids": [cgw["id"]] if cgw else []})
+        end = tgw_ids.get(a.get("TransitGatewayId")) or node_of.get(vgw_vpc.get(a.get("VpnGatewayId")))
+        if end:
+            edge(end, node_of[cid], f"VPN {up}/{len(tunnels)} tunnels up" if tunnels else "VPN", "observed_configuration" if up or not tunnels else "no_route", [vpn["id"]])
+    dxgws = {}
+    for gw in by_type["directconnect.gateway"]:
+        if gw["native_id"] in dxgws:
+            continue  # the same global gateway listed in every region
+        dxgws[gw["native_id"]] = add(gw["native_id"], {
+            "id": f"ov-{gw['native_id']}", "label": f"Direct Connect gateway {gw['attributes'].get('directConnectGatewayName') or ''}".strip(), "service": "directconnect",
+            "type": "directconnect.gateway", "detail": facts(f"ASN {gw['attributes'].get('amazonSideAsn')}" if gw["attributes"].get("amazonSideAsn") else "", gw["native_id"]),
+            "state": "observed", "resource_ids": [gw["id"]]})
+    for att in attachments:
+        a = att["attributes"]
+        if a.get("ResourceType") == "direct-connect-gateway" and a.get("ResourceId") in dxgws and a.get("TransitGatewayId") in tgw_ids:
+            edge(dxgws[a["ResourceId"]], tgw_ids[a["TransitGatewayId"]], "DX attachment", ids=[att["id"]])
+    connections = {}
+    for c in by_type["directconnect.connection"]:
+        a = c["attributes"]
+        if c["native_id"] in connections:
+            continue
+        connections[c["native_id"]] = add(c["native_id"], {
+            "id": f"ov-{c['native_id']}", "label": f"Direct Connect {a.get('connectionName') or ''}".strip(), "service": "directconnect", "type": "directconnect.connection",
+            "detail": facts(a.get("location"), a.get("bandwidth"), a.get("connectionState")), "external": True, "state": "observed", "resource_ids": [c["id"]]})
+    seen = set()
+    for vif in by_type["directconnect.virtual-interface"]:
+        a = vif["attributes"]
+        if vif["native_id"] in seen or a.get("connectionId") not in connections:
+            continue
+        seen.add(vif["native_id"])
+        end = dxgws.get(a.get("directConnectGatewayId")) or node_of.get(vgw_vpc.get(a.get("virtualGatewayId")))
+        if end:
+            edge(connections[a["connectionId"]], end, f"{a.get('virtualInterfaceType') or ''} VIF".strip(),
+                 "observed_configuration" if a.get("virtualInterfaceState") in {None, "available"} else "no_route", [vif["id"]])
+    if len(nodes) < 2:
+        return None
+    return {"title": "Network overview", "groups": list(groups.values()), "nodes": nodes, "edges": edges}
 
 
 AS_IS_SUBTITLE = ("Placement from the inventory (observed configuration); solid connectors are configured relationships, "
@@ -751,6 +944,10 @@ def account_for_stack_resources(nodes, groups, resources, scope, services_group,
 
 
 def validate_graph(graph):
+    if graph.get("overview"):
+        if not isinstance(graph["overview"], dict) or not graph["overview"].get("nodes"):
+            raise ValueError("overview must be a graph with nodes")
+        validate_graph(dict(graph["overview"], overview=None))
     groups = {g["id"]: g for g in graph.get("groups", [])}
     ids = [n["id"] for n in graph["nodes"]]
     edge_ids = [e["id"] for e in graph["edges"]]

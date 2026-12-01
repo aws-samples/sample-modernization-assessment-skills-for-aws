@@ -1394,11 +1394,13 @@ def render_inputs(svg_path):
 
 def zoom_figure(fig_id, svg, back, caption, svg_path=None):
     """A diagram that opens full screen when clicked and closes with the button, with CSS :target only (the report carries
-    no script). The enlarged view is twice the page width and scrolls. A drawing made by aws_diagram.py carries its render
+    no script). The enlarged view is twice the page width and scrolls. A drawing with several views shows one at a time
+    (report_kit.diagram_views). A drawing made by aws_diagram.py carries its render
     inputs, so a translated report redraws it from translated labels."""
     data = render_inputs(svg_path)
     attr = f' data-render="{data}"' if data else ""
-    return (f'<figure class="zoomable" id="{kit.esc(fig_id)}"{attr}><a class="zoom-open" href="#{kit.esc(fig_id)}" title="Click to enlarge">{svg}</a>'
+    drawing = kit.diagram_views(svg, fig_id, lambda part: f'<a class="zoom-open" href="#{kit.esc(fig_id)}" title="Click to enlarge">{part}</a>')
+    return (f'<figure class="zoomable" id="{kit.esc(fig_id)}"{attr}>{drawing}'
             f'<a class="zoom-close" href="#{kit.esc(back)}">Close</a><figcaption>{caption}</figcaption></figure>')
 
 

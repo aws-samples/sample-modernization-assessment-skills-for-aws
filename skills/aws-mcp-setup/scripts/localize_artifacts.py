@@ -116,13 +116,13 @@ class ProseParser(HTMLParser):
         for match in re.finditer(r"""([:\w-]+)\s*=\s*(["'])(.*?)\2""", raw, re.S):
             key, value = match.group(1).lower(), match.group(3)
             a, b = offset + match.start(3), offset + match.end(3)
-            if key in {"alt", "title", "aria-label"}:
+            if key in {"alt", "title", "aria-label"} and not self.diagram_levels:  # inside a drawing, the redraw translates them
                 self.spans.append((a, b, "attribute"))
             if key in {"src", "href"} and value.startswith("data:image/svg+xml;base64,"):
                 self.embedded.append((a, b, value))
             if key == "data-render" and value:
                 self.renders.append((a, b, value))
-        if tag == "svg" and 'data-renderer="aws_diagram"' in raw:
+        if 'data-renderer="aws_diagram"' in raw:  # the drawing, or the chips and views around a drawing with several views
             self.diagram_levels.append(len(self.stack))
         if tag not in {"img", "meta", "link", "br", "hr", "input", "col", "source", "wbr"}:
             self.stack.append(tag)
@@ -237,7 +237,7 @@ def convert_text(text, suffix, visit, language=None, depth=0):
         for a, b, value in parser.renders:
             inputs = json.loads(base64.b64decode(value).decode("utf-8"))
             diagram = diagram_module()
-            for source in diagram.graph_texts(inputs["graph"]) + diagram.renderer_words() + [inputs.get("title") or "", inputs.get("note") or ""]:
+            for source in diagram.graph_texts(inputs["graph"]) + diagram.renderer_words() + [inputs.get("title") or "", inputs.get("note") or ""] + link_titles(text, b):
                 if source.strip() and translatable(source.strip()):
                     visit(source.strip())
             if language:
@@ -277,12 +277,39 @@ def diagram_module():
     return aws_diagram
 
 
-def redraw_edit(text, attr_end, inputs, visit, language, diagram):
-    """(start, end, new svg) replacing the drawing that follows a data-render attribute with one drawn from translated
-    labels, so wrapped lines and box sizes fit the new text."""
-    import tempfile
+def svg_end(text, start):
+    """End of the <svg> element that opens at `start`; a drawing with several views nests one <svg> per view."""
+    depth, pos = 0, start
+    for match in re.compile(r"<svg\b|</svg>").finditer(text, start):
+        depth += 1 if match.group(0) != "</svg>" else -1
+        pos = match.end()
+        if depth == 0:
+            return pos
+    raise ValueError("unclosed <svg> in a drawing")
+
+
+def drawing_span(text, attr_end):
+    """(start, end, has views) of the drawing after a data-render attribute: its <svg>, or the block of view chips and
+    views (report_kit.diagram_views) of a drawing with several views."""
     start = text.index("<svg", attr_end)
-    end = text.index("</svg>", start) + len("</svg>")
+    block = text.find('<div class="dg-views"', attr_end)
+    if 0 <= block < start:
+        return block, text.index("<!--/dg-views-->", block) + len("<!--/dg-views-->"), True
+    return start, svg_end(text, start), False
+
+
+def link_titles(text, attr_end):
+    """The titles of the zoom links inside a drawing's block of views: redrawn with it, so translated with its labels."""
+    start, end, views = drawing_span(text, attr_end)
+    return [html.unescape(t) for t in re.findall(r'<a class="zoom-open"[^>]*\btitle="([^"]*)"', text[start:end])] if views else []
+
+
+def redraw_edit(text, attr_end, inputs, visit, language, diagram):
+    """(start, end, new markup) replacing the drawing that follows a data-render attribute with one drawn from
+    translated labels, so wrapped lines and box sizes fit the new text. A drawing with several views is the block of
+    view chips and views (report_kit.diagram_views): the whole block is drawn again, chips included."""
+    import tempfile
+    start, end, views = drawing_span(text, attr_end)
     def say(value):
         value = value or ""
         out = visit(value.strip()) if value.strip() and translatable(value.strip()) else None
@@ -294,6 +321,13 @@ def redraw_edit(text, attr_end, inputs, visit, language, diagram):
         diagram.render(graph, Path(folder), inputs.get("name") or "diagram", say(inputs.get("title") or "") or None, say(inputs.get("note") or "") or None,
                        roots[0] if roots else None, language, words)
         svg = (Path(folder) / f"{inputs.get('name') or 'diagram'}.aws.svg").read_text(encoding="utf-8").strip()
+    if views:
+        import report_kit  # beside aws_diagram.py, on the path diagram_module() set
+        old = text[start:end]
+        key = re.search(r'data-key="([^"]*)"', old)
+        link = re.search(r'<a class="zoom-open"[^>]*>', old)
+        opening = re.sub(r'title="([^"]*)"', lambda m: 'title="' + html.escape(say(html.unescape(m.group(1))), quote=True) + '"', link.group(0)) if link else ""
+        svg = report_kit.diagram_views(svg, key.group(1) if key else "views", (lambda part: opening + part + "</a>") if opening else (lambda part: part), say)
     return (start, end, svg)
 
 

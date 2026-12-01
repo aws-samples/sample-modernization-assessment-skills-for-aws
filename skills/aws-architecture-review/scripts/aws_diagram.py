@@ -17,10 +17,12 @@ one zone; each is titled with the resource's name and short id. Members of a gro
 position of what they connect to, so connectors run short and straight; connectors are orthogonal with rounded bends,
 solid for a relationship read from the configuration and dashed for one declared in a template or source only, leave
 and enter the cards on the side that needs the fewest bends, keep apart from each other, and carry short uppercase mono
-labels on a white plate beside their own line (or numbered markers explained under the legend). A graph too large for
-one readable drawing is drawn as two or three views along its top-level groups (see plan_views); a connector to a
-component of another view is a chip on the component ("-> Secrets Manager · View 2"), not a line. A header (eyebrow,
-title, subtitle) and a legend strip under a hairline complete the drawing. Every node, group and edge keeps its graph id
+labels on a white plate beside their own line (or numbered markers explained under the legend). Every drawing is laid
+out for the report's fixed content width (PAGE_W, shown at 1:1). A graph too large for one drawing is drawn as views,
+one per VPC and then the services (see plan_views), after a network overview when the graph has one (VPCs, transit
+gateways, peering, VPN and Direct Connect; diagram.py network_overview); a connector to a component of another view is
+a chip on the component ("-> Secrets Manager · View 5"), not a line. A header (eyebrow, title, subtitle) and a legend
+strip under a hairline complete each view. Every node, group and edge keeps its graph id
 as data-node-id / data-group-id / data-edge-id exactly once, so `diagram.py --audit-graph` passes on the result. Icons
 are read from the aws-diagram-design companion skill (assets/aws-icons) when it is installed beside this skill or in the
 client's skills folder; without it, nodes carry a coloured service tag instead of an icon.
@@ -125,6 +127,7 @@ EDGE_STATES = {
     "declared": (BLUE, "4,3", "Declared in a template or source only; not observed"),
     "proposed": (ACCENT, "5,3", "Proposed path"),
     "unresolved": (SOFT, "2,3", "Unconfirmed path"),
+    "no_route": (SOFT, "6,4", "Connected, but no route table read sends traffic over it"),
 }
 LINK_LEGEND = "Chip under a component: a connection to a component drawn in another view (→ to it, ← from it)"
 CHIP_LEGEND = "Chip on a node: attached to the aggregate shown with that tag (route tables)"
@@ -149,6 +152,13 @@ ICONS = {
     "ec2.volume": ("resource/Storage/Res_Amazon-Elastic-Block-Store_Volume_48.svg", "#7AA116", "EBS"),
     "ec2.vpn-gateway": ("resource/Networking-Content-Delivery/Res_Amazon-VPC_VPN-Gateway_48.svg", "#8C4FFF", "VPN"),
     "ec2.transit-gateway": ("service/Networking-Content-Delivery/Arch_AWS-Transit-Gateway_48.svg", "#8C4FFF", "TGW"),
+    "ec2.vpc": ("resource/Networking-Content-Delivery/Res_Amazon-VPC_Virtual-private-cloud-VPC_48.svg", "#8C4FFF", "VPC"),
+    "ec2.vpc-peering": ("resource/Networking-Content-Delivery/Res_Amazon-VPC_Peering-Connection_48.svg", "#8C4FFF", "PCX"),
+    "ec2.transit-gateway-attachment": ("resource/Networking-Content-Delivery/Res_AWS-Transit-Gateway_Attachment_48.svg", "#8C4FFF", "TGW"),
+    "ec2.customer-gateway": ("resource/Networking-Content-Delivery/Res_Amazon-VPC_Customer-Gateway_48.svg", "#8C4FFF", "CGW"),
+    "ec2.vpn-connection": ("resource/Networking-Content-Delivery/Res_Amazon-VPC_VPN-Connection_48.svg", "#8C4FFF", "VPN"),
+    "directconnect.gateway": ("resource/Networking-Content-Delivery/Res_AWS-Direct-Connect_Gateway_48.svg", "#8C4FFF", "DXGW"),
+    "directconnect": ("service/Networking-Content-Delivery/Arch_AWS-Direct-Connect_48.svg", "#8C4FFF", "DX"),
     "autoscaling.group": ("resource/Compute/Res_Amazon-EC2_Auto-Scaling_48.svg", "#ED7100", "ASG"),
     "ecs.cluster": ("service/Containers/Arch_Amazon-Elastic-Container-Service_48.svg", "#ED7100", "ECS"),
     "ecs.service": ("resource/Containers/Res_Amazon-Elastic-Container-Service_Service_48.svg", "#ED7100", "ECS"),
@@ -272,13 +282,15 @@ CATEGORY_OF = {
     "bedrock": "ai", "sagemaker": "ai", "comprehend": "ai", "rekognition": "ai", "textract": "ai", "kendra": "ai", "q": "ai",
     "cloudfront": "network", "route53": "network", "globalaccelerator": "network", "elbv2": "network", "elb": "network",
     "ec2.elastic-ip": "network", "ec2.transit-gateway": "network", "ec2.vpc-endpoint": "network", "ec2.nat-gateway": "network",
-    "ec2.internet-gateway": "network", "ec2.vpn-gateway": "network",
+    "ec2.internet-gateway": "network", "ec2.vpn-gateway": "network", "ec2.vpc-peering": "network", "ec2.transit-gateway-attachment": "network",
+    "ec2.customer-gateway": "network", "ec2.vpn-connection": "network", "directconnect": "network",
 }
 # Kinds that follow what they serve: the artifact bucket and the rule that starts a pipeline sit with CI/CD, the alarm
 # topic with observability.
 FLEXIBLE_CATEGORY = {"s3", "events", "sns", "sqs", "logs", "iam", "secretsmanager", "kms"}
 PULLING_CATEGORIES = {"cicd", "observability", "ai"}
 PANEL_MIN = 4             # a services group with fewer cards (or a single purpose) has no headings
+PANEL_ALONE = 12          # ... nor one drawn without a VPC beside it (a view of its own) with fewer cards than this
 PANEL_COLUMNS = 2
 PANEL_GAP_X, PANEL_GAP_Y, PANEL_SECTION_GAP = 24, 16, 16
 
@@ -552,7 +564,8 @@ def display_label(text):
 
 def node_lines(node, width=TEXT_W):
     label, t1 = wrap(display_label(node.get("label", "")), LABEL_SIZE, width, MAX_LABEL_LINES, True)
-    detail, t2 = wrap(visible_detail(node.get("detail", ""), node.get("label", "")), NODE_DETAIL_SIZE, width, MAX_DETAIL_LINES, mono=True)
+    lines = min(4, max(1, int(node.get("detail_lines") or MAX_DETAIL_LINES)))  # a network overview card asks for three
+    detail, t2 = wrap(visible_detail(node.get("detail", ""), node.get("label", "")), NODE_DETAIL_SIZE, width, lines, mono=True)
     return label, detail, t1 or t2
 
 
@@ -572,7 +585,13 @@ LINK_ROW = 24      # one chip per connector to a component of another view
 GAP = 32           # between siblings, vertically: a corridor for two or three connectors and their tags
 GAP_X = 48         # between siblings, horizontally: room for an arrow and a short tag between two cards
 FLOW_GAP_X = 96    # ... in a group whose members are a chain of labelled connectors (a pipeline): room for the tags
-MAX_ROW_W = 1400   # a row of groups wraps beyond this width, so a drawing stays readable at page width
+# The report's content column is PAGE_W wide (report_kit.py: .wrap), and every view is drawn PAGE_W wide so it shows
+# at 1:1 there: 12 px names stay 12 px. 1,200 px fits every common desktop browser window (1,280 px and up: 1920x1080
+# at 150 % scaling, 1366x768, 1440x900, 1536x864) without a horizontal scroll bar. The layout wraps rows and picks
+# column counts to keep a drawing within FIT_W.
+PAGE_W = 1200
+FIT_W = PAGE_W - 2 * 24   # PAGE_W less the margins (MARGIN)
+MAX_ROW_W = FIT_W  # a row of groups wraps beyond this width
 PAD = 16           # inside a group, left/right/bottom
 HEAD = 32          # inside a group, top: the title band (24) and a free row a connector can turn in before it leaves the group
 EMPTY_H = 40       # a subnet with nothing in it: a short band with its title
@@ -600,7 +619,7 @@ def spof_caption(node, width=NODE_W):
 def node_parts(node, badges=0, links=0):
     """(box width, box height, card (dx, dy, w, h) inside the box, caption lines). The box is the card, the dashed red
     ring and its caption for a single point of failure, and one chip row per connector to another view."""
-    key = (node.get("label"), node.get("detail"), node.get("spof"), badges, links)
+    key = (node.get("label"), node.get("detail"), node.get("detail_lines"), node.get("spof"), badges, links)
     if key not in _SIZES:
         m = SPOF_PAD if node.get("spof") else 0
         ch = card_height(node, badges)
@@ -709,11 +728,11 @@ def columns_for(n, kind):
 FIXED_COLUMNS = {"az", "region", "category"}   # the arrangement search leaves these column counts alone
 
 
-def column_options(n, kind):
-    """Column counts worth trying for a grid of n items."""
+def column_options(n, kind, width=MAX_ROW_W):
+    """Column counts worth trying for a grid of n items in a group whose content may be `width` wide."""
     if n < 2 or kind in FIXED_COLUMNS:
         return []
-    fit = max(1, (MAX_ROW_W + GAP_X) // (NODE_W + GAP_X))
+    fit = max(1, (width + GAP_X) // (NODE_W + GAP_X))
     out = {1, 2, 3, -(-n // 2), -(-n // 3), columns_for(n, kind), min(n, fit)}
     return sorted(c for c in out if 1 <= c <= min(n, fit))
 
@@ -775,6 +794,14 @@ class Layout:
         self.used_cols = {}    # group id -> columns of its grid
         self.band_y = {}       # span id -> its top inside the subnets it is drawn in
         self.gap_x = {}        # group id -> horizontal gap of its grid
+        self.panel_cols = {}   # services panel id -> card columns of its purpose sections (PANEL_COLUMNS unless it has a row to itself)
+        self.avail = {}        # group id -> the widest its box may be for the drawing to fit FIT_W
+        def walk(gid, width):
+            self.avail[gid] = width
+            for c in self.children[gid]:
+                walk(c, width - 2 * self.pad(gid))
+        for gid in self.roots:
+            walk(gid, FIT_W)
         self.overlays = self.find_overlays()
 
     def kind(self, gid):
@@ -785,6 +812,18 @@ class Layout:
 
     def movable(self, iid):
         return iid in self.nodes or self.is_wrap(iid)
+
+    def inner(self, gid):
+        """The widest the content of a group may be."""
+        return max(NODE_W, self.avail.get(gid, FIT_W) - 2 * self.pad(gid))
+
+    def fit_cols(self, gid, gap=GAP_X):
+        """How many cards fit side by side in the group's content width."""
+        return max(1, (self.inner(gid) + gap) // (NODE_W + gap))
+
+    def panel_columns(self, gid):
+        """Card columns of a purpose section of the services panel `gid`'s parent."""
+        return self.panel_cols.get(self.groups[gid].get("parent"), PANEL_COLUMNS)
 
     def pad(self, gid):
         return 0 if self.kind(gid) == "category" else WRAP_PAD if self.is_wrap(gid) else PAD
@@ -866,12 +905,13 @@ class Layout:
             w, h = self.arrange_region(gid)
         elif kind == "category":
             units = self.unit_order(gid)
-            cols = max(1, min(len(units), PANEL_COLUMNS))
+            panel = self.panel_columns(gid)
+            cols = max(1, min(len(units), panel))
             pos, w, h, lines = grid([(i, *self.size[i]) for i in units], cols, PANEL_GAP_X, PANEL_GAP_Y)
             self.rel.update(pos)
             self.units[gid], self.used_cols[gid] = units, cols
             self.lines[gid] = []  # a panel section reads as a list: its cards stay left-aligned
-            self.size[gid] = (snap(max(w, PANEL_COLUMNS * NODE_W + (PANEL_COLUMNS - 1) * PANEL_GAP_X if len(units) > 1 else w)), snap(h + CATEGORY_HEAD))
+            self.size[gid] = (snap(max(w, panel * NODE_W + (panel - 1) * PANEL_GAP_X if len(units) > 1 else w)), snap(h + CATEGORY_HEAD))
             return self.size[gid]
         elif categories:  # the regional services panel: its purposes stacked, each a headed grid
             fixed = categories + [c for c in self.children[gid] if c not in categories and not self.is_wrap(c)]
@@ -889,8 +929,8 @@ class Layout:
                 fixed.sort(key=lambda c: subnet_order(self.groups[c], order.index(c)))
             units = self.unit_order(gid)
             items = fixed + units
-            cols = 1 if kind == "az" else max(1, self.cols.get(gid) or columns_for(len(items), kind))
             self.gap_x[gid] = FLOW_GAP_X if self.is_flow(gid, units) else GAP_X
+            cols = 1 if kind == "az" else max(1, self.cols.get(gid) or min(columns_for(len(items), kind), self.fit_cols(gid, self.gap_x[gid])))
             pos, w, h, lines = grid([(i, *self.size[i]) for i in items], cols, self.gap_x[gid])
             self.rel.update(pos)
             self.stretch(lines)
@@ -909,28 +949,34 @@ class Layout:
         return self.size[gid]
 
     def arrange_region(self, gid):
-        """The regional services panel on the left and the VPCs beside it, in one row; other groups and loose nodes in
-        rows below."""
+        """The regional services panel on the left and the VPCs beside it, in one row, when they fit the region's width;
+        else the VPCs in rows and the panel under them. A panel with a row to itself takes as many card columns as fit.
+        Other groups and loose nodes in rows below."""
         kids = self.children[gid]
         vpcs = [c for c in kids if self.kind(c) == "vpc"]
         services = [c for c in kids if self.kind(c) == "services"]
         rest = [c for c in kids if c not in vpcs and c not in services and not self.is_wrap(c)]
         units = self.unit_order(gid)
+        inner = self.inner(gid)
         top = services + vpcs
-        pos, x, top_h, lines = {}, 0, 0, []
+        beside = sum(self.size[c][0] + GAP_X for c in top) - GAP_X <= inner
+        if not beside:
+            top = vpcs + services
+        if not beside or not vpcs:
+            for svc in services:
+                fit = (self.inner(svc) + PANEL_GAP_X) // (NODE_W + PANEL_GAP_X)
+                if fit > PANEL_COLUMNS and svc not in self.panel_cols:
+                    self.panel_cols[svc] = fit
+                    self.measure_group(svc)
+        pos, width, y, lines = {}, 0, 0, []
         if top:
-            lines.append(list(top))
-            for c in top:
-                pos[c] = (x, 0)
-                x += self.size[c][0] + GAP_X
-                top_h = max(top_h, self.size[c][1])
-            self.stretch([top])
-            top_h = max(self.size[c][1] for c in top)
-        width = max(x - GAP_X, 0)
-        y = top_h + GAP if top else 0
+            tpos, width, top_h, lines = rows([(c, *self.size[c]) for c in top], inner)
+            pos.update(tpos)
+            self.stretch(lines)
+            y = max(pos[c][1] + self.size[c][1] for c in top) + GAP
         below = [(i, *self.size[i]) for i in rest + units]
         if below:
-            bpos, bw, bh, blines = rows(below, max([MAX_ROW_W, width] + [i[1] for i in below]))
+            bpos, bw, bh, blines = rows(below, max([inner, width] + [i[1] for i in below]))
             pos.update({k: (px, py + y) for k, (px, py) in bpos.items()})
             self.stretch(blines)
             lines += blines
@@ -1049,13 +1095,16 @@ class Layout:
         rest = [u for u in units if u not in gates]
         self.equalize_azs(azs)
         y, width, lines = 0, 0, []
+        banded = any(set(ov[1]) & set(azs) for ov in self.overlays.values())
+        row_w = max(self.inner(gid), sum(self.size[c][0] + GAP_X for c in azs) - GAP_X) if banded else self.inner(gid)
         if gates:  # the gateways, endpoints and VPC-wide aggregates sit on top, next to the public subnets, as in the official diagrams
-            pos, gw, gh, gl = rows([(nid, *self.size[nid]) for nid in gates], max(MAX_ROW_W, sum(self.size[c][0] + GAP_X for c in azs)))
+            pos, gw, gh, gl = rows([(nid, *self.size[nid]) for nid in gates], row_w)
             self.rel.update(pos); y = gh + GAP; width = gw; lines += gl
         top = azs + others
         top_lines = []
         if top:
-            pos, tw, th, top_lines = rows([(c, *self.size[c]) for c in top], max(MAX_ROW_W, sum(self.size[c][0] + GAP_X for c in azs)))  # the AZ columns stay side by side
+            # the AZ columns sit side by side, in rows of as many as fit (a band across AZ columns keeps them in one row)
+            pos, tw, th, top_lines = rows([(c, *self.size[c]) for c in top], row_w)
             self.rel.update({k: (x, py + y) for k, (x, py) in pos.items()})
             self.stretch(top_lines)
             th = max(self.size[c][1] + self.rel[c][1] - y for c in top)
@@ -1066,7 +1115,7 @@ class Layout:
         cols = 1
         if rest:
             items = [(nid, *self.size[nid]) for nid in rest]
-            cols = self.cols.get(gid) or (max(1, min(len(items), (max(width, NODE_W) + GAP_X) // (NODE_W + GAP_X))) if width else columns_for(len(items), "other"))
+            cols = self.cols.get(gid) or (max(1, min(len(items), (max(width, NODE_W) + GAP_X) // (NODE_W + GAP_X))) if width else min(columns_for(len(items), "other"), self.fit_cols(gid)))
             pos, pw, ph, rl = grid(items, cols)
             for nid, (px, py) in pos.items():
                 self.rel[nid] = (px, py + y)
@@ -1109,7 +1158,7 @@ class Layout:
             self.measure_node(nid)
         items = [(gid, *self.size[gid]) for gid in self.roots] + [(nid, *self.size[nid]) for nid in self.loose]
         if self.roots:
-            pos, w, h, _ = rows(items, max(MAX_ROW_W, max([i[1] for i in items] or [0])))
+            pos, w, h, _ = rows(items, max(FIT_W, max([i[1] for i in items] or [0])))
         else:
             pos, w, h, _ = grid(items, columns_for(len(items), "other"))
         self.rel.update(pos)
@@ -1294,7 +1343,7 @@ def panel_groups(graph, say=lambda text: text):
         inside = {n["id"] for n in members}
         flow = sum(1 for e in graph["edges"] if e["source"] in inside and e["target"] in inside)
         beside_vpc = any(kinds.get(x["id"]) == "vpc" and x.get("parent") == g.get("parent") for x in groups)
-        if len(members) < PANEL_MIN or not beside_vpc or flow > max(2, len(members) // 4):
+        if len(members) < PANEL_MIN or not (beside_vpc or len(members) >= PANEL_ALONE) or flow > max(2, len(members) // 4):
             continue  # a group that is the drawing (a pipeline's stages) keeps its grid and its corridors
         fixed = {n["id"]: category_of(n) for n in members}
         chosen = {}
@@ -1452,9 +1501,9 @@ def layout_cost(lay, boxes, edges):
 
 def size_cost(width, height):
     """What a drawing's size costs its reader: height and area (empty space between groups), more when it is taller than
-    4:3 landscape (it scrolls at page width) or wider than SPLIT_W (its text shrinks)."""
+    4:3 landscape, and much more for every pixel beyond FIT_W (the report would shrink it below 1:1)."""
     return (height + 0.25 * width + AREA * width * height + ASPECT * max(0, height - 0.75 * width)
-            + 20 * max(0, width - READABLE_W))
+            + 400 * max(0, width - FIT_W))
 
 
 def reorder(lay, boxes, edges):
@@ -1488,7 +1537,6 @@ def reorder(lay, boxes, edges):
 
 
 FINALISTS = 6   # arrangements with the lowest estimate that are routed in full before one is chosen
-READABLE_W = 1900   # beyond this width a drawing shows its text too small even enlarged (the report zooms to 1,800 px): the search pays for it
 AREA, ASPECT = 1 / 1000, 4
 
 
@@ -1538,7 +1586,7 @@ def arrange(graph, badge_ids, finalists=None):
         lay = best[3]
         for gid in [g for g in lay.groups if lay.kind(g) not in FIXED_COLUMNS and gid_items(lay, g) >= 2]:
             current = lay.used_cols.get(gid)
-            for c in column_options(gid_items(lay, gid), lay.kind(gid)):
+            for c in column_options(gid_items(lay, gid), lay.kind(gid), lay.inner(gid)):
                 if c == current:
                     continue
                 trial = build(dict(best[1], **{gid: c}), best[2])
@@ -2055,7 +2103,7 @@ def group_depth(groups, gid):
 def renderer_words():
     """The renderer's own English words (legend lines, state tags, the legend heading, the panel's purpose headings),
     for a drawing in another language: the localizer translates these with the graph's labels and redraws."""
-    out = ["Legend", "Connections", "Architecture", "View", "Current state", "Proposed state", LINK_LEGEND, CHIP_LEGEND,
+    out = ["Legend", "Connections", "Architecture", "View", "Network overview", "Current state", "Proposed state", LINK_LEGEND, CHIP_LEGEND,
            SPOF_LEGEND, AGGREGATE_LEGEND, EXTERNAL_LEGEND, SPAN_LEGEND]
     out += list(STATE_TAGS.values())
     out += [v[3] for v in STATES.values()] + [v[2] for v in EDGE_STATES.values()] + [v[3] for v in ZONES.values()]
@@ -2069,6 +2117,8 @@ def graph_texts(graph):
     out += [g.get("label") or "" for g in graph.get("groups", [])]
     out += [n.get(k) or "" for n in graph.get("nodes", []) for k in ("label", "detail", "spof")]
     out += [e.get("label") or "" for e in graph.get("edges", [])]
+    if isinstance(graph.get("overview"), dict):
+        out += graph_texts(dict(graph["overview"], overview=None))
     return [t for t in dict.fromkeys(out) if t.strip()]
 
 
@@ -2089,101 +2139,139 @@ def translated_graph(graph, translate):
     for item in g.get("edges", []):
         if item.get("label"):
             item["label"] = translate(item["label"])
+    if isinstance(g.get("overview"), dict):
+        g["overview"] = translated_graph(g["overview"], translate)
     return g
 
 
 # ---------------------------------------------------------------------------
-# Views: a drawing with too many components is cut into views along its top-level groups
+# Views: a graph that does not fit one drawing at page width is drawn as views, one per VPC, then the services; a
+# network overview (diagram.py network_overview) comes first. Every view is PAGE_W wide; the report shows one at a time.
 # ---------------------------------------------------------------------------
-SPLIT_NODES = 60           # more components than this, or a layout beyond SPLIT_W x SPLIT_H, is drawn as two or three views
-SPLIT_W, SPLIT_H = 1960, 1800
-SPLIT_CROSS = 0.3          # ... unless every cut leaves more than this share of the connectors running between views
-PART_GAP, PART_HEAD = 48, 32
+SPLIT_NODES = 60           # more components than this, or a drawing taller than SPLIT_H at FIT_W, is drawn as views
+SPLIT_H = 1800
+SPLIT_CROSS = 0.3          # a graph with one VPC stays one drawing when more than this share of its connectors would run between views
+SMALL_UNIT = 8             # a services view with this many components or fewer joins the one before it
+VIEW_GAP = 32              # between the views stacked in the .aws.svg file
+PART_HEAD = 32             # the view heading band
 WRAPPERS = {"region", "cloud", "account"}
 
 
-def view_sections(graph):
-    """(parent group, top-level groups in drawing order, {group: its subtree groups}, {node: section index}). The parent is
-    the outermost wrapper (AWS Cloud, account, region) that holds nothing but groups; the sections are its children."""
+def group_tree(graph):
+    """({group id: group}, {parent id or None: [child group ids]}, {group id or None: [node ids directly in it]})."""
     groups = {g["id"]: g for g in graph.get("groups", [])}
     children, members = {}, {}
     for g in graph.get("groups", []):
         children.setdefault(g.get("parent") if g.get("parent") in groups else None, []).append(g["id"])
     for n in graph["nodes"]:
         members.setdefault(n.get("group") if n.get("group") in groups else None, []).append(n["id"])
-    parent, level = None, children.get(None, [])
-    while len(level) == 1 and (groups[level[0]].get("kind") or "") in WRAPPERS and not members.get(level[0]) and children.get(level[0]):
-        parent, level = level[0], children[level[0]]
-    if parent and (groups[parent].get("kind") or "") == "region":
-        kind = lambda c: groups[c].get("kind") or ""  # noqa: E731 - the order Layout.arrange_region draws
-        level = [c for c in level if kind(c) == "vpc"] + [c for c in level if kind(c) == "services"] + [c for c in level if kind(c) not in {"vpc", "services"}]
+    return groups, children, members
 
-    def subtree(gid):
-        out = {gid}
+
+def subtree(children, gid):
+    out = [gid]
+    for c in children.get(gid, []):
+        out += subtree(children, c)
+    return out
+
+
+def view_units(graph):
+    """The views a graph is cut into: every VPC its own view (the one with the most components first, so empty and
+    default VPCs come last), then the services and other groups of each region, then groups outside any region. Returns
+    ([{"sections": group ids drawn with their subtree, "holders": wrapper ids whose own components it draws, "label"}],
+    {node id: unit index}). The wrappers around a unit (region, account, AWS Cloud) are drawn around it."""
+    groups, children, members = group_tree(graph)
+    kind = lambda gid: groups[gid].get("kind") or ""  # noqa: E731
+    label = lambda gid: str(groups[gid].get("label") or gid)  # noqa: E731
+    count = lambda gid: sum(len(members.get(x, [])) for x in subtree(children, gid))  # noqa: E731
+    vpcs, rest = [], []
+
+    def visit(gid):
+        others = []
         for c in children.get(gid, []):
-            out |= subtree(c)
-        return out
-    trees = {c: subtree(c) for c in level}
+            if kind(c) == "vpc":
+                vpcs.append(c)
+            elif kind(c) in WRAPPERS:
+                visit(c)
+            else:
+                others.append(c)
+        if others or members.get(gid):
+            rest.append({"sections": others, "holders": [gid],
+                         "label": " · ".join([label(c) for c in others] + ([label(gid)] if kind(gid) == "region" else []))})
+    for root in children.get(None, []):
+        if kind(root) == "vpc":
+            vpcs.append(root)
+        elif kind(root) in WRAPPERS:
+            visit(root)
+        else:
+            rest.append({"sections": [root], "holders": [], "label": label(root)})
+    units = [{"sections": [v], "holders": [], "label": label(v)} for _, v in sorted(enumerate(vpcs), key=lambda iv: (-count(iv[1]), iv[0]))]
+    size = lambda u: sum(count(s) for s in u["sections"]) + sum(len(members.get(h, [])) for h in u["holders"])  # noqa: E731
+    merged = []
+    for u in rest:
+        if merged and (size(u) <= SMALL_UNIT or size(merged[-1]) <= SMALL_UNIT):
+            merged[-1] = {"sections": merged[-1]["sections"] + u["sections"], "holders": merged[-1]["holders"] + u["holders"],
+                          "label": merged[-1]["label"] + " · " + u["label"]}
+        else:
+            merged.append(u)
+    units += merged
     owner = {}
-    for i, c in enumerate(level):
-        for gid in trees[c]:
-            for nid in members.get(gid, []):
+    for i, u in enumerate(units):
+        for s in u["sections"]:
+            for gid in subtree(children, s):
+                for nid in members.get(gid, []):
+                    owner[nid] = i
+        for h in u["holders"]:
+            for nid in members.get(h, []):
                 owner[nid] = i
-    for nid in members.get(parent, []) + members.get(None, []):
-        owner.setdefault(nid, 0)
-    return parent, level, trees, owner
+    loose = members.get(None, [])
+    for nid in loose:  # a component outside every group (the internet, users) goes where most of its connectors go
+        votes = {}
+        for e in graph["edges"]:
+            far = e["target"] if e["source"] == nid else e["source"] if e["target"] == nid else None
+            if far in owner:
+                votes[owner[far]] = votes.get(owner[far], 0) + 1
+        owner[nid] = max(sorted(votes), key=lambda k: votes[k]) if votes else 0
+    return units, owner
 
 
 def plan_views(graph, badge_ids):
-    """None when one drawing is readable; else (parent, [[section ids] per view], {node: view index}). Consecutive sections
-    form a view, so the order of the drawing is kept; the cut that leaves the fewest connectors between views and the
-    most even views wins."""
-    from itertools import combinations
-    n = len(graph["nodes"])
-    parent, level, trees, owner = view_sections(graph)
-    if len(level) < 2:
+    """None when one drawing fits the page (at most SPLIT_NODES components, FIT_W wide and SPLIT_H tall); else
+    (units, {node: unit index}) from view_units. A graph with one VPC stays one drawing when most of its connectors
+    would run between the views."""
+    units, owner = view_units(graph)
+    if len(units) < 2:
         return None
-    wrapped = prepare(graph)
-    trial = arrange(wrapped, {e["id"] for e in wrapped["edges"] if is_badge_edge(e, {**wrapped.get("refs", {}), **{x["id"]: x for x in wrapped["nodes"]}})}, 0)[1]
-    width = max(b[0] + b[2] for b in trial.values()) - min(b[0] for b in trial.values())
-    height = max(b[1] + b[3] for b in trial.values()) - min(b[1] for b in trial.values())
-    if n <= SPLIT_NODES and width <= SPLIT_W and height <= SPLIT_H:
-        return None
-    counts = [sum(1 for i in owner.values() if i == k) for k in range(len(level))]
-    edges = [e for e in graph["edges"] if e["id"] not in badge_ids and e["source"] in owner and e["target"] in owner]
-    best = None
-    for parts in (2, 3) if n > 2.5 * SPLIT_NODES else (2,):
-        for cuts in combinations(range(1, len(level)), min(parts, len(level)) - 1):
-            bounds = (0,) + cuts + (len(level),)
-            view_of = {i: v for v in range(len(bounds) - 1) for i in range(bounds[v], bounds[v + 1])}
-            sizes = [sum(counts[i] for i in range(bounds[v], bounds[v + 1])) for v in range(len(bounds) - 1)]
-            if min(sizes) == 0:
-                continue
-            cross = sum(1 for e in edges if view_of[owner[e["source"]]] != view_of[owner[e["target"]]])
-            cost = 3 * cross + (max(sizes) - min(sizes)) + 6 * max(0, max(sizes) - SPLIT_NODES - 4)
-            if best is None or cost < best[0]:
-                best = (cost, bounds, view_of)
-    if best is None:
-        return None
-    _, bounds, view_of = best
-    cross = sum(1 for e in edges if view_of[owner[e["source"]]] != view_of[owner[e["target"]]])
-    if cross > max(4, SPLIT_CROSS * len(edges)):
-        return None  # the parts are too entangled: two views would turn most connectors into chips
-    views = [level[bounds[v]:bounds[v + 1]] for v in range(len(bounds) - 1)]
-    return parent, views, {nid: view_of[i] for nid, i in owner.items()}, trees
-
-
-def view_graph(graph, parent, sections, trees, node_view, index, badge_ids, say):
-    """The part of the graph one view draws. A connector to a component of another view is not a line: it is a chip
-    under the component of this view ("→ Secrets Manager · View 2"), and the edge keeps its id on the first chip drawn."""
     groups = {g["id"]: g for g in graph.get("groups", [])}
+    if len(graph["nodes"]) <= SPLIT_NODES:
+        wrapped = prepare(graph)
+        trial = arrange(wrapped, {e["id"] for e in wrapped["edges"] if is_badge_edge(e, {**wrapped.get("refs", {}), **{x["id"]: x for x in wrapped["nodes"]}})}, 0)[1]
+        width = max(b[0] + b[2] for b in trial.values()) - min(b[0] for b in trial.values())
+        height = max(b[1] + b[3] for b in trial.values()) - min(b[1] for b in trial.values())
+        if width <= FIT_W and height <= SPLIT_H:
+            return None
+    if sum(1 for u in units for s in u["sections"] if (groups[s].get("kind") or "") == "vpc") <= 1:
+        edges = [e for e in graph["edges"] if e["id"] not in badge_ids and e["source"] in owner and e["target"] in owner]
+        cross = sum(1 for e in edges if owner[e["source"]] != owner[e["target"]])
+        if cross > max(4, SPLIT_CROSS * len(edges)):
+            return None  # the parts are too entangled: views would turn most connectors into chips
+    return units, owner
+
+
+def view_graph(graph, units, owner, index, offset, badge_ids, say):
+    """The part of the graph one view draws. A connector to a component of another view is not a line: it is a chip
+    under the component of this view ("→ Secrets Manager · View 3"), and the edge keeps its id on the first chip drawn.
+    `offset` is the number of views before the first unit (the network overview)."""
+    groups, children, _ = group_tree(graph)
     nodes = {n["id"]: n for n in graph["nodes"]}
-    keep, gid = set(), parent
-    while gid:
-        keep.add(gid); gid = groups[gid].get("parent") if groups[gid].get("parent") in groups else None
-    for section in sections:
-        keep |= trees[section]
-    mine = [n for n in graph["nodes"] if node_view.get(n["id"], 0) == index]
+    unit = units[index]
+    keep = set()
+    for gid in unit["sections"] + unit["holders"]:
+        while gid:
+            keep.add(gid); gid = groups[gid].get("parent") if groups[gid].get("parent") in groups else None
+    for section in unit["sections"]:
+        keep |= set(subtree(children, section))
+    mine = [n for n in graph["nodes"] if owner.get(n["id"], 0) == index]
     ids = {n["id"] for n in mine}
     edges, refs, links = [], {}, {}
     for e in graph["edges"]:
@@ -2197,10 +2285,9 @@ def view_graph(graph, parent, sections, trees, node_view, index, badge_ids, say)
         elif s_in or t_in:
             here, far = (e["source"], e["target"]) if s_in else (e["target"], e["source"])
             refs[far] = nodes.get(far) or {}
-            links.setdefault(here, []).append({"edge": e, "dir": "out" if s_in else "in", "far": far, "view": node_view.get(far, 0) + 1})
-    labels = [str(groups[c].get("label") or "") for c in sections]
+            links.setdefault(here, []).append({"edge": e, "dir": "out" if s_in else "in", "far": far, "view": owner.get(far, 0) + 1 + offset})
     return {"title": graph.get("title"), "groups": [g for g in graph.get("groups", []) if g["id"] in keep], "nodes": mine, "edges": edges,
-            "refs": refs, "links": links, "heading": f"{say('View')} {index + 1}: " + " · ".join(l for l in labels if l)}
+            "refs": refs, "links": links, "heading": f"{say('View')} {index + 1 + offset}: {unit['label']}", "chip": unit["label"]}
 
 
 def layout_view(graph, first=1, say=None):
@@ -2630,20 +2717,103 @@ def default_eyebrow(graph, states, say):
     return " · ".join([say(word)] + regions)
 
 
+def view_page(view, index, total, parts, ctx):
+    """One view as a standalone SVG, PAGE_W wide (wider only when its drawing cannot fit): the header (eyebrow, title,
+    subtitle), the view heading when there are several views, the drawing, and the legend and numbered connections of
+    what this view shows. `parts` is draw_view's result; returns (svg, width, height)."""
+    out, top, states, edge_states, found, _, marks = parts
+    kinds = []
+    for kind, style in found:  # one legend line per kind of container, however many this view draws
+        if kind not in [k for k, _ in kinds]:
+            kinds.append((kind, style))
+    say, heading, subtitle, note, eyebrow, slug, language = (ctx[k] for k in ("say", "heading", "subtitle", "note", "eyebrow", "slug", "language"))
+    x0, y0, x1, y1 = view["extent"]
+    width = max(PAGE_W, snap(x1 - x0 + 2 * MARGIN))
+    head_h = 62 + (18 if subtitle else 0)
+    y = head_h + 12
+    band = ""
+    if total > 1:
+        band = (f'<text x="{MARGIN}" y="{y + 14:.1f}" font-size="14" font-weight="700" fill="{INK}">{esc(view["graph"].get("heading") or "")}</text>'
+                f'<line x1="{MARGIN}" y1="{y + 22:.1f}" x2="{width - MARGIN:.1f}" y2="{y + 22:.1f}" stroke="#D5DBDB" stroke-width="1"/>')
+        y += PART_HEAD
+    y += y1 - y0
+    items = legend_items([view], states, edge_states, kinds, marks, say)
+    legend = [f'<line x1="{MARGIN}" y1="{y + 16:.1f}" x2="{width - MARGIN:.1f}" y2="{y + 16:.1f}" stroke="{RULE}" stroke-width="0.8"/>']
+    block, block_h = legend_strip(items, MARGIN, y + 36, width - 2 * MARGIN, say("Legend").upper())
+    legend += block
+    y_cursor = y + 36 + block_h
+    if view["keyed"]:
+        y_cursor += 6
+        legend.append(f'<text x="{MARGIN}" y="{y_cursor:.1f}" font-size="9" font-weight="700" fill="{MUTED}" font-family="{MONO}" letter-spacing="1.6">{esc(say("Connections").upper())}</text>')
+        y_cursor += 16
+        for number, text in view["keyed"]:
+            lines, _ = wrap(text, 10, max(400, width - 2 * MARGIN - 40), 3)
+            legend.append(f'<circle cx="{MARGIN + 8}" cy="{y_cursor - 3.5:.1f}" r="7" fill="{INK}"/><text x="{MARGIN + 8}" y="{y_cursor - 0.5:.1f}" font-size="8.5" font-weight="700" fill="{PAPER}" text-anchor="middle" font-family="{MONO}">{number}</text>')
+            for k, line in enumerate(lines):
+                legend.append(f'<text x="{MARGIN + 22}" y="{y_cursor + k * 13:.1f}" font-size="10" fill="{TEXT_2}">{esc(line)}</text>')
+            y_cursor += 13 * len(lines) + 4
+    if note and subtitle and subtitle != note:
+        legend.append(f'<text x="{MARGIN}" y="{y_cursor + 6:.1f}" font-size="10" fill="{MUTED}">{esc(say(note))}</text>')
+        y_cursor += 18
+    height = y_cursor + MARGIN
+    head = (f'<text x="{MARGIN}" y="26" font-size="9.5" font-weight="600" fill="{MUTED}" font-family="{MONO}" letter-spacing="1.4">{esc(fit_line(eyebrow.upper(), 9.5, width - 2 * MARGIN, mono=True, spacing=1.4))}</text>'
+            f'<text x="{MARGIN}" y="52" font-size="20" font-weight="700" fill="{INK}">{esc(heading)}</text>'
+            + (f'<text x="{MARGIN}" y="70" font-size="11" fill="{MUTED}">{esc(fit_line(say(subtitle) if subtitle == note else subtitle, 11, width - 2 * MARGIN))}</text>' if subtitle else ""))
+    page = slug if total == 1 else f"{slug}-v{index + 1}"
+    defs = ('<defs>' + "".join(
+        f'<marker id="{page}-{mid}" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto" markerUnits="userSpaceOnUse">'
+        f'<polygon points="0 0, 8 3, 0 6" fill="{fill}"/></marker>' for fill, mid in MARKERS.items()) + '</defs>')
+    body = f'{head}{band}{"".join(out)}{"".join(top)}{"".join(legend)}'.replace("@@SLUG@@", page)
+    if view["graph"].get("is_overview"):  # the overview's cards are not graph components: the audit counts each of those once
+        body = re.sub(r'\bdata-(node|group|edge)-(id|repeat)=', r'data-overview-\1-\2=', body)
+    name = view["graph"].get("heading") or heading
+    where = f' data-view="{index + 1}" data-chip="{esc(view["graph"].get("chip") or name)}"' if total > 1 else f' data-views="1"'
+    svg = (f'<svg xmlns="http://www.w3.org/2000/svg" width="{width:.0f}" height="{height:.0f}" viewBox="0 0 {width:.0f} {height:.0f}" role="img" lang="{esc(language)}" '
+           f'aria-labelledby="{page}-title {page}-desc" data-renderer="aws_diagram"{where}>'
+           f'<title id="{page}-title">{esc(heading if total == 1 else heading + " · " + name)}</title><desc id="{page}-desc">{esc(subtitle or heading)}</desc>{defs}'
+           f'<rect width="100%" height="100%" fill="{PAPER}"/><g font-family="{SANS}">{body}</g></svg>')
+    return svg, width, height
+
+
+def stack_views(pages, heading, subtitle, slug, language):
+    """The .aws.svg file of a drawing with several views: the views one under another, each a nested <svg> between
+    <!--view:N--> markers so the report can show them one at a time (report_kit.diagram_views)."""
+    width = max(w for _, w, _ in pages)
+    y, inner = 0, []
+    for k, (svg, _, h) in enumerate(pages, 1):
+        inner.append(f'<!--view:{k}-->' + svg.replace("<svg ", f'<svg x="0" y="{y:.0f}" ', 1) + f'<!--/view:{k}-->')
+        y += h + VIEW_GAP
+    height = y - VIEW_GAP
+    return (f'<svg xmlns="http://www.w3.org/2000/svg" width="{width:.0f}" height="{height:.0f}" viewBox="0 0 {width:.0f} {height:.0f}" role="img" lang="{esc(language)}" '
+            f'aria-labelledby="{slug}-title {slug}-desc" data-renderer="aws_diagram" data-views="{len(pages)}">'
+            f'<title id="{slug}-title">{esc(heading)}</title><desc id="{slug}-desc">{esc(subtitle or heading)}</desc>'
+            f'<rect width="100%" height="100%" fill="{PAPER}"/>{"".join(inner)}</svg>\n'), width, height
+
+
 def render(graph, output, name, title=None, note=None, icons=None, language="en", words=None):
     """Write <name>.aws.svg, <name>.aws.html, <name>.render.json and diagram-qa.json; return the QA record. `words` maps
-    the renderer's own English words (legend lines, state tags) to the drawing's language. A graph with more components
-    than one readable drawing holds is drawn as two or three views, one under the other, in the same file."""
+    the renderer's own English words (legend lines, state tags) to the drawing's language. Every view is laid out for
+    the report's width (PAGE_W, shown at 1:1). A graph that does not fit one drawing is drawn as views (plan_views):
+    one per VPC, then the services; a graph with a network overview (diagram.py) starts with it. The .aws.svg file
+    stacks the views; the report shows one at a time."""
     say = (lambda text: (words or {}).get(text, text))
     output.mkdir(parents=True, exist_ok=True)
     nodes_by_id = {n["id"]: n for n in graph["nodes"]}
     badge_ids = {e["id"] for e in graph["edges"] if is_badge_edge(e, nodes_by_id)}
+    overview = graph.get("overview") if isinstance(graph.get("overview"), dict) and len(graph["overview"].get("nodes") or []) >= 2 else None
     plan = plan_views(graph, badge_ids)
+    graphs = []
+    if overview:
+        graphs.append(dict(overview, heading=f"{say('View')} 1: {say('Network overview')}", chip=say("Network overview"), is_overview=True))
+    offset = len(graphs)
     if plan:
-        parent, sections, node_view, trees = plan
-        graphs = [view_graph(graph, parent, part, trees, node_view, i, badge_ids, say) for i, part in enumerate(sections)]
+        units, owner = plan
+        graphs += [view_graph(graph, units, owner, i, offset, badge_ids, say) for i in range(len(units))]
     else:
-        graphs = [graph]
+        main = {k: v for k, v in graph.items() if k != "overview"}
+        if graphs:
+            main.update(heading=f"{say('View')} 2: {say('Architecture')}", chip=say("Architecture"))
+        graphs.append(main)
     views, first = [], 1
     for g in graphs:
         view = layout_view(g, first, say)
@@ -2651,75 +2821,46 @@ def render(graph, output, name, title=None, note=None, icons=None, language="en"
         views.append(view)
     qa = {"status": "pass", "checks": {}, "notes": []}
     icon_set = IconSet(icons)
-    out, top, states, edge_states, kinds_seen, keyed, missing_routes, drawn, marks = [], [], set(), set(), [], [], [], set(), set()
-    width = max(v["extent"][2] - v["extent"][0] for v in views) + 2 * MARGIN
     heading = say(title or graph.get("title") or "Architecture")
     subtitle = graph.get("subtitle") or note or ""
-    head_h = 62 + (18 if subtitle else 0)
-    y = head_h + 12
+    drawn, drawn_parts, states, missing_routes, keyed = set(), [], set(), [], []
     for i, view in enumerate(views):
-        x0, y0, x1, y1 = view["extent"]
-        if len(views) > 1:
-            out.append(f'<g data-view="{i + 1}"><text x="{MARGIN}" y="{y + 14:.1f}" font-size="14" font-weight="700" fill="{INK}">{esc(view["graph"]["heading"])}</text>'
-                       f'<line x1="{MARGIN}" y1="{y + 22:.1f}" x2="{width - MARGIN:.1f}" y2="{y + 22:.1f}" stroke="#D5DBDB" stroke-width="1"/></g>')
-            y += PART_HEAD
-        o, t, st, es, kinds, mr, mk = draw_view(view, MARGIN - x0, y - y0, icon_set, say, qa["notes"], drawn, nodes_by_id)
-        out += o; top += t; states |= st; edge_states |= es; missing_routes += mr; keyed += view["keyed"]; marks |= mk
-        for kind, style in kinds:
-            if kind not in [k for k, _ in kinds_seen]:
-                kinds_seen.append((kind, style))
-        y += (y1 - y0) + (PART_GAP if i < len(views) - 1 else 0)
-    # Legend: a strip under a hairline
-    items = legend_items(views, states, edge_states, kinds_seen, marks, say)
-    legend = [f'<line x1="{MARGIN}" y1="{y + 16:.1f}" x2="{width - MARGIN:.1f}" y2="{y + 16:.1f}" stroke="{RULE}" stroke-width="0.8"/>']
-    block, block_h = legend_strip(items, MARGIN, y + 36, width - 2 * MARGIN, say("Legend").upper())
-    legend += block
-    y_cursor = y + 36 + block_h
-    if keyed:
-        y_cursor += 6
-        legend.append(f'<text x="{MARGIN}" y="{y_cursor:.1f}" font-size="9" font-weight="700" fill="{MUTED}" font-family="{MONO}" letter-spacing="1.6">{esc(say("Connections").upper())}</text>')
-        y_cursor += 16
-        for number, text in keyed:
-            lines, _ = wrap(text, 10, max(400, width - 2 * MARGIN - 40), 3)
-            legend.append(f'<circle cx="{MARGIN + 8}" cy="{y_cursor - 3.5:.1f}" r="7" fill="{INK}"/><text x="{MARGIN + 8}" y="{y_cursor - 0.5:.1f}" font-size="8.5" font-weight="700" fill="{PAPER}" text-anchor="middle" font-family="{MONO}">{number}</text>')
-            for k, line in enumerate(lines):
-                legend.append(f'<text x="{MARGIN + 22}" y="{y_cursor + k * 13:.1f}" font-size="10" fill="{TEXT_2}">{esc(line)}</text>')
-            y_cursor += 13 * len(lines) + 4
-    if note and graph.get("subtitle"):
-        legend.append(f'<text x="{MARGIN}" y="{y_cursor + 6:.1f}" font-size="10" fill="{MUTED}">{esc(say(note))}</text>')
-        y_cursor += 18
-    height = y_cursor + MARGIN
-    eyebrow = graph.get("eyebrow") or default_eyebrow(graph, states, say)
-    head = (f'<text x="{MARGIN}" y="26" font-size="9.5" font-weight="600" fill="{MUTED}" font-family="{MONO}" letter-spacing="1.4">{esc(fit_line(eyebrow.upper(), 9.5, width - 2 * MARGIN, mono=True, spacing=1.4))}</text>'
-            f'<text x="{MARGIN}" y="52" font-size="20" font-weight="700" fill="{INK}">{esc(heading)}</text>'
-            + (f'<text x="{MARGIN}" y="70" font-size="11" fill="{MUTED}">{esc(fit_line(say(subtitle) if subtitle == note else subtitle, 11, width - 2 * MARGIN))}</text>' if subtitle else ""))
+        x0, y0 = view["extent"][:2]
+        dy = 62 + (18 if subtitle else 0) + 12 + (PART_HEAD if len(views) > 1 else 0)
+        own = view["graph"].get("is_overview")
+        parts = draw_view(view, MARGIN - x0, dy - y0, icon_set, say, qa["notes"], set() if own else drawn,
+                          {n["id"]: n for n in view["graph"]["nodes"]} if own else nodes_by_id)
+        drawn_parts.append(parts)
+        states |= parts[2]; missing_routes += parts[5]; keyed += view["keyed"]
     slug = re.sub(r"[^a-z0-9]+", "-", str(name).lower()).strip("-") + "-" + hashlib.sha1(heading.encode("utf-8")).hexdigest()[:6]
-    defs = ('<defs>' + "".join(
-        f'<marker id="{slug}-{mid}" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto" markerUnits="userSpaceOnUse">'
-        f'<polygon points="0 0, 8 3, 0 6" fill="{fill}"/></marker>' for fill, mid in MARKERS.items()) + '</defs>')
-    body = f'{head}{"".join(out)}{"".join(top)}{"".join(legend)}'.replace("@@SLUG@@", slug)
-    svg = (f'<svg xmlns="http://www.w3.org/2000/svg" width="{width:.0f}" height="{height:.0f}" viewBox="0 0 {width:.0f} {height:.0f}" role="img" lang="{esc(language)}" aria-labelledby="{slug}-title {slug}-desc" data-renderer="aws_diagram" data-views="{len(views)}">'
-           f'<title id="{slug}-title">{esc(heading)}</title><desc id="{slug}-desc">{esc(subtitle or heading)}</desc>{defs}'
-           f'<rect width="100%" height="100%" fill="{PAPER}"/><g font-family="{SANS}">{body}</g></svg>\n')
+    ctx = {"say": say, "heading": heading, "subtitle": subtitle, "note": note, "eyebrow": graph.get("eyebrow") or default_eyebrow(graph, states, say),
+           "slug": slug, "language": language}
+    pages = [view_page(view, i, len(views), parts, ctx) for i, (view, parts) in enumerate(zip(views, drawn_parts))]
+    if len(pages) == 1:
+        svg, width, height = pages[0][0] + "\n", pages[0][1], pages[0][2]
+    else:
+        svg, width, height = stack_views(pages, heading, subtitle, slug, language)
     # Geometry QA per view: nodes inside their group, no node overlap, connectors end at their nodes and never run through
     # another node, labels clear of nodes, titles and each other.
     merged = {}
     for view in views:
         for key, value in view_checks(view).items():
             merged.setdefault(key, []).extend(value)
+    wide = [p[1] for p in pages if p[1] > PAGE_W]
     qa["checks"] = {"nodes_inside_their_group": {"status": "pass" if not merged["outside"] else "fail", "outside": merged["outside"]},
                     "labels_clear": {"status": "pass" if not (merged["covered"] or merged["clashing"]) else "fail", "over_nodes_or_titles": merged["covered"],
                                      "over_each_other": merged["clashing"], "numbered": [n for n, _ in keyed]},
                     "group_titles_clear": {"status": "pass" if not merged["through_titles"] else "fail", "crossed_by": sorted(set(merged["through_titles"]))},
                     "connectors_clear_of_nodes": {"status": "pass" if not merged["through_nodes"] else "fail", "through": sorted(set(merged["through_nodes"]))},
-                    "readable_width": {"status": "pass" if width <= 2400 else "warn", "width": round(width),
-                                       "note": "embedded at page width a drawing wider than 2400 px shows text below 6 px"},
+                    "readable_width": {"status": "pass" if not wide else "warn", "width": round(width), "page_width": PAGE_W, "wider_views": wide,
+                                       "note": f"every view is laid out for the report's {PAGE_W} px column and shown at 1:1; a wider view is shown smaller"},
                     "no_node_overlap": {"status": "pass" if not merged["overlaps"] else "fail", "overlaps": merged["overlaps"][:20]},
                     "edges_end_at_their_nodes": {"status": "pass" if not (merged["loose"] or missing_routes) else "fail", "loose": merged["loose"], "not_routed": missing_routes},
                     "connectors_avoid_nodes": {"status": "pass" if not merged["straight"] else "fail", "drawn_straight": merged["straight"]},
                     "labels_fit": {"status": "pass", "shortened": [n for n in qa["notes"]]},
                     "views": {"count": len(views), "headings": [v["graph"].get("heading") for v in views] if len(views) > 1 else [],
-                              "note": f"more than {SPLIT_NODES} components or a layout beyond {SPLIT_W}x{SPLIT_H} px is drawn as views"},
+                              "overview": bool(overview),
+                              "note": f"more than {SPLIT_NODES} components or a drawing taller than {SPLIT_H} px at {PAGE_W} px is drawn as views: one per VPC, then the services"},
                     "icons": {"source": str(icon_set.root) if icon_set.root else None,
                               "status": "official" if icon_set.root else "service_tags",
                               "nodes_without_icon": [n["id"] for n in graph["nodes"] if not (icon_for(n)[0] and icon_set.inner(icon_for(n)[0]))]}}

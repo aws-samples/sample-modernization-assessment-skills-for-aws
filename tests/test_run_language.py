@@ -155,5 +155,49 @@ class RunLanguageTests(unittest.TestCase):
             self.assertNotIn(">Aurora reader<", html)
 
 
+    def test_a_drawing_with_views_is_redrawn_with_its_chips_in_the_report_language(self):
+        """The report shows a drawing with several views one at a time behind chips; the chips, the zoom link title and
+        every view are redrawn in the report's language as one block, so no translated text is edited twice."""
+        import base64
+        renderer = load("aws_diagram_for_views", "skills/aws-architecture-review/scripts/aws_diagram.py")
+        kit = load("report_kit_for_views", "skills/aws-architecture-review/scripts/report_kit.py")
+        graph = {"title": "Network", "groups": [{"id": "vpc", "label": "VPC shop", "kind": "vpc", "parent": None, "resource_ids": []}],
+                 "nodes": [{"id": "n1", "label": "Aurora writer orders", "service": "rds", "type": "rds.instance", "group": "vpc", "state": "observed", "resource_ids": []}],
+                 "edges": [],
+                 "overview": {"groups": [], "edges": [{"id": "ov-e1", "source": "ov-a", "target": "ov-b", "label": "peering", "state": "observed_configuration"}],
+                              "nodes": [{"id": "ov-a", "label": "VPC shop", "type": "ec2.vpc", "service": "vpc", "state": "observed", "resource_ids": []},
+                                        {"id": "ov-b", "label": "VPC data", "type": "ec2.vpc", "service": "vpc", "state": "observed", "resource_ids": []}]}}
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp) / "d"
+            renderer.render(graph, out, "diagram", "Network", None, None)
+            svg = (out / "diagram.aws.svg").read_text().strip()
+            block = kit.diagram_views(svg, "zoom-as-is", lambda part: f'<a class="zoom-open" href="#zoom-as-is" title="Click to enlarge">{part}</a>')
+            self.assertIn("Network overview", block)
+            page = Path(tmp) / "06-assessment"; page.mkdir()
+            data = base64.b64encode((out / "diagram.render.json").read_bytes()).decode()
+            (page / "assessment.html").write_text(f'<!doctype html><html lang="en"><body><p>Proposed reader.</p><figure class="zoomable" id="zoom-as-is" data-render="{data}">{block}'
+                                                  f'<a class="zoom-close" href="#top">Close</a></figure><p>After the drawing.</p></body></html>')
+            plan = locale.prepare(page, {"output_language": "ko", "language_source": "explicit"})
+            sources = {u["source"] for u in plan["units"].values()}
+            self.assertIn("Network overview", sources); self.assertIn("Click to enlarge", sources); self.assertIn("After the drawing.", sources)
+            terms = sorted(((t, r) for t, r in plan["glossary"]["terms"].items() if " " in t), key=lambda tr: -len(tr[0]))
+            for u in plan["units"].values():
+                if not u.get("target"):
+                    text = u["source"]
+                    for term, rendering in terms:
+                        text = text.replace(term, rendering)
+                    u["target"] = "\ubc88\uc5ed " + " ".join(locale.ENGLISH_FUNCTION_WORDS.sub(" ", text).split()) if locale.NEEDS_WORDS.search(u["source"]) else None
+                    u["preserve"] = u["target"] is None
+            locale.apply(plan, Path(tmp) / "06-assessment-ko")
+            html = (Path(tmp) / "06-assessment-ko/assessment.html").read_text()
+            self.assertEqual(html.count('<div class="dg-views"'), 1); self.assertEqual(html.count("<!--/dg-views-->"), 1)
+            self.assertIn("<b>1</b>\ub124\ud2b8\uc6cc\ud06c \uac1c\uc694</label>", html, "the chips are in the report's language (the glossary's term)")
+            self.assertIn("<b>2</b>\ubc88\uc5ed Architecture</label>", html)
+            self.assertEqual(html.count('class="zoom-open"'), 2); self.assertNotIn('title="Click to enlarge"', html, "the zoom link title is translated too")
+            self.assertRegex(html, r"<!--/dg-views--><a class=\"zoom-close\" href=\"#top\">[^<]+</a></figure><p>\ubc88\uc5ed [^<]+</p></body>",
+                             "the markup after the block is intact and its text translated once")
+            self.assertEqual(html.count('data-view="1"'), 1); self.assertEqual(html.count('data-view="2"'), 1)
+
+
 if __name__ == "__main__":
     unittest.main()

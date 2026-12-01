@@ -55,6 +55,45 @@ def ids_in(svg, kind):
     return set(re.findall(rf'data-{kind}-id="([^"]+)"', svg))
 
 
+def network_inventory():
+    """Three VPCs: shop (two AZs) peered with data (routes on one side only), shop and ops attached to a transit gateway
+    whose default route table is shared, a VPN from the transit gateway to a customer gateway, and a peering to a VPC
+    in another account; a Web ACL of no region (CloudFront scope)."""
+    def vpc(vid, cidr, name):
+        return res("ec2.vpc", vid, {"VpcId": vid, "CidrBlock": cidr, "Tags": [{"Key": "Name", "Value": name}]}, ["e1"])
+    def subnet(sid, vid, cidr, az):
+        return res("ec2.subnet", sid, {"SubnetId": sid, "VpcId": vid, "CidrBlock": cidr, "AvailabilityZone": az, "Tags": [{"Key": "Name", "Value": sid}]}, ["e1"])
+    def table(rid, vid, subnets, routes):
+        return res("ec2.route-table", rid, {"RouteTableId": rid, "VpcId": vid, "Associations": [{"SubnetId": x} for x in subnets],
+                                            "Routes": [{"DestinationCidrBlock": "10.0.0.0/8", "GatewayId": "local", "State": "active"}] + routes}, ["e1"])
+    resources = [vpc("vpc-1", "10.70.0.0/16", "shop-vpc"), vpc("vpc-2", "10.80.0.0/16", "data-vpc"), vpc("vpc-3", "10.90.0.0/16", "ops-vpc"),
+                 subnet("subnet-1a", "vpc-1", "10.70.0.0/24", "us-east-1a"), subnet("subnet-1b", "vpc-1", "10.70.1.0/24", "us-east-1b"),
+                 subnet("subnet-2a", "vpc-2", "10.80.0.0/24", "us-east-1a"), subnet("subnet-3a", "vpc-3", "10.90.0.0/24", "us-east-1a"),
+                 table("rtb-1", "vpc-1", ["subnet-1a", "subnet-1b"], [{"DestinationCidrBlock": "10.80.0.0/16", "VpcPeeringConnectionId": "pcx-1", "State": "active"},
+                                                                       {"DestinationCidrBlock": "10.0.0.0/8", "TransitGatewayId": "tgw-1", "State": "active"}]),
+                 table("rtb-2", "vpc-2", ["subnet-2a"], []), table("rtb-3", "vpc-3", ["subnet-3a"], []),
+                 res("ec2.vpc-peering", "pcx-1", {"Status": {"Code": "active"}, "RequesterVpcInfo": {"VpcId": "vpc-1", "OwnerId": ACCOUNT},
+                                                  "AccepterVpcInfo": {"VpcId": "vpc-2", "OwnerId": ACCOUNT}}, ["e1"]),
+                 res("ec2.vpc-peering", "pcx-2", {"Status": {"Code": "active"}, "RequesterVpcInfo": {"VpcId": "vpc-3", "OwnerId": ACCOUNT},
+                                                  "AccepterVpcInfo": {"VpcId": "vpc-9", "OwnerId": "999999999999", "CidrBlock": "172.16.0.0/16"}}, ["e1"]),
+                 res("ec2.transit-gateway", "tgw-1", {"Options": {"AmazonSideAsn": 64512, "DefaultRouteTableAssociation": "enable",
+                                                               "DefaultRouteTablePropagation": "enable"}, "Tags": [{"Key": "Name", "Value": "core"}]}, ["e1"]),
+                 res("ec2.transit-gateway-attachment", "tgw-attach-1", {"TransitGatewayId": "tgw-1", "ResourceType": "vpc", "ResourceId": "vpc-1", "State": "available"}, ["e1"]),
+                 res("ec2.transit-gateway-attachment", "tgw-attach-3", {"TransitGatewayId": "tgw-1", "ResourceType": "vpc", "ResourceId": "vpc-3", "State": "available"}, ["e1"]),
+                 res("ec2.transit-gateway-attachment", "tgw-attach-v", {"TransitGatewayId": "tgw-1", "ResourceType": "vpn", "ResourceId": "vpn-1", "State": "available"}, ["e1"]),
+                 res("ec2.customer-gateway", "cgw-1", {"IpAddress": "198.51.100.7", "BgpAsn": "65000", "Tags": [{"Key": "Name", "Value": "office"}]}, ["e1"]),
+                 res("ec2.vpn-connection", "vpn-1", {"CustomerGatewayId": "cgw-1", "TransitGatewayId": "tgw-1", "State": "available",
+                                                     "VgwTelemetry": [{"Status": "UP"}, {"Status": "DOWN"}]}, ["e1"]),
+                 res("directconnect.connection", "dxcon-1", {"connectionName": "dc1", "location": "EqDC2", "bandwidth": "1Gbps", "connectionState": "available"}, ["e1"]),
+                 res("directconnect.gateway", "dxgw-1", {"directConnectGatewayName": "corp", "amazonSideAsn": 64600}, ["e1"]),
+                 res("directconnect.virtual-interface", "dxvif-1", {"connectionId": "dxcon-1", "directConnectGatewayId": "dxgw-1",
+                                                                  "virtualInterfaceType": "transit", "virtualInterfaceState": "available"}, ["e1"]),
+                 res("ec2.transit-gateway-attachment", "tgw-attach-d", {"TransitGatewayId": "tgw-1", "ResourceType": "direct-connect-gateway",
+                                                                         "ResourceId": "dxgw-1", "State": "available"}, ["e1"]),
+                 res("wafv2.web-acl", "acl-edge", {"Name": "edge"}, ["e1"], region="global")]
+    return {"run_id": "20261101T000000Z", "account_id": ACCOUNT, "regions": [REGION], "services": ["ec2"], "relationships": [], "resources": resources}
+
+
 class AwsDiagramTests(unittest.TestCase):
     def test_diagram_py_draws_audits_and_checks_geometry_without_an_agent(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -160,6 +199,64 @@ class AwsDiagramTests(unittest.TestCase):
                 self.assertIn(f">{number}</text>", svg)
             if qa["checks"]["labels_clear"]["numbered"]:
                 self.assertIn(">CONNECTIONS<", svg)
+
+    def test_many_vpcs_get_a_network_overview_and_one_page_wide_view_each(self):
+        """Field case: an account-wide scope with eight VPCs was one 11,840 px drawing, unreadable in the report, and
+        peering and the transit gateway were cards with no connectors. Every view is now laid out for the report's
+        fixed 1,200 px column: a network overview (a card per VPC, the transit gateway hub, the customer gateway, one
+        connector per peering, attachment and VPN, dashed when no route table uses it), then one view per VPC and one
+        for the services. The report shows one view at a time, picked with chips."""
+        inv = network_inventory()
+        graph = diagram.graph_from_inventory(inv)
+        diagram.validate_graph(graph)
+        self.assertIn("services-global", {g["id"] for g in graph["groups"]}, "a resource of no region goes to Global services (it crashed the builder)")
+        ov = graph["overview"]
+        cards = {n["id"]: n for n in ov["nodes"]}
+        self.assertEqual(set(cards), {"ov-vpc-1", "ov-vpc-2", "ov-vpc-3", "ov-vpc-9", "ov-tgw-1", "ov-cgw-1", "ov-dxcon-1", "ov-dxgw-1"})
+        self.assertTrue(cards["ov-vpc-9"].get("external"), "a peer in another account is an external card")
+        self.assertIn("10.70.0.0/16 · 2 AZ · 2 subnets", cards["ov-vpc-1"]["detail"])
+        self.assertIn("default route table shared", cards["ov-tgw-1"]["detail"])
+        links = {(e["source"], e["target"]): (e["label"], e["state"]) for e in ov["edges"]}
+        self.assertEqual(links[("ov-vpc-1", "ov-vpc-2")], ("peering, one-way routes", "observed_configuration"))
+        self.assertEqual(links[("ov-vpc-3", "ov-vpc-9")], ("peering, no route", "no_route"))
+        self.assertEqual(links[("ov-vpc-1", "ov-tgw-1")], ("attachment", "observed_configuration"))
+        self.assertEqual(links[("ov-vpc-3", "ov-tgw-1")], ("attachment, no route", "no_route"))
+        self.assertEqual(links[("ov-tgw-1", "ov-cgw-1")], ("VPN 1/2 tunnels up", "observed_configuration"))
+        self.assertEqual(links[("ov-dxcon-1", "ov-dxgw-1")], ("transit VIF", "observed_configuration"), "Direct Connect: connection, VIF, gateway")
+        self.assertEqual(links[("ov-dxgw-1", "ov-tgw-1")], ("DX attachment", "observed_configuration"))
+        self.assertNotIn("tgw-attach-v", {rid.rsplit(":", 1)[-1] for n in graph["nodes"] if n["type"] == "ec2.transit-gateway-attachment" for rid in n["resource_ids"]},
+                         "a VPN attachment is on the hub's card, not a card of its own")
+        with tempfile.TemporaryDirectory() as tmp:
+            qa = aws.render(graph, Path(tmp), "net", None, None, None)
+            self.assertEqual(qa["status"], "pass", qa["checks"])
+            self.assertEqual(qa["checks"]["views"]["headings"], ["View 1: Network overview", "View 2: Architecture"], "a small graph: the overview and one drawing")
+        # many components: one view per VPC (the busiest first) and one for the services
+        for k in range(66):
+            vid, sid = (("vpc-1", "subnet-1a"), ("vpc-1", "subnet-1b"), ("vpc-2", "subnet-2a"))[k % 3]
+            inv["resources"].append(res("ec2.instance", f"i-{k:04d}", {"InstanceId": f"i-{k:04d}", "SubnetId": sid, "VpcId": vid, "InstanceType": "t3.small"}, ["e1"]))
+        graph = diagram.graph_from_inventory(inv)
+        with tempfile.TemporaryDirectory() as tmp:
+            qa = aws.render(graph, Path(tmp), "net", None, None, None)
+            svg = (Path(tmp) / "net.aws.svg").read_text()
+            self.assertEqual(qa["status"], "pass", qa["checks"])
+            self.assertEqual(qa["checks"]["views"]["headings"], ["View 1: Network overview", "View 2: VPC shop-vpc 10.70.0.0/16", "View 3: VPC data-vpc 10.80.0.0/16",
+                                                                 "View 4: VPC ops-vpc 10.90.0.0/16", "View 5: Regional services · Region us-east-1 · Global services"])
+            pages = re.findall(r"<!--view:(\d+)--><svg x=\"0\" y=\"\d+\" xmlns=\"[^\"]+\" width=\"(\d+)\"", svg)
+            self.assertEqual(pages, [(str(k), str(aws.PAGE_W)) for k in range(1, 6)], "every view is exactly the report's column wide")
+            self.assertEqual(qa["checks"]["readable_width"]["status"], "pass")
+            self.assertIn('data-overview-node-id="ov-tgw-1"', svg, "the overview's cards are not counted as graph components")
+            self.assertEqual(diagram.audit(graph, Path(tmp) / "net.aws.svg", require_coverage=False)["status"], "pass")
+            self.assertIn('stroke-dasharray="6,4"', svg, "a connection no route table uses is dashed")
+            block = kit.diagram_views(svg, "zoom-as-is", lambda part: f'<a class="zoom-open" href="#zoom-as-is">{part}</a>')
+            self.assertEqual(block.count('type="radio"'), 5); self.assertEqual(block.count('<div class="dg-view">'), 5)
+            self.assertEqual(block.count(" checked"), 1, "the overview shows first")
+            self.assertIn('<label for="zoom-as-is-2"><b>2</b>VPC shop-vpc 10.70.0.0/16</label>', block)
+            self.assertIn("#zoom-as-is-3:checked~.dg-view:nth-of-type(3){display:block}", block)
+            for part in re.findall(r'<div class="dg-view"><a [^>]*>(.*?)</a></div>', block, re.S):
+                self.assertTrue(part.startswith("<svg xmlns=")); kit.scan_svg(part)
+            self.assertTrue(block.endswith("<!--/dg-views-->"))
+        single = '<svg xmlns="http://www.w3.org/2000/svg" data-views="1"></svg>'
+        self.assertEqual(kit.diagram_views(single, "x", lambda part: f"<a>{part}</a>"), f"<a>{single}</a>", "one view: the drawing as it is")
 
     def test_card_nodes_and_crowded_graphs_drawn_as_views(self):
         """Field case: the centred 48 px icons with the name under them wasted space and needed two views for a typical
@@ -446,7 +543,12 @@ class CardStyleTests(unittest.TestCase):
         self.assertEqual(where["art"], "~cat:svc:cicd", "an artifact bucket sits with CI/CD, not with data")
         self.assertEqual((where["secret"], where["alarm"], where["logs"], where["ai"]), ("~cat:svc:security", "~cat:svc:observability", "~cat:svc:observability", "~cat:svc:ai"))
         view = aws.layout_view(graph)
-        self.assertLess(view["boxes"]["svc"][0], view["boxes"]["vpc"][0], "the panel is on the left of the VPC")
+        svc, vpc = view["boxes"]["svc"], view["boxes"]["vpc"]
+        if svc[0] + svc[2] + aws.GAP_X + vpc[2] <= aws.FIT_W:
+            self.assertLess(svc[0], vpc[0], "the panel is on the left of the VPC when both fit the page width")
+        else:
+            self.assertGreaterEqual(svc[1], vpc[1] + vpc[3], "else the panel sits under the VPC")
+            self.assertLessEqual(max(svc[0] + svc[2], vpc[0] + vpc[2]), aws.FIT_W + aws.MARGIN, "and the drawing keeps to the page width")
         _, _, svg = self.render()
         for key, heading in (("cicd", "CI/CD"), ("security", "SECURITY &amp; IDENTITY"), ("observability", "OBSERVABILITY"), ("ai", "AI / ML")):
             self.assertRegex(svg, rf'<g data-category="{key}"><text [^>]*font-family="{re.escape(aws.MONO)}" letter-spacing="1.2">{re.escape(heading)}</text>')

@@ -74,7 +74,7 @@ a{{color:{LINK};text-decoration:none}} a:hover{{text-decoration:underline}}
 .eyebrow{{font-family:{MONO};font-size:11px;letter-spacing:0.16em;text-transform:uppercase;color:#FF9900;margin:0}}
 .meta{{display:flex;flex-wrap:wrap;gap:8px}}
 .meta span{{font-family:{MONO};font-size:11px;background:rgba(255,255,255,0.08);border:1px solid rgba(255,255,255,0.18);border-radius:4px;padding:4px 10px;color:#fff;white-space:nowrap}}
-.wrap{{max-width:1240px;margin:0 auto;padding:0 32px}}
+.wrap{{max-width:1264px;margin:0 auto;padding:0 32px}}
 nav.toc{{position:sticky;top:0;z-index:5;background:rgba(255,255,255,0.96);border-bottom:1px solid {RULE}}}
 [id]{{scroll-margin-top:56px}} /* fragment targets land below the sticky menu; browsers open folded <details> ancestors themselves */
 nav.toc .wrap{{display:flex;gap:4px;overflow-x:auto;padding:8px 32px}}
@@ -126,6 +126,9 @@ figure{{margin:16px 0}} figure svg,figure img{{width:100%;height:auto;display:bl
 .g-drivers{{margin:0;padding-left:16px;font-size:11.5px;color:{MUTED}}} .g-drivers li{{line-height:1.5}}
 .g-why{{font-size:11.5px;color:{INK};margin:0 0 6px}}
 figure.zoomable a.zoom-open{{display:block;cursor:zoom-in}} figure.zoomable .zoom-close{{display:none}}
+.dg-views>input.dg-pick{{position:absolute;opacity:0;width:1px;height:1px;margin:0}} .dg-view{{display:none}}
+.dg-chips{{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 10px}} .dg-chips label{{border:1px solid {RULE};border-radius:14px;padding:3px 11px;font-size:12.5px;line-height:1.5;cursor:pointer;background:#fff;color:{INK}}}
+.dg-chips label:hover{{border-color:{INK}}} .dg-chips label b{{font-family:{MONO};font-size:10.5px;opacity:.65;margin-right:3px}}
 figure.zoomable:target{{position:fixed;inset:0;z-index:1000;margin:0;background:#fff;overflow:auto;padding:56px 24px 24px}} figure.zoomable:target a.zoom-open{{cursor:default}}
 figure.zoomable:target svg{{width:max(1800px,200%);max-width:none}} figure.zoomable:target .zoom-close{{display:inline-block;position:fixed;top:12px;right:24px;z-index:1001;background:{INK};color:#fff;padding:6px 14px;border-radius:16px;font-size:13px;text-decoration:none}}
 .specialist{{border:1px solid {RULE};border-top:4px solid {ACCENT};border-radius:6px;padding:16px 20px;margin:18px 0;background:#fff}} .specialist h3{{margin:0 0 8px;font-size:17px}} .specialist h3 .chips{{display:inline-flex;gap:6px;flex-wrap:wrap;vertical-align:middle;margin-left:6px}} .specialist h4{{margin:12px 0 6px;font-size:14px}} .specialist .rec{{border:1px solid {RULE};border-left:3px solid {ACCENT};border-radius:6px;padding:10px 14px;margin:12px 0}} .specialist .rec h4 .chips{{display:inline-flex;gap:6px;flex-wrap:wrap;margin-left:6px;vertical-align:middle}} .specialist .rec p{{margin:4px 0}} .specialist .ref{{font-family:{MONO};font-size:11px;color:{SOFT};margin-top:4px}}
@@ -151,7 +154,7 @@ table.fields{{margin:6px 0 4px}} table.fields th{{width:150px;white-space:nowrap
 nav.toc a.other{{margin-left:auto;color:{ACCENT};font-weight:600}}
 .issue{{border:1px solid {RULE};border-left:5px solid {MUTED};border-radius:6px;padding:14px 18px;margin:12px 0;background:#fff}} .issue h3{{margin:0 0 6px;font-size:16px}} .issue p{{margin:4px 0}} .issue h3 .chips{{display:inline-flex;gap:6px;flex-wrap:wrap;vertical-align:middle;margin-left:6px}} .issue h3 .chip{{font-size:12px;padding:4px 10px}} .quickwins{{margin-top:18px}} .quickwins ul.plain li{{margin:6px 0;font-size:14px}} .quickwins .chip{{margin-left:4px}} .issue .why{{color:{MUTED}}} .issue .act{{font-weight:600}} .issue .ref{{font-family:{MONO};font-size:11px;color:{SOFT};margin-top:6px}}
 footer{{border-top:1px solid {RULE};margin-top:40px;padding:20px 0 40px;font-family:{MONO};font-size:11px;color:{MUTED}}}
-@media print{{nav.toc{{display:none}} .hero{{-webkit-print-color-adjust:exact;print-color-adjust:exact}} details{{page-break-inside:avoid}}}}
+@media print{{.dg-view{{display:block !important}} .dg-chips{{display:none}} nav.toc{{display:none}} .hero{{-webkit-print-color-adjust:exact;print-color-adjust:exact}} details{{page-break-inside:avoid}}}}
 """
 
 
@@ -956,6 +959,31 @@ class _SvgScan(HTMLParser):
         self.elements.append((tag.rsplit(":", 1)[-1].lower(), {k.lower(): (v or "") for k, v in attrs}))
 
     handle_startendtag = handle_starttag
+
+
+VIEW_PART = re.compile(r"<!--view:(\d+)-->(.*?)<!--/view:\1-->", re.S)
+
+
+def diagram_views(svg, key, wrap=lambda part: part, say=lambda text: text):
+    """A drawing with several views (aws_diagram.py stacks them in one .aws.svg file, each laid out for the report's
+    1,200 px column) shown one at a time: a row of chips names the views (the network overview, each VPC, the
+    services) and the reader picks one. CSS only (radio inputs, no script); printing shows every view. `wrap` wraps
+    each view's <svg> (the zoom link). A drawing with one view comes back as wrap(svg)."""
+    parts = [re.sub(r'^<svg x="0" y="\d+" ', "<svg ", m.group(2)) for m in VIEW_PART.finditer(svg)]
+    if len(parts) < 2:
+        return wrap(svg)
+    key = re.sub(r"[^A-Za-z0-9_-]+", "-", str(key)).strip("-") or "views"
+    chips, views, rules = [], [], []
+    for i, part in enumerate(parts, 1):
+        chip = re.search(r'\bdata-chip="([^"]*)"', part[:2000])
+        label = html.unescape(chip.group(1)) if chip else f"{say('View')} {i}"
+        chips.append(f'<label for="{key}-{i}"><b>{i}</b>{esc(label)}</label>')
+        views.append(f'<div class="dg-view">{wrap(part)}</div>')
+        rules.append(f'#{key}-{i}:checked~.dg-view:nth-of-type({i}){{display:block}}'
+                     f'#{key}-{i}:checked~.dg-chips label[for="{key}-{i}"]{{background:{INK};color:#fff;border-color:{INK}}}')
+    inputs = "".join(f'<input type="radio" class="dg-pick" name="{key}" id="{key}-{i}"{" checked" if i == 1 else ""}>' for i in range(1, len(parts) + 1))
+    return (f'<div class="dg-views" data-renderer="aws_diagram" data-key="{key}"><style>{"".join(rules)}</style>{inputs}'
+            f'<p class="dg-chips">{"".join(chips)}</p>{"".join(views)}</div><!--/dg-views-->')
 
 
 def scan_svg(text):

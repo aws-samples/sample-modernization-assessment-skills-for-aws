@@ -707,7 +707,7 @@ def render_html(inventory, manifest, checks, scores, status, diagram_markup, dia
     lowest = min(((p, v["score"]) for p, v in scores.items() if v["score"] is not None), key=lambda kv: kv[1], default=None)
     lowest_note = (f"<b>Lowest pillar:</b> {kit.esc(lowest[0])} at {kit.num(lowest[1])}. " if lowest else "<b>No pillar has a judged score yet.</b> ")
     basis_html = f'<div class="callout"><p>{kit.esc(basis_note)}</p></div>' if basis_note else ""
-    figure = (f'<figure>{diagram_markup}<figcaption>AWS-styled diagram drawn from the collected configuration · geometry QA and audit recorded in diagrams/</figcaption></figure>'
+    figure = (f'<figure>{kit.diagram_views(diagram_markup, "review-diagram")}<figcaption>AWS-styled diagram drawn from the collected configuration · geometry QA and audit recorded in diagrams/</figcaption></figure>'
               if diagram else f'<div class="callout"><p>{diagram_markup[3:-4] if diagram_markup.startswith("<p>") else kit.esc(diagram_markup)}'
                               ' - draw it with diagram.py before delivery.</p></div>')
     body = f"""{hero}{nav}<div class="wrap">
