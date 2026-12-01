@@ -296,6 +296,11 @@ Codex에서는 `$` 접두사를 씁니다(`$moda-skill start ...`). "prepare mod
 `/model`(Kiro CLI, Codex)이나 `/effort`(Claude Code)로 설정합니다. 모델 등급은
 [skills/moda-skill/assets/models.json](skills/moda-skill/assets/models.json)에 정의되어 있습니다.
 
+보고서 번역은 일부러 소형 모델로 실행하는 단계입니다. 번역 sub-agent는 Claude Code에서 Haiku, Codex에서 Luna를
+낮은 effort로 쓰고, Kiro CLI에서는 `moda-skill config`가 설치하는 `moda-translator` 에이전트(`claude-haiku-5.5`)를
+씁니다. 번역에는 깊은 추론보다 숫자와 용어를 지키는 정확성이 중요하고, 기계적인 실수는 번역 검사기가 모두 잡아냅니다.
+측정한 Claude Code 실행에서는 Opus 번역 sub-agent가 전체 비용의 약 40%를 차지했습니다.
+
 ### 평가 후 활용할 만한 요청
 
 > Import the Service Screener result at `<path>/api-full.json` read-only and show it beside the

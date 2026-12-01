@@ -39,7 +39,7 @@ moda-skill doctor
 ```
 
 `config`는 스킬을 `.kiro/skills`에 복사하고, AWS Knowledge MCP 서버를 추가하고, 보조 스킬 두 개를
-내려받습니다. `--hooks`를 지정하면 `.kiro/hooks/moda-skill.json`도 만듭니다. `doctor` 결과에
+내려받습니다. 보고서 번역에 쓰는 소형 모델 에이전트 `moda-translator`(`.kiro/agents/moda-translator.json`)도 설치합니다. `--hooks`를 지정하면 `.kiro/hooks/moda-skill.json`도 만듭니다. `doctor` 결과에
 `local_prerequisites_ready`와 `mcp: connected`가 나오면 준비가 끝난 것입니다.
 
 ## 2. Kiro 실행과 훅 확인

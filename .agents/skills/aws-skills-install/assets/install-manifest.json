@@ -127,10 +127,10 @@
     {
       "name": "aws-mcp-setup",
       "source": "skills/aws-mcp-setup",
-      "digest": "0121c3d3f4cb8ddb29825a21f35e79c0e2f7396cbd158633a4b1e76a23ff8727",
+      "digest": "e5aa6521c6c4103641353de78eb41a65b6a10bb6fd502abcd089df9e83c1cab8",
       "stamp": {
         "package": "moda-skills",
-        "sha256": "0121c3d3f4cb8ddb29825a21f35e79c0e2f7396cbd158633a4b1e76a23ff8727"
+        "sha256": "e5aa6521c6c4103641353de78eb41a65b6a10bb6fd502abcd089df9e83c1cab8"
       },
       "files": [
         {
@@ -154,14 +154,19 @@
           "sha256": "f5fa894285a7843e72174213f8a34ab98ea2d72b07b11eaffa06e651e15a61f2"
         },
         {
+          "path": "assets/kiro-translator-agent.json",
+          "bytes": 654,
+          "sha256": "a813e9d77cadde23d880e45b9f8e03a9994d103a9c5e0289f2b61ba804c6341b"
+        },
+        {
           "path": "references/compatibility.md",
           "bytes": 4337,
           "sha256": "2081ae83743bac45d9bfc0f60ad0b112570dc2500012c0a15922867a5c72c733"
         },
         {
           "path": "references/output-language.md",
-          "bytes": 9173,
-          "sha256": "063ef29ac5007915cea51fe238ca7069b940eaeb0743c4d3a3428b668455e998"
+          "bytes": 10057,
+          "sha256": "3bb7c2e77ba96a28ca81c62afaf310b13166b0fc466ea276baa1c267168a92db"
         },
         {
           "path": "references/run-metadata.md",
@@ -506,10 +511,10 @@
     {
       "name": "moda-skill",
       "source": "skills/moda-skill",
-      "digest": "e983cf9bee5566e9fc1c3f303f808625e30e107c5edcc2ee633305f0b63160fc",
+      "digest": "4be716c306f9ce6d18ea3d4c0a3afffd9e222e74746e995f311ea25882ffd41e",
       "stamp": {
         "package": "moda-skills",
-        "sha256": "e983cf9bee5566e9fc1c3f303f808625e30e107c5edcc2ee633305f0b63160fc"
+        "sha256": "4be716c306f9ce6d18ea3d4c0a3afffd9e222e74746e995f311ea25882ffd41e"
       },
       "files": [
         {
@@ -519,8 +524,8 @@
         },
         {
           "path": "SKILL.template.md",
-          "bytes": 10269,
-          "sha256": "fbf72a498ad3e0d6e4c006f3bcbb81c4e2b3d3e32c23860e4b84325b4b5ea8da"
+          "bytes": 10549,
+          "sha256": "5fdf5ae7dd33c8730abe0c53e9910b7c1daea1e325de172769e560067740f10f"
         },
         {
           "path": "agents/openai.yaml",

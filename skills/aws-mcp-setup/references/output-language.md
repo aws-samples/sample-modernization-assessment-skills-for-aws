@@ -44,12 +44,22 @@ The helper does not translate; the agent does, in parallel chunks, and the helpe
 
    ```bash
    python3 "$TOOLKIT_SKILL/scripts/localize_artifacts.py" chunks --plan "$LOCALIZATION_WORK/ko.plan.json" --folder "$LOCALIZATION_WORK/chunks"
-   # one sub-agent per chunk-NN.src.json (Kiro subagent, Claude Code Task, Codex agent), all at once, with this prompt:
+   # one sub-agent per chunk-NN.src.json, all at once, on a small model at low effort (see below), with this prompt:
    #   Read $LOCALIZATION_WORK/chunks/BRIEF.md and follow it. Translate chunk-NN.src.json into chunk-NN.ko.json.
    #   Run the validation line from the brief and reply with its output only.
    python3 "$TOOLKIT_SKILL/scripts/localize_artifacts.py" merge --plan "$LOCALIZATION_WORK/ko.plan.json" --folder "$LOCALIZATION_WORK/chunks"
    python3 "$TOOLKIT_SKILL/scripts/localize_artifacts.py" check --plan "$LOCALIZATION_WORK/ko.plan.json"
    ```
+
+   Translation needs care with numbers and terms, not deep reasoning, and `check` catches every mechanical slip, so the
+   translators run on the small model of each client at low effort. On a measured run, Opus translators cost about
+   40% of the whole assessment.
+
+   | Client | How to start each translator |
+   |---|---|
+   | Claude Code | Agent tool with `model: "haiku"` and `effort: "low"` |
+   | Codex | `spawn_agent` with `model` set to the Luna model in the tool's list of model overrides (the newest id containing `luna`; the id depends on the provider) and `reasoning_effort: "low"`; when no Luna model is listed, omit `model` |
+   | Kiro CLI | the sub-agent `moda-translator`, which `moda-skill config` installs in `.kiro/agents/` pinned to `claude-haiku-5.5` (edit its `model` to use `gpt-5.6-luna` instead); when it is missing or does not start, the default sub-agent |
 
    `chunks` keeps units without words (numbers, IDs) as they are and sends the rest. `merge` marks a target equal to its
    source as preserved. `check` exits 3 with every remaining problem and its reason (a changed number or ID, a glossary

@@ -39,7 +39,8 @@ moda-skill doctor
 ```
 
 `config` copies the skills into `.kiro/skills`, adds the AWS Knowledge MCP server, downloads the
-two companion skills and, with `--hooks`, writes `.kiro/hooks/moda-skill.json`. `doctor` should
+two companion skills, installs the `moda-translator` agent (`.kiro/agents/moda-translator.json`, the
+small model the report translation runs on) and, with `--hooks`, writes `.kiro/hooks/moda-skill.json`. `doctor` should
 report `local_prerequisites_ready` and `mcp: connected`.
 
 ## 2. Start Kiro and check the hooks

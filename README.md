@@ -326,6 +326,12 @@ small model says so. Choose the model with `/model` and set the effort with `/mo
 Codex) or `/effort` (Claude Code). The tiers are listed in
 [skills/moda-skill/assets/models.json](skills/moda-skill/assets/models.json).
 
+The report translation is the one step that runs on a small model by design. Its sub-agents use
+Haiku on Claude Code and Luna on Codex at low effort, and the `moda-translator` agent
+(`claude-haiku-5.5`) on Kiro CLI, which `moda-skill config` installs. Translation needs care with
+numbers and terms rather than deep reasoning, and the translation checker catches every mechanical
+slip. On a measured Claude Code run, Opus translators were about 40% of the cost.
+
 ### Useful follow-up prompts
 
 > Import the Service Screener result at `<path>/api-full.json` read-only and show it beside the

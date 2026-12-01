@@ -258,6 +258,32 @@ class StopGate(unittest.TestCase):
 
 
 class HookWiring(unittest.TestCase):
+    def test_config_installs_the_kiro_translator_agent_and_keeps_an_edited_one(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            def config(harness, *extra):
+                out = run_python(str(CLI), "config", "--harness", harness, "--skip-mcp", "--skip-companions", *extra,
+                                 capture_output=True, text=True, cwd=project)
+                self.assertEqual(out.returncode, 0, out.stderr)
+                return json.loads(out.stdout)["agents"]
+            first = config("kiro")
+            self.assertEqual((first["action"], first["model"]), ("install", "claude-haiku-5.5"))
+            agent = json.loads((project / ".kiro/agents/moda-translator.json").read_text())
+            self.assertEqual((agent["name"], agent["model"], agent["includeMcpJson"]), ("moda-translator", "claude-haiku-5.5", False))
+            self.assertEqual(config("kiro")["action"], "unchanged")
+            edited = dict(agent, model="gpt-5.6-luna")
+            (project / ".kiro/agents/moda-translator.json").write_text(json.dumps(edited))
+            self.assertEqual(config("kiro")["action"], "kept", "a model the person chose stays")
+            self.assertEqual(json.loads((project / ".kiro/agents/moda-translator.json").read_text())["model"], "gpt-5.6-luna")
+            self.assertEqual(config("kiro", "--update")["action"], "update")
+            for harness in ("claude", "codex"):
+                self.assertIsNone(config(harness), "Claude Code and Codex set the model on the sub-agent call")
+        # Each client's entry skill names how to start a translator on a small model at low effort.
+        for harness, words in (("claude", 'model: "haiku"'), ("codex", "luna"), ("kiro", "moda-translator")):
+            rendered = run_python(str(CLI), "render", "--harness", harness, capture_output=True, text=True).stdout
+            self.assertIn("small model at low effort", rendered)
+            self.assertIn(words, rendered)
+
     def test_config_hooks_writes_each_client_and_keeps_foreign_hooks(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
