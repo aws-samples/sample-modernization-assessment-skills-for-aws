@@ -4,10 +4,11 @@
 
 These agent skills run an AWS modernization assessment of one workload as a repeatable
 procedure. You install them into **Kiro CLI, Claude Code or Codex**, give the agent an account
-and a workload, and receive one report. The report covers the key issues in plain language, the
-current architecture, qualitative grades for the six Well-Architected pillars, findings with
-their evidence, security recommendations, reviews from five Specialist SA Agents (each with an
-architecture diagram), a combined target architecture, and reference material.
+and a workload, and receive one report. It opens with modernization: where the workload stands on
+seven modernization directions and the top recommendations, each with why it is worth doing. Then
+come the current architecture, qualitative grades for the six Well-Architected pillars with the
+key issues and findings behind them, reviews from five Specialist SA Agents (each with an
+architecture diagram), a combined target architecture, and an appendix with the evidence.
 
 The agent does the analysis and writes the report. Helper scripts handle the steps that have to
 come out the same every time: collection, checks, grading, rendering and validation. Running a
@@ -56,6 +57,9 @@ procedure fixed so that the result depends less on who runs it.
   Managed Database, Managed Analytics, GenAI, Open Source) and the two foundations that make the
   moves safe (Modern DevOps, Cloud Native) are rated candidate, conditional, not recommended or
   not assessed.
+- **Reasons on both sides.** Every recommendation shows why it is worth doing next to the change,
+  and every option a specialist sets aside shows why not now and what would change the view. A
+  direction that is not recommended says why, in the same table as the ones that are.
 - **Prices come from the AWS Price List API.** Costs are published On-Demand list prices with
   the basis they were calculated on. They are not a bill forecast, and the report does not
   estimate savings, dates or person-days.
@@ -79,22 +83,18 @@ artifacts/<workload>/<UTC run id>/
 
 ![Pillar grades with driving checks](docs/img/en/report-grades.png)
 
-The unified report has these sections, in this order:
+`assessment.html` is one file with five pages, a menu and previous/next links:
 
-1. At a glance, a one-page summary built from the sections below
-2. Key issues: the problem, why it matters, a suggestion, and the linked findings
-3. Current architecture diagram (click to enlarge)
-4. Account posture
-5. Pillar grades
-6. Findings by pillar, each pillar with its open questions
-7. Security recommendations, with local checks shown next to imported
-   [Service Screener](skills/aws-architecture-review/references/service-screener.md) results
-8. Specialist SA Agent recommendations, each with its own architecture diagram
-9. The combined target architecture, the seven directions and the two foundations
-10. Reference material and terms
-11. Evidence (collapsed), and an appendix with the method, scores and run provenance
+| Page | What it holds |
+|---|---|
+| 1 · Executive summary | Scope; the seven modernization directions and the two foundations, each with its status and the reason in one line; the top five recommendations with the current state, the change and why it is worth doing; the Well-Architected review with the key improvements and where to start; how the report was produced (AI tool, model, usage) |
+| 2 · AS-IS architecture | The current architecture drawn from the collected configuration (split into views when it is crowded), the collection coverage and the resource mix |
+| 3 · Well-Architected pillars | Grade per pillar with the checks that decide it, the key issues with their suggestion, and the failed and warned checks with open questions; security results show local checks next to imported [Service Screener](skills/aws-architecture-review/references/service-screener.md) results |
+| 4 · Modernization recommendations | The five Specialist SA Agent reviews (what they see, what they set aside and why, each recommendation with its value, quantitative evidence and prerequisites, and a diagram), the combined target architecture and the nine directions with why or why not |
+| Appendix | Evidence, method and provenance, all findings, account-level services, reference material, terms |
 
-The report is written in the language of your request, and the English draft is kept next to it.
+The report is written in English. With `lang ko` (or another language tag) the finished report is
+translated once at the end into `06-assessment-ko/`, and the English report stays next to it.
 
 ![A Specialist SA Agent's review: what it sees, what it would leave for now, and each recommendation with its alternative and way back](docs/img/en/report-specialist.png)
 
