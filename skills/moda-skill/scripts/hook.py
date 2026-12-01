@@ -604,7 +604,16 @@ def newest_mtime(run):
     return newest
 
 
-DELAYED_REFRESH = "import subprocess, sys, time; time.sleep(25); subprocess.run(sys.argv[1:], capture_output=True, timeout=90)"
+DELAYED_REFRESH = ("import pathlib, subprocess, sys, time\n"
+                   "report = pathlib.Path(sys.argv[1])\n"
+                   "for _ in range(40):  # up to 20 minutes for a report still being rendered when the turn ended\n"
+                   "    time.sleep(30 if not report.is_file() else 25)\n"
+                   "    if report.is_file():\n"
+                   "        break\n"
+                   "if report.is_file():\n"
+                   "    subprocess.run(sys.argv[2:], capture_output=True, timeout=90)\n"
+                   "    time.sleep(60)\n"
+                   "    subprocess.run(sys.argv[2:], capture_output=True, timeout=90)\n")
 
 
 def refresh_usage(run, event, delayed=False):
@@ -614,36 +623,43 @@ def refresh_usage(run, event, delayed=False):
     refresh at the stop itself misses the last (and usually largest) turn."""
     import subprocess  # nosec B404 - this skill's own script, list-form arguments
     script = Path(__file__).resolve().parents[2] / "aws-modernization-pathway/scripts/assessment_report.py"
-    if not script.is_file() or not (run / "06-assessment/assessment.html").is_file():
+    report = run / "06-assessment/assessment.html"
+    if not script.is_file() or not (report.is_file() or delayed):
         return
     command = [sys.executable, str(script), "refresh-usage", "--run-dir", str(run)]
     transcript = event.get("transcript_path") if isinstance(event, dict) else None
     if isinstance(transcript, str) and transcript.endswith(".jsonl") and Path(transcript).is_file():
         command += ["--transcript", transcript]
-    try:
-        subprocess.run(command, capture_output=True, text=True, timeout=20)  # nosec B603
-    except (OSError, subprocess.SubprocessError):
-        pass
+    if report.is_file():
+        try:
+            subprocess.run(command, capture_output=True, text=True, timeout=20)  # nosec B603
+        except (OSError, subprocess.SubprocessError):
+            pass
     if delayed and not os.environ.get("MODA_NO_DELAYED_REFRESH"):
         try:
-            subprocess.Popen([sys.executable, "-c", DELAYED_REFRESH, *command], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,  # nosec B603
+            subprocess.Popen([sys.executable, "-c", DELAYED_REFRESH, str(report), *command], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,  # nosec B603
                              stderr=subprocess.DEVNULL, start_new_session=True, close_fds=True)
         except OSError:
             pass
 
 
 def stop(event, project_root):
-    if event.get("stop_hook_active"):
-        return 0
     run = latest_run(project_root)
     if run is None or (run / ".moda-paused").exists():
         return 0
     sys.path.insert(0, str(Path(__file__).resolve().parent))
     import moda  # noqa: E402
     info = moda.inspect(run)
+    # Kiro CLI hands the hook no transcript and records the turn after the hook: refresh again once it has, also when the
+    # turn ended while the report was still rendering in the background (stage 5 not yet done).
+    kiro = (Path(project_root) / ".kiro").is_dir() and not (isinstance(event, dict) and event.get("transcript_path"))
+    if event.get("stop_hook_active"):
+        # Claude Code's stop after the hook asked to continue: never block twice, but count the turn that finished the run
+        if info["complete"]:
+            refresh_usage(run, event, delayed=kiro)
+        return 0
     if info["complete"]:
-        # Kiro CLI hands the hook no transcript and records the turn after the hook: refresh again once it has
-        refresh_usage(run, event, delayed=(Path(project_root) / ".kiro").is_dir() and not (isinstance(event, dict) and event.get("transcript_path")))
+        refresh_usage(run, event, delayed=kiro)
         summary = run / "06-assessment/assessment-summary.json"
         try:
             status = json.loads(summary.read_text(encoding="utf-8")).get("status", "")
@@ -658,9 +674,11 @@ def stop(event, project_root):
             reason = (f"The run language is {language}, but 06-assessment-{language}/assessment.html does not exist yet. Translate the finished English "
                       f"report with the output-language workflow (localize_artifacts.py prepare, chunks, merge, check, apply), then finish.")
     else:
+        stage = next(s for s in info["stages"] if s["state"] != "done")
+        if kiro and stage["stage"] == "aws-modernization-pathway":
+            refresh_usage(run, event, delayed=True)  # waits for the report the agent may still be rendering
         if time.time() - newest_mtime(run) > RECENT_SECONDS:
             return 0
-        stage = next(s for s in info["stages"] if s["state"] != "done")
         reason = (f"Run {info['workload']}/{info['run_id']} is not finished: stage {stage['stage']} is {stage['state']} "
                   f"(missing {', '.join(stage['missing'])}). Continue with that stage skill. If you stopped because the person must decide something, "
                   f"run `python3 <skills>/moda-skill/scripts/hook.py pause \"<what you need>\"` and ask them.")

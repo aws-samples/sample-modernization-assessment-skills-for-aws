@@ -96,8 +96,10 @@ The helper does not translate; the agent does, in parallel chunks, and the helpe
    unbroken label) and run it again. Diagrams drawn by `diagram.py` carry their render inputs;
    `apply` translates their labels whole and redraws them, so boxes fit the translated text. Do not rerun an old English
    report-authoring script over localized output.
-6. After language review and the layout check pass, set localization.json status=complete
-   and record language_review/visual_qa (the layout-check.json status). Deliver the localized bundle. Pending
+6. After language review and the layout check pass, mark the bundle complete with the helper (not by editing
+   localization.json): `python3 "$TOOLKIT_SKILL/scripts/localize_artifacts.py" finalize --output "$LOCALIZED_RUN"
+   --plan "$LOCALIZATION_WORK/ko.plan.json" --layout-check <qa folder>/layout-check.json`. It records
+   language_review and visual_qa and exits 3 with what is still open. Deliver the localized bundle. Pending
    translations, raster regeneration or QA mean the result is still incomplete.
 
 The agent can supply any language it can translate faithfully; no fixed locale

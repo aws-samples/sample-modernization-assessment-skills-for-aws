@@ -355,10 +355,36 @@ class DelayedUsageRefreshTests(unittest.TestCase):
                 self.assertEqual(now.call_count, 1)
                 self.assertEqual(later.call_count, 1)
                 argv = later.call_args[0][0]
-                self.assertIn("time.sleep(25)", argv[2]); self.assertIn("refresh-usage", argv)
+                self.assertIn("time.sleep", argv[2]); self.assertIn("refresh-usage", argv)
+                self.assertEqual(argv[3], str(run / "06-assessment/assessment.html"), "the delayed refresh waits for the report")
                 self.assertTrue(later.call_args[1]["start_new_session"], "detached: the stop is never held up")
                 hook.refresh_usage(run, {"transcript_path": "/x.jsonl"})
                 self.assertEqual(later.call_count, 1, "Claude Code and Codex: the refresh at the stop is enough")
+                # field case (2.3.4-pr3): the Kiro turn ended while the report was still rendering in the background
+                (run / "06-assessment/assessment.html").unlink()
+                now.reset_mock()
+                hook.refresh_usage(run, {}, delayed=True)
+                self.assertEqual(now.call_count, 0, "nothing to refresh yet")
+                self.assertEqual(later.call_count, 2, "but the delayed refresh is scheduled and waits for the report")
+
+    def test_claude_reentry_stop_still_refreshes_a_finished_run(self):
+        """Field case: after the stop hook asked Claude Code to continue, its next stop carries stop_hook_active and the
+        hook returned at once, so the turn that finished the run was never counted."""
+        import importlib.util
+        from unittest.mock import patch
+        spec = importlib.util.spec_from_file_location("hook_reentry", ROOT / "skills/moda-skill/scripts/hook.py")
+        hook = importlib.util.module_from_spec(spec); spec.loader.exec_module(hook)
+        with tempfile.TemporaryDirectory() as tmp:
+            run = Path(tmp) / "artifacts/shop/20261201T000000Z"
+            run.mkdir(parents=True)
+            import sys as _sys
+            _sys.path.insert(0, str(ROOT / "skills/moda-skill/scripts"))
+            import moda
+            done = {"complete": True, "language": "en", "workload": "shop", "run_id": "r", "stages": []}
+            with patch.object(hook, "latest_run", return_value=run), patch.object(hook, "refresh_usage") as refresh, \
+                    patch.object(moda, "inspect", return_value=done):
+                self.assertEqual(hook.stop({"stop_hook_active": True, "transcript_path": "/t.jsonl"}, Path(tmp)), 0)
+            self.assertEqual(refresh.call_count, 1)
 
 
 class ReportEditWarningTests(unittest.TestCase):

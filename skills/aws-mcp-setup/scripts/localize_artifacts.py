@@ -82,6 +82,14 @@ def source_digest(path):
     data = path.read_bytes()
     if path.suffix in {".html", ".md"} and b"<!--moda-usage-->" in data:
         data = without_usage(data.decode("utf-8")).encode("utf-8")
+    elif path.name == "assessment-summary.json":
+        try:
+            doc = json.loads(data.decode("utf-8"))
+        except ValueError:
+            return digest(data)
+        if isinstance(doc, dict):
+            doc.pop("run_metadata", None)  # rewritten by the stop hook's usage refresh
+            data = json.dumps(doc, sort_keys=True, ensure_ascii=False).encode("utf-8")
     return digest(data)
 
 
@@ -449,6 +457,11 @@ def pattern_violation(target, patterns):
     return None
 
 
+def is_prose(text):
+    """A sentence (sentence punctuation), as opposed to a label, chip, legend or fact line."""
+    return bool(re.search(r"[.!?\u3002]\s|[.!?\u3002]$", re.sub(r"^[\W_]*\d+\.\s+", "", text.strip())))
+
+
 def glossary_violations(target, avoid, allow_bullets):
     """Avoid-phrases found in a translated target.
 
@@ -568,7 +581,7 @@ def unit_error(plan, unit, language):
     if not protected_match(source, target):
         want, got = protected_tokens(source, False), protected_tokens(target, False)
         return f"translation changed protected identifiers, enum values, URLs or numbers (missing {dict(want - got)}, added {dict(got - want)})"
-    if source.count(" · ") != target.count(" · "):
+    if source.count(" · ") != target.count(" · ") and not is_prose(source):
         # " · " separates the fields of a fact line (engine · size · zone); a translation keeps every field apart
         return f"translation changed the ' · ' separators ({source.count(' · ')} in the source, {target.count(' · ')} in the translation); keep each field and its separator"
     return None
@@ -808,9 +821,34 @@ def apply(plan, output):
     return record
 
 
+def finalize(output, layout_check, plan_path=None):
+    """Mark a localized bundle complete: the plan's check passes and the layout check of the localized report passed.
+    Writes language_review and visual_qa into localization.json; anything open keeps the status and is listed."""
+    record_path = Path(output) / "localization.json"
+    record = json.loads(record_path.read_text(encoding="utf-8"))
+    layout = json.loads(Path(layout_check).read_text(encoding="utf-8"))
+    problems = []
+    if layout.get("status") != "pass":
+        problems.append(f"layout check: {layout.get('status')}")
+    review = "pass"
+    if plan_path:
+        issues = check(json.loads(Path(plan_path).read_text(encoding="utf-8")))
+        if issues:
+            review = "issues"
+            problems.append(f"translation check: {len(issues)} unit(s)")
+    if record.get("rasters_to_regenerate"):
+        problems.append(f"rasters to regenerate: {len(record['rasters_to_regenerate'])}")
+    record.update(language_review=review, visual_qa=layout.get("status"), layout_check=str(layout_check))
+    if not problems:
+        record["status"] = "complete"
+    record_path.write_text(json.dumps(record, indent=2) + "\n")
+    return {"status": record["status"], "open": problems}
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument("action", choices=("language", "prepare", "chunks", "merge", "check", "apply"))
+    p.add_argument("action", choices=("language", "prepare", "chunks", "merge", "check", "apply", "finalize"))
+    p.add_argument("--layout-check", type=Path, help="finalize: layout-check.json of render_artifact.mjs --check on the localized report")
     p.add_argument("--reuse", type=Path, help="prepare: carry translations from an earlier plan of the same language")
     p.add_argument("--folder", type=Path, help="chunks/merge: the folder for chunk files")
     p.add_argument("--size", type=int, default=24000, help="chunks: characters per chunk")
@@ -844,6 +882,12 @@ def main():
             if not args.plan:
                 p.error("--plan is required")
             result = apply(json.loads(args.plan.read_text(encoding="utf-8")), args.output)
+        elif args.action == "finalize":
+            if not args.layout_check:
+                p.error("--layout-check is required")
+            result = finalize(args.output, args.layout_check, args.plan)
+            print(json.dumps(result, ensure_ascii=False))
+            return 0 if result["status"] == "complete" else 3
         else:
             inherited = json.loads(args.context.read_text(encoding="utf-8")) if args.context else None
             decision = resolve_language(args.language, args.request_language, inherited)

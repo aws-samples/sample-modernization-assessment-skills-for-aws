@@ -23,7 +23,9 @@ read access; fall back to asking the user for regions directly and say why.
 
 ## 2. The four questions
 
-Ask only what the request did not already answer. Defaults in brackets.
+Ask only what the request did not already answer. Defaults in brackets. Defaults come from this run's discovery and
+the request only, never from the client's memory of earlier runs or other projects; a remembered account, scope or
+context is not an answer.
 
 1. **Regions** - "Resources were found in: us-east-1 (62), ap-northeast-2 (3). Assess which?"
    [all regions that hold resources]
@@ -84,7 +86,7 @@ Account XXXXXXXXXXXX verified (ModernizationAssessmentRole, read-only).
 Found resources in us-east-1 (62) and ap-northeast-2 (3). GuardDuty queries were denied.
 
 1. Regions                 [default: us-east-1, ap-northeast-2]
-2. Workload                a) stack ecommerce-demo (14 resources: EC2, ALB, SG ...)
+2. Workload                a) stack ecommerce-demo (14 stack resources: EC2, ALB, SG ...)
                            b) tag Environment=prod (12) · Project=shop (8)
                            c) whole account          [default: a]
 3. Host inspection (SSM)   3 instances online        [default: no]

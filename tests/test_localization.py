@@ -126,6 +126,37 @@ class LocalizationTests(unittest.TestCase):
             second = json.loads(out.read_text())
             self.assertEqual({u["source"]: u["target"] for u in second["units"].values()}, {u["source"]: u["target"] for u in first["units"].values()})
 
+    def test_separator_count_applies_to_fact_lines_not_sentences(self):
+        """Field case (2.3.4-pr3): the new separator check asked to keep every " · " while the glossary asks for commas
+        in sentences; 48 units had to be rewritten around the conflict. The count now applies to labels and fact lines."""
+        plan = {"output_language": "ko", "glossary": locale.load_glossary("ko"), "units": {}}
+        fact = {"source": "Interface · policy: full access", "target": "\uc778\ud130\ud398\uc774\uc2a4, \uc815\ucc45: \uc804\uccb4 \uc561\uc138\uc2a4"}
+        self.assertIn("separators", locale.unit_error(plan, fact, "ko") or "")
+        sentence = {"source": "Enable rotation · logging and backups for the secrets.", "target": "\uc2dc\ud06c\ub9bf\uc758 \uad50\uccb4, \ub85c\uae45, \ubc31\uc5c5 \ud65c\uc131\ud654 \ud544\uc694."}
+        self.assertNotIn("separators", locale.unit_error(plan, sentence, "ko") or "")
+
+    def test_summary_run_metadata_refresh_does_not_invalidate_a_plan_and_finalize_marks_complete(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            run = Path(tmp) / "run"
+            source = run / "06-assessment"
+            source.mkdir(parents=True)
+            (source / "assessment.html").write_text('<!doctype html><html lang="en"><body><h1>Assessment</h1></body></html>')
+            (source / "assessment-summary.json").write_text(json.dumps({"language": "en", "run_metadata": {"requests": 1}}))
+            plan = locale.prepare(source, locale.resolve_language(request="ko"))
+            for unit in plan["units"].values():
+                unit["target"] = KO.get(unit["source"]) or unit.get("target")
+                unit["preserve"] = unit["target"] is None
+            (source / "assessment-summary.json").write_text(json.dumps({"language": "en", "run_metadata": {"requests": 9}}))
+            locale.apply(plan, run / "06-assessment-ko")
+            qa = Path(tmp) / "layout-check.json"
+            qa.write_text(json.dumps({"status": "issues"}))
+            self.assertEqual(locale.finalize(run / "06-assessment-ko", qa)["status"], "requires_visual_qa")
+            qa.write_text(json.dumps({"status": "pass"}))
+            result = locale.finalize(run / "06-assessment-ko", qa)
+            self.assertEqual(result["status"], "complete")
+            record = json.loads((run / "06-assessment-ko/localization.json").read_text())
+            self.assertEqual((record["visual_qa"], record["language_review"]), ("pass", "pass"))
+
     def test_language_precedence_and_standalone_fallback(self):
         self.assertEqual(locale.resolve_language("ja","ko",{"output_language":"de"})["output_language"],"ja")
         self.assertEqual(locale.resolve_language(request="KO-kr")["output_language"],"ko-kr")

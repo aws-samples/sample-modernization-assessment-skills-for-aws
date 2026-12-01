@@ -133,8 +133,6 @@ def main(argv=None):
     parser.add_argument("--probe-mcp", action="store_true")
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args(argv)
-    if args.output.exists():
-        parser.error("output exists; use a new path")
     binaries = {name: inspect_binary(name) for name in ("aws", "git", "node", "d2")}
     if binaries["aws"].get("version") and not binaries["aws"]["version"].startswith("aws-cli/2."):
         binaries["aws"]["status"] = "wrong_version"
