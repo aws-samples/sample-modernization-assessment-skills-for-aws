@@ -74,7 +74,7 @@ a{{color:{LINK};text-decoration:none}} a:hover{{text-decoration:underline}}
 .eyebrow{{font-family:{MONO};font-size:11px;letter-spacing:0.16em;text-transform:uppercase;color:#FF9900;margin:0}}
 .meta{{display:flex;flex-wrap:wrap;gap:8px}}
 .meta span{{font-family:{MONO};font-size:11px;background:rgba(255,255,255,0.08);border:1px solid rgba(255,255,255,0.18);border-radius:4px;padding:4px 10px;color:#fff;white-space:nowrap}}
-.wrap{{max-width:1264px;margin:0 auto;padding:0 32px}}
+.wrap{{max-width:1264px;margin:0 auto;padding:0 32px;overflow-wrap:break-word}}
 nav.toc{{position:sticky;top:0;z-index:5;background:rgba(255,255,255,0.96);border-bottom:1px solid {RULE}}}
 [id]{{scroll-margin-top:56px}} /* fragment targets land below the sticky menu; browsers open folded <details> ancestors themselves */
 nav.toc .wrap{{display:flex;gap:4px;overflow-x:auto;padding:8px 32px}}

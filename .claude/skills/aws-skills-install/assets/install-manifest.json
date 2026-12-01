@@ -203,10 +203,10 @@
     {
       "name": "aws-as-is-analysis",
       "source": "skills/aws-as-is-analysis",
-      "digest": "9a876972b0c4c83cccd2acedb46833a6b24f6b3e59ecc4d09786a3e08e9e2e86",
+      "digest": "1deca25ee221f305d64322d5deb30ad903a37e53fb643f573324216a281b37e9",
       "stamp": {
         "package": "moda-skills",
-        "sha256": "9a876972b0c4c83cccd2acedb46833a6b24f6b3e59ecc4d09786a3e08e9e2e86"
+        "sha256": "1deca25ee221f305d64322d5deb30ad903a37e53fb643f573324216a281b37e9"
       },
       "files": [
         {
@@ -266,8 +266,8 @@
         },
         {
           "path": "scripts/k8s_export.ps1",
-          "bytes": 4615,
-          "sha256": "2963e83575fed6cd27039083b5ac971f3086b8a113f5febd76ce53b8f3be0225"
+          "bytes": 4682,
+          "sha256": "ef96518fdc8a9bcdd8e89d0237a62db5eed2a10d08f046c1e76e92692a14a250"
         },
         {
           "path": "scripts/k8s_export.sh",
@@ -299,10 +299,10 @@
     {
       "name": "aws-architecture-review",
       "source": "skills/aws-architecture-review",
-      "digest": "30c33ec812049b03b3a4382b7dc9461bcdf00be11d2c00bc51635793c257ad9d",
+      "digest": "7275dc16f0cca56d6989d700cce29d2a69176b6010f142e9a0ae17df64a1f229",
       "stamp": {
         "package": "moda-skills",
-        "sha256": "30c33ec812049b03b3a4382b7dc9461bcdf00be11d2c00bc51635793c257ad9d"
+        "sha256": "7275dc16f0cca56d6989d700cce29d2a69176b6010f142e9a0ae17df64a1f229"
       },
       "files": [
         {
@@ -372,8 +372,8 @@
         },
         {
           "path": "scripts/report_kit.py",
-          "bytes": 73947,
-          "sha256": "32d34e2efe94a6d0d9f8a8c95541a98a6da02167c4f716eded1abda8062bcc3a"
+          "bytes": 73972,
+          "sha256": "fe33421ba1e7645efea3c3fd7716a90a3cdde86843aa10aae8c29c7e11eb36bf"
         },
         {
           "path": "scripts/review.py",
@@ -395,10 +395,10 @@
     {
       "name": "aws-modernization-pathway",
       "source": "skills/aws-modernization-pathway",
-      "digest": "0e4c5a52661bb8846183b54dc5690d7fb727a6ebeb8a65fa779232733a234eaf",
+      "digest": "1f953c103e2ea34ec6a969e1439e1720c37a94818c49c87e35223928668d195c",
       "stamp": {
         "package": "moda-skills",
-        "sha256": "0e4c5a52661bb8846183b54dc5690d7fb727a6ebeb8a65fa779232733a234eaf"
+        "sha256": "1f953c103e2ea34ec6a969e1439e1720c37a94818c49c87e35223928668d195c"
       },
       "files": [
         {
@@ -528,8 +528,8 @@
         },
         {
           "path": "scripts/report_kit.py",
-          "bytes": 73947,
-          "sha256": "32d34e2efe94a6d0d9f8a8c95541a98a6da02167c4f716eded1abda8062bcc3a"
+          "bytes": 73972,
+          "sha256": "fe33421ba1e7645efea3c3fd7716a90a3cdde86843aa10aae8c29c7e11eb36bf"
         },
         {
           "path": "scripts/write_audit.py",
