@@ -279,10 +279,10 @@
     {
       "name": "aws-architecture-review",
       "source": "skills/aws-architecture-review",
-      "digest": "77160c232cb9336dd0484512ec1cbe073106771c40e582e12841d78ac48ecdbe",
+      "digest": "3ad8827d84a9930f7419a90f4a52ed16b201b22805c3a1020e21616a72112be0",
       "stamp": {
         "package": "moda-skills",
-        "sha256": "77160c232cb9336dd0484512ec1cbe073106771c40e582e12841d78ac48ecdbe"
+        "sha256": "3ad8827d84a9930f7419a90f4a52ed16b201b22805c3a1020e21616a72112be0"
       },
       "files": [
         {
@@ -327,8 +327,8 @@
         },
         {
           "path": "scripts/diagram.py",
-          "bytes": 42735,
-          "sha256": "7fe07170bf6977b246bfb6a7b357f9b67038a9c1aa730c61a4621a1159158d40"
+          "bytes": 44282,
+          "sha256": "ed0c57fbc9d409d055dd5638342595781ad0210452354319d99b4a5d2812e951"
         },
         {
           "path": "scripts/iac_fixes.py",

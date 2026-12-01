@@ -101,6 +101,29 @@ class AwsDiagramTests(unittest.TestCase):
                                "--inventory", str(root / "inventory.json"), "--output", str(root / "audit"), capture_output=True, text=True)
             self.assertEqual(check.returncode, 0, check.stderr)
 
+    def test_a_subnet_is_public_when_its_route_table_reaches_an_internet_gateway(self):
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("diagram_public", ROOT / "skills/aws-architecture-review/scripts/diagram.py")
+        module = importlib.util.module_from_spec(spec); spec.loader.exec_module(module)
+        def subnet(sid, name, map_public=False):
+            return {"id": f"a:r:ec2.subnet:{sid}", "type": "ec2.subnet", "native_id": sid, "region": "us-east-1",
+                    "attributes": {"VpcId": "vpc-1", "AvailabilityZone": "us-east-1a", "CidrBlock": "10.0.0.0/24", "MapPublicIpOnLaunch": map_public,
+                                   "Tags": [{"Key": "Name", "Value": name}]}}
+        def table(tid, routes, assoc):
+            return {"id": f"a:r:ec2.route-table:{tid}", "type": "ec2.route-table", "native_id": tid, "region": "us-east-1",
+                    "attributes": {"VpcId": "vpc-1", "Routes": routes, "Associations": assoc}}
+        igw = [{"DestinationCidrBlock": "0.0.0.0/0", "GatewayId": "igw-1", "State": "active"}]
+        nat = [{"DestinationCidrBlock": "0.0.0.0/0", "NatGatewayId": "nat-1", "State": "active"}]
+        inventory = {"resources": [subnet("subnet-pub", "nat-subnet"), subnet("subnet-app", "app", map_public=True), subnet("subnet-main", "other"),
+                                   table("rtb-pub", igw, [{"SubnetId": "subnet-pub"}]), table("rtb-app", nat, [{"SubnetId": "subnet-app"}]),
+                                   table("rtb-main", igw, [{"Main": True}])]}
+        public, known = module.public_subnets(inventory)
+        self.assertTrue(known)
+        self.assertEqual(public, {"subnet-pub", "subnet-main"},
+                         "a NAT subnet with MapPublicIpOnLaunch off is public; a subnet routed to NAT is private; the main table covers the rest")
+        self.assertEqual(module.public_subnets({"resources": [subnet("subnet-x", "x", map_public=True)]}), (set(), False),
+                         "without route tables the caller falls back to MapPublicIpOnLaunch")
+
     def test_every_icon_mapping_points_at_a_file_of_the_icon_set(self):
         roots = aws.icon_roots()
         if not roots:

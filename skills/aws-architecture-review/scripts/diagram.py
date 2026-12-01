@@ -100,6 +100,30 @@ def required(inventory, scope):
     return ids, stack
 
 
+def public_subnets(inventory):
+    """Subnet IDs whose route table sends 0.0.0.0/0 (or ::/0) to an internet gateway: the explicit association, else the
+    VPC's main route table. `MapPublicIpOnLaunch` only says whether instances get a public address by default, so a NAT
+    subnet usually has it off and is still public."""
+    tables = [r for r in inventory.get("resources", []) if r.get("type") == "ec2.route-table"]
+    def to_igw(table):
+        return any(str(route.get("GatewayId") or "").startswith("igw-") and route.get("State", "active") == "active"
+                   and (route.get("DestinationCidrBlock") == "0.0.0.0/0" or route.get("DestinationIpv6CidrBlock") == "::/0")
+                   for route in (table.get("attributes") or {}).get("Routes") or [])
+    explicit, main = {}, {}
+    for table in tables:
+        for assoc in (table.get("attributes") or {}).get("Associations") or []:
+            if assoc.get("SubnetId"):
+                explicit[assoc["SubnetId"]] = table
+            elif assoc.get("Main"):
+                main[(table.get("attributes") or {}).get("VpcId")] = table
+    out = set()
+    for sub in (r for r in inventory.get("resources", []) if r.get("type") == "ec2.subnet"):
+        table = explicit.get(sub["native_id"]) or main.get((sub.get("attributes") or {}).get("VpcId"))
+        if table is not None and to_igw(table):
+            out.add(sub["native_id"])
+    return out, bool(tables)
+
+
 def graph_from_inventory(inventory, scope=None):
     ids, stack_keys = required(inventory, scope)
     resources = [r for r in inventory["resources"] if r["id"] in ids]
@@ -119,13 +143,14 @@ def graph_from_inventory(inventory, scope=None):
     for vpc in [r for r in resources if r["type"] == "ec2.vpc"]:
         cidr = vpc["attributes"].get("CidrBlock", "")
         group(vpc["native_id"], f"VPC {name_tag(vpc) or vpc['native_id']} {cidr}".strip(), "vpc", f"region-{vpc['region']}", [vpc["id"]])
+    routed_public, have_routes = public_subnets(inventory)
     for sub in subnets.values():
         a = sub["attributes"]
         vpc, az = a.get("VpcId"), a.get("AvailabilityZone")
         parent = vpc if vpc in groups else group(vpc, f"VPC {vpc}", "vpc", f"region-{sub['region']}")
         az_id = group(f"az-{vpc}-{az}", f"AZ {az}", "az", parent)
         groups[az_id]["az"] = az
-        public = bool(a.get("MapPublicIpOnLaunch"))
+        public = sub["native_id"] in routed_public if have_routes else bool(a.get("MapPublicIpOnLaunch"))
         gid = group(sub["native_id"], f"{'Public' if public else 'Private'} subnet {name_tag(sub) or sub['native_id']} {a.get('CidrBlock', '')}".strip(), "subnet", az_id, [sub["id"]])
         groups[gid]["public"] = public
     services_group = {region: group(f"services-{region}", "Regional services", "services", f"region-{region}") for region in regions}
