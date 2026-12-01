@@ -50,6 +50,17 @@ class LayoutCheckTests(unittest.TestCase):
             for check in ("dangling_links", "wider_than_container", "untranslated_text", "image_not_rendered", "page_overflow_x"):
                 self.assertIn(check, found)
             self.assertTrue((root / "qa-broken/page.png").is_file(), "a screenshot only when something failed")
+            # field case: a drawing with several views shows one at a time; the views not picked are not "not rendered"
+            svg = '<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="300" viewBox="0 0 1200 300" role="img"><rect width="1200" height="300" fill="#eee"/></svg>'
+            block = ('<style>.dg-view{display:none} #k-1:checked~.dg-view:nth-of-type(1){display:block}</style>'
+                     '<input type="radio" name="k" id="k-1" checked style="position:absolute;opacity:0"><input type="radio" name="k" id="k-2" style="position:absolute;opacity:0">'
+                     f'<div class="dg-view">{svg}</div><div class="dg-view">{svg}</div>')
+            views = root / "views.html"
+            views.write_text('<!doctype html><html lang="en"><head><meta name="viewport" content="width=device-width">'
+                             '<style>figure svg{width:100%;height:auto;display:block}</style></head><body>'
+                             f'<figure>{block}</figure></body></html>')
+            r = run_check(views, root / "qa-views")
+            self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
 
 
 if __name__ == "__main__":

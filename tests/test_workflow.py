@@ -716,5 +716,29 @@ class AssessmentTests(unittest.TestCase):
                 self.assertIn("Amazon MSK", text)
 
 
+
+class AccessCheckRerunTests(unittest.TestCase):
+    def test_rerun_after_the_pause_reuses_the_check_and_a_failed_one_is_retried(self):
+        """Field case: after the stage-1 pause the agent ran verify_access.py again and it stopped with "output exists";
+        a first call that failed on an argument left access-check.json without the expected account for good."""
+        import subprocess, sys  # noqa: E401
+        script = ROOT / "skills/aws-cli-setup/scripts/verify_access.py"
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp) / "01-setup/access-check.json"
+            out.parent.mkdir()
+            base = [sys.executable, str(script), "--profile", "p1", "--region", "us-east-1", "--output", str(out)]
+            out.write_text(json.dumps({"profile": "p1", "region": "us-east-1", "auth_mode": "profile", "status": "verified",
+                                       "expected_account": "111122223333", "write_capability": {"status": "yes"}}))
+            r = subprocess.run(base + ["--expected-account", "111122223333"], capture_output=True, text=True)
+            self.assertEqual(r.returncode, 0, r.stderr)
+            self.assertTrue(json.loads(r.stdout)["reused"])
+            r = subprocess.run([sys.executable, str(script), "--profile", "p2", "--region", "us-east-1", "--output", str(out)], capture_output=True, text=True)
+            self.assertNotEqual(r.returncode, 0)
+            self.assertIn("another profile", r.stderr, "a switched profile still needs a fresh run")
+            out.write_text(json.dumps({"profile": "p1", "region": "us-east-1", "auth_mode": "profile", "status": "failed", "expected_account": None}))
+            env = dict(os.environ, PATH="/nonexistent")  # no aws CLI: the retry runs and records its own result
+            r = subprocess.run(base + ["--expected-account", "111122223333"], capture_output=True, text=True, env=env)
+            self.assertEqual(json.loads(out.read_text())["expected_account"], "111122223333", "a failed check is retried, not kept")
+
 if __name__ == "__main__":
     unittest.main()

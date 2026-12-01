@@ -368,7 +368,7 @@ def related_chips(c):
 def finding_card(c):
     label, color, _ = kit.STATUS[c["status"]]
     sev_label, sev_color = kit.SEVERITY.get(c.get("severity"), ("Info", kit.SOFT))
-    return (f'<article class="finding" id="{kit.esc(c["id"])}" style="border-left-color:{color}"><header><strong>{kit.esc(c["id"])} · {kit.esc(rule_label(c))}</strong> <code class="small">{kit.esc(c["rule_id"])}</code>'
+    return (f'<article class="finding" id="{kit.esc(c["id"])}" style="border-left-color:{color}"><header><strong>{kit.esc(c["id"])} · <span class="rl">{kit.esc(rule_label(c))}</span></strong> <code class="small">{kit.esc(c["rule_id"])}</code>'
             f'{kit.status_chip(c["status"])}{kit.chip("severity " + sev_label, sev_color)}{confidence_chip(c)}{related_chips(c)}</header>'
             f'<p class="small">Target <code>{kit.esc(target_of(c))}</code></p><p><b>What we saw</b> {kit.esc(c["observation"])}</p>'
             f'<p><b>What to do</b> {kit.esc(c["recommendation"])}</p>'
@@ -398,7 +398,7 @@ def finding_cards_grouped(items):
         rows = "".join(f"<li><code>{kit.esc(target_of(m))}</code>{'' if same else ' ' + kit.esc(m['observation'])} <span class=\"small\">{kit.esc(m['id'])}</span></li>" for m in members)
         evidence = sorted({e for m in members for e in m.get("evidence_ids", [])})
         seen_text = kit.esc(first["observation"]) if same else f"{len(members)} resources, details below."
-        yield (f'<article class="finding" id="{kit.esc(first["id"])}" style="border-left-color:{color}"><header><strong>{kit.esc(rule_label(first))} · {len(members)} resources</strong>'
+        yield (f'<article class="finding" id="{kit.esc(first["id"])}" style="border-left-color:{color}"><header><strong><span class="rl">{kit.esc(rule_label(first))}</span> · {len(members)} resources</strong>'
                f'{kit.status_chip(first["status"])}{kit.chip("severity " + sev_label, sev_color)}{confidence_chip(first)}{related_chips(first)}</header>'
                f'<p><b>What we saw</b> {seen_text}</p><ul class="small">{rows}</ul><p><b>What to do</b> {kit.esc(first["recommendation"])}</p>'
                + "".join(f'<span id="{kit.esc(m["id"])}"></span>' for m in members[1:]) +
@@ -516,7 +516,7 @@ def security_chapter(checks, screener):
                    key=lambda c: (STATUS_ORDER[c["status"]], SEVERITY_ORDER.get(c.get("severity"), 9)))
     counts = Counter(c["severity"] for c in items)
     def rows_for(severity=None):
-        return [(f"#{c['id']}", f"{c['id']} · {rule_label(c)} · {target_of(c)}") for c in items if severity is None or c.get("severity") == severity]
+        return [(f"#{c['id']}", (c["id"], rule_label(c), target_of(c))) for c in items if severity is None or c.get("severity") == severity]
     tiles = (kit.kpi(len(items), "security findings", "fail" if counts.get("HIGH") else "warn", rows_for()) + kit.kpi(counts.get("HIGH", 0), "high severity", "fail", rows_for("HIGH"))
              + kit.kpi(counts.get("MEDIUM", 0), "medium severity", "warn", rows_for("MEDIUM")) + kit.kpi(counts.get("LOW", 0), "low severity", "unknown", rows_for("LOW")))
     rows = []
@@ -2014,6 +2014,11 @@ NO_SPECIALISTS = ("No Specialist SA Agent reviews were run for this assessment, 
 EFFORT_ORDER = {"setting": 0, "days": 1, "weeks": 2, "quarter": 3}
 
 
+# The tile and the summary line count the directions whose status is candidate or conditional: worth pursuing, not all
+# recommended without conditions (recommend.py's ranked_candidates counts only unconditional candidates).
+DIRECTIONS_LABEL = "Modernization directions worth pursuing (candidate or conditional)"
+
+
 def recommended_directions(pathways):
     """The seven directions (not the foundations) whose status is candidate or conditional."""
     return [c for c in recommend.ordered(pathways) if c["pathway"] in DIRECTIONS and c["status"] in {"candidate", "conditional"}]
@@ -2254,13 +2259,14 @@ def render(args):
     open_groups = question_groups(checks, scope_context)
 
     def listing(status):
-        return [(f"#{c['id']}", f"{c['id']} · {rule_label(c)} · {target_of(c)}") for c in sorted((x for x in everything if x["status"] == status),
+        return [(f"#{c['id']}", (c["id"], rule_label(c), target_of(c))) for c in sorted((x for x in everything if x["status"] == status),
                 key=lambda c: (SEVERITY_ORDER.get(c.get("severity"), 9), c["id"]))]
     kpis = (kit.kpi(len(issues) or "-", "key issues", "fail" if issues else "unknown", [(f"#issue-{n}", i["title"]) for n, i in enumerate(issues, 1)])
             + kit.kpi(status_counts["FAIL"], "failed checks", "fail", listing("FAIL"))
             + kit.kpi(status_counts["WARN"], "warnings", "warn", listing("WARN"))
-            + kit.kpi(len(open_groups), "open questions", "unknown", [(f"#q-{members[0]['id']}", f"{members[0]['id']} · {text}") for text, members in open_groups])
-            + kit.kpi(f"{len(moves)} of {len(DIRECTIONS)}", "Modernization directions recommended", "accent",
+            + kit.kpi(len(open_groups), "open questions", "unknown", [(f"#q-{members[0]['id']}", f"{members[0]['id']} · {text}" + (f" ({len(members)})" if len(members) > 1 else ""))
+                                                                       for text, members in open_groups])
+            + kit.kpi(f"{len(moves)} of {len(DIRECTIONS)}", DIRECTIONS_LABEL, "accent",
                       [(f"#glance-{c['pathway']}", f"{PATHWAYS[c['pathway']]} · {kit.PATHWAY_STATUS[c['status']][0]}") for c in moves] or None))
     evidence_rows = evidence_index(manifest, checks, screener, specialists)
     worst_text = (f"Most urgent pillars: {', '.join(worst)}." if worst else "No pillar is graded critical or weak.")
@@ -2333,7 +2339,9 @@ def render(args):
     head = [f"- Account `{inventory['account_id']}` · {', '.join(inventory['regions'])} · collected {str(manifest.get('completed_at', ''))[:16]} · {status}",
             f"- {len(checks) + len(screener)} checks · {status_counts['FAIL']} failed · {status_counts['WARN']} warnings · {len(open_groups)} open questions", ""]
     md = [f"# AWS modernization assessment - {args.workload}", ""] + head
-    md += ["## 1. Executive summary", "", scope_text, "", f"- Modernization directions recommended: {len(moves)} of {len(DIRECTIONS)}", ""]
+    split = Counter(c["status"] for c in moves)
+    md += ["## 1. Executive summary", "", scope_text, "",
+           f"- {DIRECTIONS_LABEL}: {len(moves)} of {len(DIRECTIONS)} ({split['candidate']} candidate · {split['conditional']} conditional)", ""]
     md += modernization_summary_markdown(pathways, specialists, statuses, by_id)
     md += ["### Well-Architected review", "", worst_text, "", "| Pillar | Grade | Score | Counts |", "|---|---|---:|---|"]
     for p_ in PILLARS:
@@ -2422,6 +2430,12 @@ def render(args):
         "imported_findings": {"count": len(screener), "tool": "Service Screener" if upstream_manifest else None,
                               "input_sha256": upstream_manifest.get("input_sha256") if upstream_manifest else None},
         "recommended_directions": [c["pathway"] for c in recommended], "modernization_directions_recommended": [c["pathway"] for c in moves],
+        "counts": {"checks": len(checks) + len(screener), "failed": status_counts["FAIL"], "warnings": status_counts["WARN"],
+                   "open_questions": len(open_groups), "open_question_checks": sum(len(m) for _, m in open_groups),
+                   "key_issues": len(issues), "directions_worth_pursuing": len(moves),
+                   "directions_candidate": sum(c["status"] == "candidate" for c in moves),
+                   "directions_conditional": sum(c["status"] == "conditional" for c in moves),
+                   "note": "an open question groups the open checks of one rule; quote these counts in the final message"},
         "wall_clock_minutes": run_minutes(inventory),
         "specialists": [{"specialist": sp["specialist"], "role": sp["role"], "recommendations": len(sp.get("recommendations") or []),
                          "pathways": {p: statuses.get(p) for p in sp.get("pathways", [])}, "diagram": (sp.get("diagram") or {}).get("svg")} for sp in specialists],

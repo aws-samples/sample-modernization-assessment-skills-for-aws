@@ -30,6 +30,9 @@ PROTECTED = re.compile(
     # resource paths such as service/<cluster>/<name>, repository/<name>, loadbalancer/app/<name>/<id>: the part after the
     # slash carries a digit or a hyphen, so "and/or" or "read/write" stay ordinary words
     r"\b[a-z][a-z0-9-]*/[A-Za-z0-9._:@+=/-]*[0-9-][A-Za-z0-9._:@+=/-]*|"
+    r"\b(?:repository|function|cluster|service|table|loadbalancer|targetgroup|stack|role|user|policy|bucket|topic|queue|"
+    r"secret|key|alias|instance|db|domain|stateMachine|rule|project|pipeline|nodegroup|addon|distribution|log-group|"
+    r"task-definition|capacity-provider|api|restapis|parameter|certificate|hostedzone|webacl|trail)/[A-Za-z0-9._:@+=/-]+|"
     r"\b[efhs]\d{4,}\b|\b(?:PASS|FAIL|WARN|UNKNOWN|NOT_APPLICABLE)\b|"
     r"\b(?:candidate|conditional|not_recommended|not_assessed|confirmed|blocked)\b|"
     r"(?<![A-Za-z0-9_])[-+]?\d+(?:[.,]\d+)*%?(?![A-Za-z0-9_])",
@@ -62,6 +65,45 @@ def protected_match(source, target):
 
 def digest(data):
     return hashlib.sha256(data).hexdigest()
+
+
+# The report's usage block (AI tool, model, tokens) is rewritten by the stop hook after every turn of a finished run,
+# also while the report is being translated. It is not translated: the localized copy gets the block rendered in its own
+# language from run-metadata.json, and the source hash leaves it out, so a refreshed figure never invalidates a plan.
+USAGE_BLOCK = re.compile(r"<!--moda-usage-->.*?<!--/moda-usage-->", re.S)
+USAGE_SLOT = "<!--moda-usage--><!--/moda-usage-->"
+
+
+def without_usage(text):
+    return USAGE_BLOCK.sub(USAGE_SLOT, text)
+
+
+def source_digest(path):
+    data = path.read_bytes()
+    if path.suffix in {".html", ".md"} and b"<!--moda-usage-->" in data:
+        data = without_usage(data.decode("utf-8")).encode("utf-8")
+    return digest(data)
+
+
+def localized_usage(root, kind, language):
+    """The usage block of a localized report, rendered in its language by the report kit from the run's
+    run-metadata.json (the same block the stop hook writes); None when the kit is not installed beside this skill."""
+    folder = Path(__file__).resolve().parents[2] / "aws-architecture-review" / "scripts"
+    if not (folder / "report_kit.py").is_file():
+        return None
+    if str(folder) not in sys.path:
+        sys.path.insert(0, str(folder))
+    import report_kit  # noqa: E402
+    glossary = load_glossary(language) or {}
+    raw = json.loads((GLOSSARY_DIR / f"glossary.{language.split('-')[0]}.json").read_text(encoding="utf-8")) if glossary else {}
+    terms = {**(raw.get("units") or {}), **(glossary.get("terms") or {})}
+    meta_path = Path(root).parent / "run-metadata.json"
+    try:
+        meta = report_kit.load_run_metadata(meta_path) if meta_path.is_file() else None
+    except ValueError:
+        meta = None
+    say = lambda text: terms.get(text, text)  # noqa: E731
+    return report_kit.usage_block_html(meta, say) if kind == ".html" else report_kit.usage_block_markdown(meta, say)
 
 
 def language_tag(value):
@@ -451,7 +493,7 @@ def prepare(root, decision):
     units, hashes = {}, {}
     for path in source_files(root):
         relative = path.relative_to(root).as_posix()
-        hashes[relative] = digest(path.read_bytes())
+        hashes[relative] = source_digest(path)
         kind = artifact_kind(path.relative_to(root))
         if kind is None:
             continue
@@ -468,7 +510,7 @@ def prepare(root, decision):
             for _, source in json_slots(json.loads(text)):
                 visit(source)
         else:
-            convert_text(text, kind, visit)
+            convert_text(without_usage(text), kind, visit)
     glossary = load_glossary(decision["output_language"])
     for unit in units.values():  # pre-fill exact glossary matches so recurring labels stay consistent
         if glossary and unit["source"] in glossary["terms"] and not unit["preserve"]:
@@ -526,6 +568,9 @@ def unit_error(plan, unit, language):
     if not protected_match(source, target):
         want, got = protected_tokens(source, False), protected_tokens(target, False)
         return f"translation changed protected identifiers, enum values, URLs or numbers (missing {dict(want - got)}, added {dict(got - want)})"
+    if source.count(" · ") != target.count(" · "):
+        # " · " separates the fields of a fact line (engine · size · zone); a translation keeps every field apart
+        return f"translation changed the ' · ' separators ({source.count(' · ')} in the source, {target.count(' · ')} in the translation); keep each field and its separator"
     return None
 
 
@@ -681,7 +726,7 @@ def apply(plan, output):
         raise ValueError("use a fresh output directory outside the source bundle")
     if root.name == "06-assessment" and output.resolve() != expected_output(root, language).resolve():
         raise ValueError(f"localized assessment goes to {expected_output(root, language)} (06-assessment-<language> next to the source)")
-    current = {p.relative_to(root).as_posix(): digest(p.read_bytes()) for p in source_files(root)}
+    current = {p.relative_to(root).as_posix(): source_digest(p) for p in source_files(root)}
     if current != plan["source_hashes"]:
         raise ValueError("source artifacts changed; prepare a fresh translation plan")
     def translate(source):
@@ -711,9 +756,16 @@ def apply(plan, output):
                 for key in pointer[:-1]:
                     parent = parent[key]
                 parent[pointer[-1]] = translate(source)
+            if relative.endswith("assessment-summary.json") and isinstance(data, dict) and "language" in data:
+                data["language"], data["source_language"] = language, plan.get("source_language", "en")
             rendered[relative] = json.dumps(data, ensure_ascii=False, indent=2) + "\n"
         else:
-            rendered[relative] = convert_text(text, kind, translate, language)
+            has_usage = USAGE_SLOT in without_usage(text) and "<!--moda-usage-->" in text
+            converted = convert_text(without_usage(text), kind, translate, language)
+            if has_usage:
+                block = localized_usage(root, kind, language) or USAGE_BLOCK.search(text).group(0)
+                converted = converted.replace(USAGE_SLOT, block, 1)
+            rendered[relative] = converted
     shutil.copytree(root, output)
     for relative, text in rendered.items():
         (output / relative).write_text(text, encoding="utf-8")
@@ -801,12 +853,16 @@ def main():
                 if args.output.resolve().is_relative_to(args.source.resolve()):
                     raise ValueError("write the translation plan outside the source bundle")
                 result = prepare(args.source, decision)
-                if args.reuse:
-                    result["reused_units"] = reuse(result, json.loads(args.reuse.read_text(encoding="utf-8")))
+                earlier = [args.reuse] if args.reuse else []
+                if args.output.is_file() and (not args.reuse or args.output.resolve() != args.reuse.resolve()):
+                    earlier.append(args.output)  # an earlier plan at the same path: its translations carry over, then it is replaced
+                for path in earlier:
+                    result["reused_units"] = result.get("reused_units", 0) + reuse(result, json.loads(path.read_text(encoding="utf-8")))
             else:
                 result = decision
             args.output.parent.mkdir(parents=True, exist_ok=True)
-            with args.output.open("x", encoding="utf-8") as stream:
+            mode = "w" if args.action == "prepare" and args.output.is_file() else "x"
+            with args.output.open(mode, encoding="utf-8") as stream:
                 json.dump(result, stream, ensure_ascii=False, indent=2)
                 stream.write("\n")
         print(json.dumps({"output": str(args.output), "output_language": result["output_language"],

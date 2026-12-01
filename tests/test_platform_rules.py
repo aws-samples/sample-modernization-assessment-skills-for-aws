@@ -450,6 +450,27 @@ class SupplementScope(unittest.TestCase):
         self.assertFalse(any(t.startswith(("securityhub", "discovery")) for t in natives))
 
 
+    def test_a_stack_resource_maps_only_to_inventory_resources_of_its_service(self):
+        """Field case: the ECS cluster and the EKS cluster were both named "shopnow", and each was attributed to both the
+        shopnow-ecs and the shopnow-eks stack because physical IDs were matched by name alone."""
+        supplement = load("supplement_platform_types", "skills/aws-as-is-analysis/scripts/supplement.py")
+        ecs_arn = f"arn:aws:ecs:{REGION}:{ACCOUNT}:cluster/shopnow"
+        inventory = {"account_id": ACCOUNT, "run_id": "r1", "resources": [
+            res("ecs.cluster", ecs_arn, {"clusterName": "shopnow"}, ["e1"], name="shopnow"),
+            res("eks.cluster", "shopnow", {"name": "shopnow"}, ["e1"], name="shopnow")]}
+        job = supplement.Supplement.__new__(supplement.Supplement)
+        job.inventory, job.scope = inventory, {"workload": {"type": "stack", "stack_names": ["shopnow-ecs", "shopnow-eks"], "exclude_stacks": []}}
+        job.by_native = {}
+        for r in inventory["resources"]:
+            for key in supplement.Supplement.identifiers(r):
+                job.by_native.setdefault(key, []).append(r["id"])
+        resolved = job.resolve_scope(["shopnow-ecs", "shopnow-eks"], [
+            {"StackName": "shopnow-ecs", "LogicalResourceId": "Cluster", "PhysicalResourceId": "shopnow", "ResourceType": "AWS::ECS::Cluster"},
+            {"StackName": "shopnow-eks", "LogicalResourceId": "Cluster", "PhysicalResourceId": "shopnow", "ResourceType": "AWS::EKS::Cluster"}])
+        reasons = {x["id"].split(":")[2]: sorted(x.get("reasons") or []) for x in resolved["resources"]}
+        self.assertEqual(reasons["ecs.cluster"], ["stack:shopnow-ecs/Cluster"])
+        self.assertEqual(reasons["eks.cluster"], ["stack:shopnow-eks/Cluster"])
+
 class DiagramPlacement(unittest.TestCase):
     def test_multi_subnet_resources_and_pod_targets_are_placed_in_their_subnets(self):
         diagram = sys.modules.get("diagram_platform") or load("diagram_platform", "skills/aws-architecture-review/scripts/diagram.py")

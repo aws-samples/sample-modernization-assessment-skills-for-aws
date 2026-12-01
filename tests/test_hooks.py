@@ -336,5 +336,29 @@ class HookWiring(unittest.TestCase):
             self.assertIn("AWS_PROFILE must stay the run's profile", pinned.stderr)
 
 
+
+class DelayedUsageRefreshTests(unittest.TestCase):
+    def test_kiro_gets_a_second_refresh_after_it_records_the_last_turn(self):
+        """Field case: Kiro CLI writes a turn's usage only after its stop hook ran, so the report kept the credits of the
+        first turns (16.5 of 148.9). In a Kiro project the stop refresh also starts a delayed one in the background."""
+        import importlib.util
+        import subprocess
+        from unittest.mock import patch
+        spec = importlib.util.spec_from_file_location("hook_delayed", ROOT / "skills/moda-skill/scripts/hook.py")
+        hook = importlib.util.module_from_spec(spec); spec.loader.exec_module(hook)
+        with tempfile.TemporaryDirectory() as tmp:
+            run = Path(tmp) / "run"
+            (run / "06-assessment").mkdir(parents=True)
+            (run / "06-assessment/assessment.html").write_text("<html></html>")
+            with patch.object(subprocess, "run") as now, patch.object(subprocess, "Popen") as later, patch.dict(os.environ, {"MODA_NO_DELAYED_REFRESH": ""}):
+                hook.refresh_usage(run, {}, delayed=True)
+                self.assertEqual(now.call_count, 1)
+                self.assertEqual(later.call_count, 1)
+                argv = later.call_args[0][0]
+                self.assertIn("time.sleep(25)", argv[2]); self.assertIn("refresh-usage", argv)
+                self.assertTrue(later.call_args[1]["start_new_session"], "detached: the stop is never held up")
+                hook.refresh_usage(run, {"transcript_path": "/x.jsonl"})
+                self.assertEqual(later.call_count, 1, "Claude Code and Codex: the refresh at the stop is enough")
+
 if __name__ == "__main__":
     unittest.main()

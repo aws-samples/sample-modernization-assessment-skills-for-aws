@@ -310,6 +310,18 @@ def trim_addon_versions(cluster_version):
     return transform
 
 
+# CloudFormation service -> the inventory type prefixes (collect.py `service.kind`) its resources can have.
+CFN_SERVICE = {
+    "EC2": {"ec2"}, "ECS": {"ecs"}, "EKS": {"eks"}, "RDS": {"rds"}, "ElastiCache": {"elasticache"}, "ElasticLoadBalancingV2": {"elbv2"},
+    "ElasticLoadBalancing": {"elb"}, "Lambda": {"lambda"}, "S3": {"s3"}, "SQS": {"sqs"}, "SNS": {"sns"}, "DynamoDB": {"dynamodb"},
+    "IAM": {"iam"}, "KMS": {"kms"}, "Logs": {"logs"}, "CloudWatch": {"cloudwatch"}, "Events": {"events"}, "StepFunctions": {"stepfunctions"},
+    "ApiGateway": {"apigateway"}, "ApiGatewayV2": {"apigatewayv2"}, "SecretsManager": {"secretsmanager"}, "CodeBuild": {"codebuild"},
+    "CodePipeline": {"codepipeline"}, "CodeCommit": {"codecommit"}, "ECR": {"ecr"}, "AutoScaling": {"autoscaling"},
+    "CloudFront": {"cloudfront"}, "Route53": {"route53"}, "WAFv2": {"wafv2"}, "Cognito": {"cognito"}, "Bedrock": {"bedrock"},
+    "Glue": {"glue"}, "Athena": {"athena"}, "OpenSearchService": {"opensearch"}, "MSK": {"kafka"}, "Kinesis": {"kinesis"},
+    "EFS": {"efs"}, "CertificateManager": {"acm"}, "SSM": {"ssm"}, "Backup": {"backup"}, "Redshift": {"redshift"},
+}
+
 class Supplement:
     def __init__(self, args, inventory, manifest, scope):
         self.args, self.inventory, self.manifest, self.scope = args, inventory, manifest, scope
@@ -423,6 +435,15 @@ class Supplement:
             return list(pool.map(self.execute, planned))
 
     # ---- discovery ---------------------------------------------------------------------------
+    def inv_ids_of(self, cfn_type, native):
+        """inv_ids for a stack resource, kept to inventory resources of its service: a physical ID is often a plain name
+        ("shopnow"), and an ECS cluster and an EKS cluster of that name are different resources of different stacks."""
+        found = self.inv_ids(native)
+        service = CFN_SERVICE.get(str(cfn_type or "").split("::")[1] if str(cfn_type or "").count("::") >= 2 else "")
+        if not service:
+            return found
+        return {rid for rid in found if (rid.split(":")[2].split(".")[0] if rid.count(":") >= 3 else "") in service}
+
     def inv_ids(self, *natives):
         found = set()
         for n in natives:
@@ -477,7 +498,7 @@ class Supplement:
         def add(rid, why):
             reasons.setdefault(rid, set()).add(why)
         for r in stack_resources:
-            for rid in self.inv_ids(r.get("PhysicalResourceId")):
+            for rid in self.inv_ids_of(r.get("ResourceType"), r.get("PhysicalResourceId")):
                 add(rid, f"stack:{r['StackName']}/{r['LogicalResourceId']}")
         tags = self.scope["workload"].get("tags") or {}
         if tags:

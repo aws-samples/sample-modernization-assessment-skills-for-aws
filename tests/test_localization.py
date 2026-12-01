@@ -79,6 +79,53 @@ def translated_plan(root, language="ko"):
 
 
 class LocalizationTests(unittest.TestCase):
+    def test_usage_block_is_rendered_in_the_target_language_and_refreshes_do_not_invalidate_the_plan(self):
+        """Field case: the stop hook rewrites the report's usage block after every turn, also while the report is being
+        translated, and apply then failed with "source artifacts changed"; a second prepare to the same path failed with
+        "File exists". The usage block is now left out of the units and the hash and rendered in the target language,
+        a prepare onto an existing plan carries its translations over, and the localized summary names its language."""
+        with tempfile.TemporaryDirectory() as tmp:
+            run = Path(tmp) / "run"
+            source = run / "06-assessment"
+            source.mkdir(parents=True)
+            (run / "run-metadata.json").write_text(json.dumps({"schema_version": "1.0", "agent_client": "codex", "entries": [
+                {"label": "s", "source": "codex rollout (r.jsonl)", "model_id": "model-a", "input_tokens": 100, "output_tokens": 10, "requests": 2}]}))
+            usage = lambda n: f"<!--moda-usage--><p>Input tokens {n}</p><!--/moda-usage-->"  # noqa: E731
+            (source / "assessment.html").write_text(f'<!doctype html><html lang="en"><body><h1>Assessment</h1>{usage(100)}<p>Found 2 issues</p></body></html>')
+            (source / "assessment-summary.json").write_text(json.dumps({"language": "en", "status": "Final"}))
+            decision = locale.resolve_language(request="ko")
+            plan = locale.prepare(source, decision)
+            self.assertNotIn("Input tokens 100", {u["source"] for u in plan["units"].values()}, "the usage block is not translated by hand")
+            for unit in plan["units"].values():
+                unit["target"] = KO.get(unit["source"]) or unit.get("target")
+                unit["preserve"] = unit["target"] is None
+            # the stop hook refreshes the English report's usage block before apply
+            (source / "assessment.html").write_text(f'<!doctype html><html lang="en"><body><h1>Assessment</h1>{usage(250)}<p>Found 2 issues</p></body></html>')
+            locale.apply(plan, run / "06-assessment-ko")
+            html = (run / "06-assessment-ko/assessment.html").read_text()
+            self.assertIn("\ud3c9\uac00", html)
+            self.assertNotIn("Input tokens 250", html)
+            self.assertIn("<!--moda-usage-->", html, "the block is there for the stop hook to refresh")
+            self.assertIn("\uc785\ub825 \ud1a0\ud070", html, "rendered in Korean from run-metadata.json")
+            summary = json.loads((run / "06-assessment-ko/assessment-summary.json").read_text())
+            self.assertEqual((summary["language"], summary["source_language"]), ("ko", "en"))
+            # a second prepare to the same path replaces the plan and keeps its translations
+            work = Path(tmp) / "work"
+            work.mkdir()
+            out = work / "ko.plan.json"
+            (work / "ctx.json").write_text(json.dumps(decision))
+            import subprocess, sys  # noqa: E401
+            cmd = [sys.executable, str(Path(locale.__file__)), "prepare", "--source", str(source), "--context", str(work / "ctx.json"), "--output", str(out)]
+            self.assertEqual(subprocess.run(cmd, capture_output=True, text=True).returncode, 0)
+            first = json.loads(out.read_text())
+            for unit in first["units"].values():
+                unit["target"] = KO.get(unit["source"]) or unit.get("target")
+            out.write_text(json.dumps(first))
+            again = subprocess.run(cmd, capture_output=True, text=True)
+            self.assertEqual(again.returncode, 0, again.stdout + again.stderr)
+            second = json.loads(out.read_text())
+            self.assertEqual({u["source"]: u["target"] for u in second["units"].values()}, {u["source"]: u["target"] for u in first["units"].values()})
+
     def test_language_precedence_and_standalone_fallback(self):
         self.assertEqual(locale.resolve_language("ja","ko",{"output_language":"de"})["output_language"],"ja")
         self.assertEqual(locale.resolve_language(request="KO-kr")["output_language"],"ko-kr")

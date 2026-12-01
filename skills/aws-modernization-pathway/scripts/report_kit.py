@@ -172,12 +172,23 @@ def pathway_chip(status):
     return chip(label, color)
 
 
+def item_html(text):
+    """A list item's text. A tuple (code, label, target) keeps the parts apart: the label is its own text, so a
+    translated report renders one rule label the same way in every list, and the target is code, never translated."""
+    if isinstance(text, (tuple, list)):
+        code, label, target = (list(text) + ["", "", ""])[:3]
+        return " · ".join(p for p in (esc(code) if code else "", f'<span class="rl">{esc(label)}</span>' if label else "",
+                                       f"<code>{esc(target)}</code>" if target else "") if p)
+    return esc(text)
+
+
 def kpi(value, label, kind="", items=None, item_label=None):
-    """A count tile. With `items` (list of (href, text)) the tile is a <details> that opens the list behind the number."""
+    """A count tile. With `items` (list of (href, text)) the tile is a <details> that opens the list behind the number;
+    `text` may be a (code, label, target) tuple (item_html)."""
     head = f'<div class="n">{esc(num(value))}</div><div class="l">{esc(label)}</div>'
     if not items:
         return f'<div class="kpi {kind}">{head}</div>'
-    rows = "".join(f'<li><a href="{esc(h)}">{esc(t)}</a></li>' if h else f'<li>{esc(t)}</li>' for h, t in items)
+    rows = "".join(f'<li><a href="{esc(h)}">{item_html(t)}</a></li>' if h else f'<li>{item_html(t)}</li>' for h, t in items)
     return (f'<details class="kpi {kind} kpi-list"><summary>{head}<span class="hint">{esc(item_label or "show list")}</span></summary>'
             f'<ul class="small">{rows}</ul></details>')
 

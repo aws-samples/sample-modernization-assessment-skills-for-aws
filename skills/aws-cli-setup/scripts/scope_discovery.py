@@ -118,10 +118,10 @@ class Discovery:
         return {"account_id": data["Account"], "arn": data["Arn"]}
 
     def regions_with_resources(self, candidates):
-        """Resource Groups Tagging API lists resource ARNs per region (the CLI paginates; --query disables --max-items)."""
+        """Resource Groups Tagging API lists resource ARNs per region. --page-size keeps the CLI's automatic pagination (the API-level --resources-per-page stopped the count at the first 100)."""
         def probe(region):
             data, status, code = self.call("resourcegroupstaggingapi", "get-resources", region,
-                                           "--resources-per-page", "100",
+                                           "--page-size", "100",
                                            query="length(ResourceTagMappingList)")
             if status == "ok":
                 return {"status": "ok", "resources": int(data) if isinstance(data, int) else 0}
@@ -148,7 +148,7 @@ class Discovery:
 
     def tags(self, region):
         data, status, code = self.call("resourcegroupstaggingapi", "get-resources", region,
-                                       "--resources-per-page", "100",
+                                       "--page-size", "100",
                                        query="ResourceTagMappingList[].Tags[]")
         if status != "ok":
             return {"status": status, "error_code": code, "keys": []}

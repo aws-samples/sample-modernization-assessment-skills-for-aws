@@ -747,8 +747,11 @@ def main():
                   "next_steps": steps, "next_steps_catalog_version": next_steps.CATALOG["verified_on"]}
         (args.output / "pathways.json").write_text(json.dumps(result, ensure_ascii=False, indent=2)+"\n", encoding="utf-8")
         reports(args.output, result, args.diagram, run_meta)
-        print(json.dumps({"status": "generated", "ranked_candidates": sum(c["rank_eligible"] for c in rated),
-                          "unassessed": sum(c["score"] is None for c in rated), "output": str(args.output)}, ensure_ascii=False))
+        print(json.dumps({"status": "generated", "candidate": sum(c["status"] == "candidate" for c in rated),
+                          "conditional": sum(c["status"] == "conditional" for c in rated),
+                          "ranked_candidates": sum(c["rank_eligible"] for c in rated), "unassessed": sum(c["score"] is None for c in rated),
+                          "note": "ranked_candidates counts unconditional candidates with every input known; the report counts candidate and conditional directions as worth pursuing",
+                          "output": str(args.output)}, ensure_ascii=False))
         return 0
     except (ValueError, KeyError, OSError) as exc:
         print(f"Recommendation stopped: {exc}", file=sys.stderr)

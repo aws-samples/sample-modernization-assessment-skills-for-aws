@@ -249,7 +249,7 @@ class SummaryOrderTests(unittest.TestCase):
             positions = [summary.index(m) for m in marks]
             self.assertEqual(positions, sorted(positions), "tiles, glance, top recommendations, Well-Architected review, then how it was produced")
             self.assertNotIn("<h3", summary[summary.index('id="how-produced"') + 40:], "the usage block closes the summary")
-            self.assertIn("2 of 7</div>", summary); self.assertIn("Modernization directions recommended", summary)
+            self.assertIn("2 of 7</div>", summary); self.assertIn("Modernization directions worth pursuing (candidate or conditional)", summary)
             self.assertNotIn("one line per area", html)
             self.assertIn(report.NO_SPECIALISTS, summary)
             self.assertEqual(len(re.findall(r'id="glance-', summary)), 9, "the old pathways.json still shows all nine tiles")
@@ -257,8 +257,12 @@ class SummaryOrderTests(unittest.TestCase):
             ids = set(re.findall(r'\bid="([^"]+)"', html))
             self.assertEqual([h for h in re.findall(r'href="#([^"]+)"', html) if h not in ids], [], "every tile links to its detail")
             self.assertEqual(json.loads((root / "06-assessment/assessment-summary.json").read_text())["modernization_directions_recommended"], ["container", "genai"])
+            counts = json.loads((root / "06-assessment/assessment-summary.json").read_text())["counts"]
+            self.assertEqual((counts["directions_worth_pursuing"], counts["directions_candidate"], counts["directions_conditional"]), (2, 1, 1),
+                             "field case: '4 of 7 recommended' read as unconditional when every direction was conditional")
+            self.assertGreaterEqual(counts["open_question_checks"], counts["open_questions"], "an open question groups the open checks of one rule")
             md = (root / "06-assessment/assessment.md").read_text()
-            heads = ["## 1. Executive summary", "Modernization directions recommended: 2 of 7", "### Modernization at a glance", "**Foundations**",
+            heads = ["## 1. Executive summary", "Modernization directions worth pursuing (candidate or conditional): 2 of 7", "### Modernization at a glance", "**Foundations**",
                      "### Top modernization recommendations", "### Well-Architected review", "#### Key improvements", "### How this report was produced", "## 2. AS-IS architecture"]
             positions = [md.index(h) for h in heads]
             self.assertEqual(positions, sorted(positions))
