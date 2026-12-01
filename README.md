@@ -288,6 +288,8 @@ On 2026-12-01, with version 2.3.3-pr3, each client ran the full assessment of th
 (`lang ko`). The six runs used the recommended model at effort high and ran at the same time against the
 same account, without host or Kubernetes inspection.
 
+![Run time and input tokens of the six runs: Kiro CLI 39 and 56 minutes, Claude Code 37 and 65, Codex 31 and 38 (English and Korean); Claude Code and Codex input tokens with the cached part, Kiro CLI in credits](docs/img/en/tested-clients.svg)
+
 | Client | Language | Model | Run time | Report | Usage |
 |---|---|---|---|---|---|
 | Kiro CLI 3.8.0 | English | `claude-opus-5.5` | 39 min | Final | 148.9 credits |

@@ -268,6 +268,8 @@ ID와 리소스 ARN이 그대로 나오고, IAM 사용자 이름만 가려집니
 평가를 영어로 한 번, 한국어(`lang ko`)로 한 번 끝까지 실행했습니다. 여섯 번 모두 권장 모델과 effort high로, 같은 계정에서
 동시에 실행했고 호스트 점검과 Kubernetes 점검은 하지 않았습니다.
 
+![여섯 번 실행의 소요 시간과 입력 토큰: Kiro CLI 39분·56분, Claude Code 37분·65분, Codex 31분·38분(영어·한국어), Claude Code와 Codex는 입력 토큰과 캐시 사용분, Kiro CLI는 크레딧](docs/img/ko/tested-clients.svg)
+
 | 클라이언트 | 언어 | 모델 | 소요 시간 | 보고서 | 사용량 |
 |---|---|---|---|---|---|
 | Kiro CLI 3.8.0 | 영어 | `claude-opus-5.5` | 39분 | Final | 148.9 크레딧 |
