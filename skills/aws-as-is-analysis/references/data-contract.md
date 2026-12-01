@@ -54,6 +54,27 @@ merge_host_evidence.py verifies account/region/instance, raw checksum and schema
 
 The derived manifest has read_only=false to indicate remote execution evidence, separately from application_changes_requested=false. SSM/access history can be a side effect. api_calls_executed retains the original collector count; it does not count host transport calls. host_inspections_added counts added host evidence units.
 
+## Software evidence (supplement.py)
+
+Follow-up records that let the review see inside the workload's software, all describe/list/get calls planned from the
+collected evidence (each with `resource_ids` and a locator; none starts a scan, creates an export or returns code or credentials):
+
+| Record | Planned when | Kept |
+|---|---|---|
+| `inspector2 list-findings` | the account status (`inspector2.account-status`) reports the scan type ENABLED: one call per in-scope running EC2 instance (`resourceId`), Lambda function (`lambdaFunctionName`) and ECR image a task definition runs (`ecrImageRepositoryName` plus tag or digest); for EKS, per scoped repository no task definition uses, the images Inspector marks as in use (`ecrImageInUseCount >= 1`) | ACTIVE findings only, most severe first, at most `--max-findings` (50) per resource, so the record is `response_complete: false` and `truncated` says more exist. Per finding: type, severity, inspectorScore, CVE id, related ids, package name, installed version and release, fixed version, package manager, fixAvailable, exploitAvailable, resource id and image details, first and last observed. Descriptions, remediation text, file paths and code snippets of `CODE_VULNERABILITY` findings are never stored. |
+| `inspector2 list-coverage` | as above, ten resources per call | resource id and type, scan type and mode, scan status code and reason, last scanned, image tags and in-use count |
+| `ecr describe-image-scan-findings` | Inspector does not scan ECR (or its status is unreadable): each in-scope image a task definition runs | scan status, completion time, severity counts (complete) and at most `--max-findings` findings as CVE, severity, package and version |
+| `eks list-insights`, `eks describe-insight` | every scoped cluster; details for ERROR and WARNING insights (at most ten) | status, category, Kubernetes version; deprecated API usage, replacement, stop-serving version and up to five client user agents; up to 20 affected resources |
+| `eks describe-addon-versions` | after each `describe-addon`, at the cluster's Kubernetes version | default and latest compatible version, up to ten compatible versions |
+| `eks list-fargate-profiles`, `eks describe-fargate-profile` | every scoped cluster (at most ten profiles) | the profile as returned; its pod execution role is followed like a node role |
+| `codecommit get-folder` / `get-file` | as before, dependency manifests first (package.json, requirements.txt, pyproject.toml, pom.xml, build.gradle, *.csproj, packages.config, go.mod, Cargo.toml, Dockerfile, .python-version, runtime.txt, .nvmrc), plus the manifests of up to four first-level subfolders | file content at the pinned commit (20,000 characters) |
+
+Environment variable values are never written: ECS `environment` lists and CodeBuild `environmentVariables` keep only
+the names (and CodeBuild's value type), and Lambda `Environment.Variables` keeps only the keys; the record's
+`provenance.redactions` names what was removed. Task definition container facts (image, CPU and memory, runtimePlatform,
+healthCheck, readonlyRootFilesystem, privileged, user, log driver, `secrets` names, environment variable names) are read
+from the stored `describe-task-definition` record.
+
 ## Workload scope (scope-resources.json)
 
 `supplement.py` writes `scope-resources.json` next to its records, and `merge_supplementary_evidence.py` copies it into the derived snapshot. It lists every in-scope inventory resource with its reasons (`stack:<stack>/<logical id>`, `tag`, `in-scope-vpc:<vpc>`, `attached-to-scoped-instance`, `placement-context:<vpc>`, `account-level-governance`), the in-scope VPCs and the stack resource summaries (logical ID, physical ID, type). The review evaluates only these resources, and the diagram audit requires every one of them, plus architectural stack resources the inventory does not list, to be drawn.

@@ -54,5 +54,54 @@
     "RunInstances:0102": "Windows Server with SQL Server Standard",
     "RunInstances:0202": "Windows Server with SQL Server Enterprise",
     "RunInstances:0800": "Red Hat Enterprise Linux"
+  },
+  "runtime_support": {
+    "checked_on": "2026-12-01",
+    "note": "End of support (security fixes stop) per language line, from the vendor page in `source`. Python and Node.js: the upstream project; Java: Amazon Corretto, the OpenJDK distribution AWS supports (other distributions have other dates; the observation names the distribution the dates belong to); .NET and .NET Framework: Microsoft. A null date means the line follows the lifecycle of the Windows version it runs on. Scheduled Python dates are month-only on the source page and are recorded as the last day of that month. `legacy` lines are still supported but older lines with an upgrade path (RUNTIME_UPGRADE_CANDIDATE).",
+    "lines": {
+      "Python": {"source": "https://devguide.python.org/versions/", "key": "minor",
+                 "versions": {"2.7": "2020-01-01", "3.4": "2019-03-18", "3.5": "2020-09-30", "3.6": "2021-12-23", "3.7": "2023-06-27", "3.8": "2024-10-07",
+                              "3.9": "2025-10-31", "3.10": "2026-10-01", "3.11": "2027-10-31", "3.12": "2028-10-31", "3.13": "2029-10-31", "3.14": "2030-10-31",
+                              "3.15": "2031-10-31"}},
+      "Node.js": {"source": "https://github.com/nodejs/Release", "key": "major",
+                  "versions": {"4": "2018-04-30", "6": "2019-04-30", "8": "2019-12-31", "10": "2021-04-30", "11": "2019-06-01", "12": "2022-04-30",
+                               "13": "2020-06-01", "14": "2023-04-30", "15": "2021-06-01", "16": "2023-09-11", "17": "2022-06-01", "18": "2025-04-30",
+                               "19": "2023-06-01", "20": "2026-04-30", "21": "2024-06-01", "22": "2027-04-30", "23": "2025-06-01", "24": "2028-04-30",
+                               "25": "2026-06-01", "26": "2029-04-30"}},
+      "Java": {"source": "https://endoflife.date/amazon-corretto", "distribution": "Amazon Corretto", "key": "major",
+               "announcement": "https://aws.amazon.com/about-aws/whats-new/2024/10/extension-eol-dates-amazon-corretto-8-11",
+               "versions": {"8": "2030-12-31", "11": "2032-01-31", "15": "2021-04-20", "16": "2021-10-19", "17": "2029-10-31", "18": "2022-10-18",
+                            "19": "2023-04-19", "20": "2023-10-17", "21": "2030-10-31", "22": "2024-10-15", "23": "2025-04-30", "24": "2025-10-31",
+                            "25": "2032-10-31", "26": "2026-10-31", "27": "2027-04-30"},
+               "legacy": {"8": "Java 21 or 25 (the current LTS lines)", "11": "Java 21 or 25 (the current LTS lines)"}},
+      ".NET": {"source": "https://dotnet.microsoft.com/platform/support/policy/dotnet-core", "key": "minor",
+               "versions": {"1.0": "2019-06-27", "1.1": "2019-06-27", "2.0": "2018-10-01", "2.1": "2021-08-21", "2.2": "2019-12-23", "3.0": "2020-03-03",
+                            "3.1": "2022-12-13", "5.0": "2022-05-10", "6.0": "2024-11-12", "7.0": "2024-05-14", "8.0": "2026-11-10", "9.0": "2026-11-10",
+                            "10.0": "2028-11-14", "11.0": "2028-11-14"}},
+      ".NET Framework": {"source": "https://learn.microsoft.com/lifecycle/products/microsoft-net-framework", "key": "exact",
+                         "versions": {"2.0": "2011-07-12", "3.0": "2011-07-12", "3.5": "2029-01-09", "4.0": "2016-01-12", "4.5": "2016-01-12", "4.5.1": "2016-01-12",
+                                      "4.5.2": "2022-04-26", "4.6": "2022-04-26", "4.6.1": "2022-04-26", "4.6.2": "2027-01-12", "4.7": null, "4.7.1": null,
+                                      "4.7.2": null, "4.8": null, "4.8.1": null},
+                         "legacy": {"*": ".NET 10 (LTS), which also runs in Linux containers and on Graviton"}}
+    }
+  },
+  "aws_sdk_support": {
+    "checked_on": "2026-12-01",
+    "source": "https://docs.aws.amazon.com/sdkref/latest/guide/version-support-matrix.html",
+    "note": "End-of-support dates of AWS SDK major versions under the AWS SDKs and Tools maintenance policy; after the date an SDK gets no updates, security fixes included. A null date: the matrix lists the version as end-of-support without a date.",
+    "sdks": {
+      "java-v1": {"label": "AWS SDK for Java 1.x", "end_of_support": "2025-12-31", "upgrade_to": "AWS SDK for Java 2.x",
+                  "source": "https://docs.aws.amazon.com/sdk-for-java/v1/developer-guide/welcome.html"},
+      "javascript-v2": {"label": "AWS SDK for JavaScript v2", "end_of_support": "2025-09-08", "upgrade_to": "AWS SDK for JavaScript v3",
+                        "source": "https://docs.aws.amazon.com/sdk-for-javascript/v2/developer-guide/welcome.html"},
+      "go-v1": {"label": "AWS SDK for Go v1", "end_of_support": "2025-07-31", "upgrade_to": "AWS SDK for Go v2",
+                "source": "https://docs.aws.amazon.com/sdkref/latest/guide/version-support-matrix.html"},
+      "dotnet-v3": {"label": "AWS SDK for .NET 3.x", "end_of_support": "2026-06-01", "upgrade_to": "AWS SDK for .NET 4.x",
+                    "source": "https://docs.aws.amazon.com/sdkref/latest/guide/version-support-matrix.html"},
+      "python-boto2": {"label": "Boto 2 (legacy AWS SDK for Python)", "end_of_support": null, "upgrade_to": "Boto3",
+                       "source": "https://docs.aws.amazon.com/sdkref/latest/guide/version-support-matrix.html"}
+    },
+    "current": {"java-v2": "AWS SDK for Java 2.x", "javascript-v3": "AWS SDK for JavaScript v3", "go-v2": "AWS SDK for Go v2",
+                "dotnet-v4": "AWS SDK for .NET 4.x", "python-boto3": "AWS SDK for Python (Boto3)"}
   }
 }

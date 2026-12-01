@@ -1760,6 +1760,89 @@ def resource_mix_html(inventory, scope_ids):
             f'{kit.count_bars(pairs, "resource-mix", "Resources by service", "Horizontal bars count the in-scope resources of each service.", focal=pairs[0][0] if pairs else None)}</div>')
 
 
+SOFTWARE_KIND = {"ecs.service": "ECS service", "lambda.function": "Lambda function", "ec2.instance": "EC2 instance",
+                 "eks.cluster": "EKS cluster", "source": "Source repository"}
+SCAN_SOURCE = {"inspector": "Amazon Inspector", "ecr_basic": "ECR basic scanning", "none": "none", "unknown": "not read"}
+
+
+def load_software(run, findings):
+    """04-review/software.json (the software facts the review wrote), or None for runs reviewed before it existed."""
+    path = run / "04-review" / str(findings.get("software") or "software.json")
+    try:
+        return read_json(path) if path.is_file() else None
+    except ValueError:
+        return None
+
+
+def software_rows(doc, by_id):
+    """One row per component: runtime with its support status, image, dependency count, open vulnerabilities by severity
+    with the fixable count, the scan source and the software findings to read (failed and warned first)."""
+    rows = []
+    for c in (doc or {}).get("components") or []:
+        runtimes = []
+        for r in c.get("primary_runtimes") or []:
+            info = r.get("support") or {}
+            state, end = info.get("status"), info.get("end")
+            text = {"ended": f"ended {end}" if end else "ended", "below_table": "ended", "ending": f"ends {end}", "supported": f"supported to {end}",
+                    "no_end_date": "follows the Windows lifecycle", "lambda": f"Lambda deprecation {end}" if end else "Lambda runtime"}.get(state, "no date in table")
+            if info.get("legacy") and state in ("supported", "no_end_date", "ending"):
+                text += ", older line"
+            runtimes.append((f"{r['name']} {r['version']}{' or later' if r.get('minimum') else ''}", text, "fail" if state in ("ended", "below_table") else
+                             "warn" if state == "ending" or info.get("legacy") else "pass" if state in ("supported", "no_end_date") else "muted"))
+        image = next(iter(c.get("images") or []), None)
+        base = next(iter(c.get("base_images") or []), None)
+        platform = c.get("platform") or {}
+        image_text = image or (f"base {base}" if base else None) or platform.get("os") or (f"Kubernetes {platform['kubernetes_version']}" if platform.get("kubernetes_version") else "-")
+        if image and base:
+            image_text += f" (base {base})"
+        v = c.get("vulnerabilities")
+        scan = c.get("scan") or {}
+        ids = c.get("finding_ids") or []
+        open_ids = sorted([i for i in ids if (by_id.get(i) or {}).get("status") in ("FAIL", "WARN")], key=lambda i: ((by_id[i]["status"] != "FAIL"), i))
+        rows.append({"component": f"{SOFTWARE_KIND.get(c['kind'], c['kind'])} {c['name']}", "runtimes": runtimes, "image": image_text,
+                     "dependencies": f"{c.get('dependency_count', 0)} ({c.get('dependency_pinned', 0)} pinned)" if c.get("dependency_count") else "-",
+                     "sdks": ", ".join(x["label"] for x in c.get("sdks") or []),
+                     "vulns": None if not v else {"c": v["critical"], "h": v["high"], "m": v["medium"], "fix": v.get("fixable", 0), "more": "+" if v.get("truncated") else ""},
+                     "scan": SCAN_SOURCE.get(scan.get("source"), "not collected") if scan else "not collected", "findings": open_ids[:4]})
+    return rows
+
+
+def software_html(doc, by_id):
+    rows = software_rows(doc, by_id)
+    if not rows:
+        return ""
+    colour = {"fail": kit.STATUS["FAIL"][1], "warn": kit.STATUS["WARN"][1], "pass": kit.STATUS["PASS"][1], "muted": kit.MUTED}
+    body = []
+    for r in rows:
+        runtime = "<br>".join(f'{kit.esc(name)} {kit.chip(text, colour[tone])}' for name, text, tone in r["runtimes"]) or '<span class="small">not visible</span>'
+        if r["sdks"]:
+            runtime += f'<div class="small">{kit.esc(r["sdks"])}</div>'
+        v = r["vulns"]
+        vulns = (f'<b>{v["c"]}{v["more"]}</b> / <b>{v["h"]}{v["more"]}</b> / {v["m"]}{v["more"]}<div class="small">{v["fix"]} with a fix</div>' if v else '<span class="small">-</span>')
+        links = " ".join(f'<a href="#{kit.esc(i)}">{kit.esc(i)}</a>' for i in r["findings"]) or "-"
+        body.append(f'<tr><td>{kit.esc(r["component"])}</td><td>{runtime}</td><td class="small"><code>{kit.esc(r["image"])}</code></td><td>{kit.esc(r["dependencies"])}</td>'
+                    f'<td>{vulns}</td><td class="small">{kit.esc(r["scan"])}</td><td class="small">{links}</td></tr>')
+    return (f'<div class="chart-card" id="software"><h3>Software and images</h3><p class="small">What each component runs, from task definitions, scan results and the '
+            f'manifests read at a pinned commit. Support dates from the curated lifecycle table (checked {kit.esc((doc or {}).get("runtime_table_checked_on") or "-")}); '
+            f'vulnerabilities are active findings, critical / high / medium; a + marks a capped list, so the count is a lower bound.</p>'
+            f'<table class="software-table"><thead><tr><th>Component</th><th>Runtime / framework</th><th>Image or base image</th><th>Dependencies</th>'
+            f'<th>Vulnerabilities</th><th>Scan</th><th>Findings</th></tr></thead><tbody>{"".join(body)}</tbody></table></div>')
+
+
+def software_markdown(doc, by_id):
+    rows = software_rows(doc, by_id)
+    if not rows:
+        return []
+    out = ["### Software and images", "", "| Component | Runtime / framework | Image or base image | Dependencies | Vulnerabilities (critical / high / medium, with a fix) | Scan | Findings |",
+           "|---|---|---|---|---|---|---|"]
+    for r in rows:
+        runtime = "; ".join(f"{name} ({text})" for name, text, _ in r["runtimes"]) or "not visible"
+        v = r["vulns"]
+        vulns = f"{v['c']}{v['more']} / {v['h']}{v['more']} / {v['m']}{v['more']}, {v['fix']} with a fix" if v else "-"
+        out.append(f"| {r['component']} | {runtime} | `{r['image']}` | {r['dependencies']} | {vulns} | {r['scan']} | {', '.join(r['findings']) or '-'} |".replace("\n", " "))
+    return out + [""]
+
+
 SERVICE_WORDS = {"ec2": "EC2 and VPC", "elbv2": "Load balancing", "ecs": "ECS", "eks": "EKS", "rds": "RDS and Aurora", "elasticache": "ElastiCache", "logs": "CloudWatch Logs",
                  "cloudwatch": "CloudWatch", "s3": "S3", "lambda": "Lambda", "iam": "IAM", "secretsmanager": "Secrets Manager", "ecr": "ECR", "sns": "SNS", "sqs": "SQS",
                  "events": "EventBridge", "codepipeline": "CodePipeline", "codebuild": "CodeBuild", "codecommit": "CodeCommit", "kms": "KMS", "dynamodb": "DynamoDB",
@@ -2026,6 +2109,7 @@ def render(args):
         if not (inventory.get(key) == findings.get(key) == pathways_doc.get(key)):
             raise ValueError(f"input {key} mismatch between stages")
     checks = findings["checks"]; pathways = pathways_doc["candidates"]
+    software_doc = load_software(run, findings)
     KNOWN_USERS.clear()
     KNOWN_USERS.update(iam_user_names(inventory, findings))
     BENEFITS["result"] = None
@@ -2120,7 +2204,8 @@ def render(args):
         f'{live_signals_html(checks)}<h4>Where to start</h4>{quick_wins_html(issues, checks)}{matrix_html(issues, specialists)}</section>'
         f'<section id="how-produced" class="sub"><h3>How this report was produced</h3><p class="small">{kit.esc(USAGE_SENTENCE)}</p>{kit.usage_block_html(run_meta)}</section>')
     pages["p-asis"] = (
-        f'<h2>2 · AS-IS architecture</h2><p class="lead">{kit.esc(scope_text)}</p>{as_is_block}{collection}{resource_mix_html(inventory, scope_ids)}')
+        f'<h2>2 · AS-IS architecture</h2><p class="lead">{kit.esc(scope_text)}</p>{as_is_block}{collection}{resource_mix_html(inventory, scope_ids)}'
+        f'{software_html(software_doc, by_id)}')
     pages["p-pillars"] = (
         f'<h2>3 · Recommendations by Well-Architected pillar</h2><p class="lead">{kit.esc(worst_text)} Each pillar shows its grade, the key issues that belong to it '
         f'with the suggestion, and the failed and warned checks that drive the grade. Fix first = a high-severity item; Needs work = failures or several warnings; '
@@ -2181,6 +2266,7 @@ def render(args):
     md += ["", "## 2. AS-IS architecture", "", scope_text, "",
            f"Evidence: {manifest['coverage'].get('ok', 0)} successful read-only queries, collection status {manifest['status']}, {len(inventory['resources'])} resources. "
            "Host internals, database contents, traffic and cost were not collected.", ""]
+    md += software_markdown(software_doc, by_id)
     md += ["## 3. Recommendations by Well-Architected pillar", ""]
     by_pillar = defaultdict(list)
     for n, i in enumerate(issues, 1):

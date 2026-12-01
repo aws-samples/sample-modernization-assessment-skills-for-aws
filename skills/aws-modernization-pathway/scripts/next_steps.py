@@ -3,6 +3,10 @@
 Selection is deterministic. An item appears only when its pathway is candidate or conditional AND one of its
 `when` clauses matches the evidence: a FAIL/WARN/UNKNOWN finding with a listed rule_id, an in-scope resource type,
 an RDS engine prefix, an EC2 platform, a keyword in the findings or candidate text, or `always_for_pathway`.
+`evidence_rules` names what the item is for: each FAIL/WARN finding of those rules contributes its `subject`
+(".NET Framework 4.8 in billing-api", "AWS SDK for Java 1.x in orders", "12 critical/high findings in catalog-api") to an
+"evidence ..." reason, so AWS Transform and Amazon Inspector say which runtime, SDK or vulnerable component they are for;
+without such a finding the clause adds nothing.
 Nothing is shown for pathways that were not recommended, so a report for a workload without Oracle never offers
 the Oracle migration workshop. The catalog (assets/next-steps.json) carries an official description and the AWS
 page it was taken from for every service; the agent re-checks that page before quoting it in a report.
@@ -49,6 +53,10 @@ def _matches(item, candidate, checks, inventory, scoped_types, engines, platform
     plat = [p for p in when.get("platforms", []) if any(p in x for x in platforms)]
     if plat:
         hits.append("platform " + ", ".join(plat))
+    subjects = list(dict.fromkeys(c["subject"] for c in checks if c["rule_id"] in set(when.get("evidence_rules", []))
+                                  and c["status"] in {"FAIL", "WARN"} and c.get("subject")))
+    if subjects:
+        hits.append("evidence " + ", ".join(subjects[:4]) + (f" and {len(subjects) - 4} more" if len(subjects) > 4 else ""))
     words = [k for k in when.get("keywords", []) if mentioned(blob, k)]
     if words:
         hits.append("assessment mentions " + ", ".join(words))
@@ -141,7 +149,7 @@ def select_localized(selected, language):
     return {pathway: {group: [localized(i, language) for i in items] for group, items in groups.items()} for pathway, groups in selected.items()}
 
 
-REASON_HEADS = ("pathway recommended", "assessment mentions", "findings", "resources", "engine", "platform")
+REASON_HEADS = ("pathway recommended", "assessment mentions", "findings", "resources", "engine", "platform", "evidence")
 
 
 def _merge_reasons(reasons):

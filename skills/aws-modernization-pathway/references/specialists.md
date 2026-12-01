@@ -119,8 +119,14 @@ address the reader with "you must".
 EKS, Lambda, the chatbot host) belongs to `containers`; data stores, their availability, backups, credentials and
 connections to `database`; moving data out for analysis to `analytics`; models, guardrails, prompts, model logging and AI
 evaluation to `genai`; pipelines, tests, artifacts, deployment safety (circuit breakers, rollbacks), IaC, alarms, logs,
-dashboards and tracing to `devops`. Security findings stay with the domain of the resource. When your advice depends on
-another domain, add a `handoffs` item (`{"to": "<id>", "text": "..."}`) instead of writing their recommendation.
+dashboards and tracing to `devops`. Security findings stay with the domain of the resource. Software findings: runtime,
+framework and AWS SDK versions (`RUNTIME_*`, `AWS_SDK_*`), container settings (`ECS_CONTAINER_*`, `ECS_SECRETS_IN_ENVIRONMENT`,
+`ECS_READONLY_ROOT_FILESYSTEM`) and EKS add-ons and insights belong to `containers`, which owns AWS Transform as a next step;
+package vulnerabilities and scan coverage (`PACKAGE_VULNERABILITIES`, `VULNERABILITY_SCAN_COVERAGE`, `INSPECTOR_ENABLED`) belong
+to `devops`, because the fix is a rebuilt artifact and a scan gate, and Amazon Inspector is its next step. Both briefs carry the
+software table from `04-review/software.json`; versions, dates and CVE counts come only from it or from the findings. When
+your advice depends on another domain, add a `handoffs` item (`{"to": "<id>", "text": "..."}`) instead of writing their
+recommendation.
 
 **Diagram.** One focused drawing of your domain for this workload: the existing components your advice touches
 (`retained`, `changed`, `removal_candidate`, with the `resource_ids` or `stack_resources` of the current graph), what you

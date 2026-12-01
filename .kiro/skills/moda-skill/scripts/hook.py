@@ -42,6 +42,8 @@ DENY = {
     ("rds-data", "execute-statement"), ("redshift-data", "execute-statement"), ("athena", "get-query-results"),
     ("cognito-idp", "admin-get-user"), ("cognito-identity", "get-credentials-for-identity"), ("iam", "get-login-profile"),
     ("configure", "export-credentials"),
+    # Source code of Lambda code-vulnerability findings and container image layer content.
+    ("inspector2", "batch-get-code-snippet"), ("ecr", "get-download-url-for-layer"), ("ecr-public", "get-download-url-for-layer"),
 }
 # Any other call whose name says it returns secret material is denied as well.
 SENSITIVE_OPERATION = re.compile(r"secret-value|password|credential|token|parameter-history|console-output|console-screenshot")

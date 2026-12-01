@@ -28,14 +28,20 @@
      "COMMERCIAL_LICENSE_DEPENDENCY",
      "EC2_OS_END_OF_LIFE"
     ],
+    "evidence_rules": [
+     "RUNTIME_END_OF_SUPPORT",
+     "RUNTIME_UPGRADE_CANDIDATE",
+     "AWS_SDK_END_OF_SUPPORT",
+     "LAMBDA_RUNTIME_DEPRECATED"
+    ],
     "keywords_alone": true
    },
-   "why": "Agentic modernization of .NET Framework, mainframe and VMware estates; the first stop when the workload runs Windows/.NET or legacy platforms.",
+   "why": "Agentic modernization of .NET Framework, mainframe and VMware estates, and (AWS Transform custom) language-version upgrades and AWS SDK migrations; the first stop when the workload runs Windows/.NET, a legacy runtime or an SDK past end of support.",
    "official_description": "AWS Transform is an agentic AI service for modernizing Windows/.NET, mainframe and VMware workloads; AWS Transform custom runs AWS-managed and user-defined code transformations (Java SDK, .NET, Node.js and Python upgrades, framework and API migrations).",
    "source": "https://aws.amazon.com/documentation-overview/transform/",
    "source_checked_at": "2026-11-09",
    "ko": {
-    "why": "Windows/.NET이나 레거시 플랫폼에서 돌아가는 워크로드라면 가장 먼저 검토할 서비스입니다.",
+    "why": "Windows/.NET이나 레거시 플랫폼, 지원이 끝나 가는 런타임이나 AWS SDK를 쓰는 워크로드라면 가장 먼저 검토할 서비스입니다(AWS Transform custom의 언어 버전 업그레이드와 SDK 이전 포함).",
     "official_description": "AWS Transform은 Windows/.NET, 메인프레임, VMware 워크로드를 현대화하는 에이전트형 AI 서비스입니다. AWS Transform custom은 AWS 관리형 변환과 사용자 정의 코드 변환(Java SDK·.NET·Node.js·Python 업그레이드, 프레임워크·API 이전)을 실행합니다."
    }
   },
@@ -441,14 +447,18 @@
      "INSPECTOR_ENABLED",
      "EC2_OS_END_OF_LIFE",
      "LAMBDA_RUNTIME_DEPRECATED"
+    ],
+    "evidence_rules": [
+     "PACKAGE_VULNERABILITIES",
+     "VULNERABILITY_SCAN_COVERAGE"
     ]
    },
-   "why": "Continuous image and instance vulnerability scanning in place of scan-on-push.",
+   "why": "Continuous image and instance vulnerability scanning in place of scan-on-push, with the fixed version of each vulnerable package to upgrade to.",
    "official_description": "Amazon Inspector continuously scans EC2 instances, container images in ECR and Lambda functions for software vulnerabilities and unintended network exposure.",
    "source": "https://docs.aws.amazon.com/inspector/latest/user/what-is-inspector.html",
    "source_checked_at": "2026-11-09",
    "ko": {
-    "why": "푸시 시 스캔 대신 이미지와 인스턴스의 지속 취약점 스캔입니다.",
+    "why": "푸시 시 스캔 대신 이미지와 인스턴스의 지속 취약점 스캔이며, 취약한 패키지마다 올릴 수정 버전을 알려 줍니다.",
     "official_description": "Amazon Inspector는 EC2 인스턴스, ECR 컨테이너 이미지, Lambda 함수의 소프트웨어 취약점과 의도치 않은 네트워크 노출을 지속 스캔합니다."
    }
   },
@@ -955,7 +965,8 @@
     "resources": "resources",
     "engine": "engine",
     "platform": "platform",
-    "assessment mentions": "the assessment text mentions"
+    "assessment mentions": "the assessment text mentions",
+    "evidence": "evidence"
    },
    "kinds": {
     "service": "AWS service",
@@ -997,7 +1008,8 @@
     "resources": "리소스",
     "engine": "엔진",
     "platform": "플랫폼",
-    "assessment mentions": "평가 문장에서 다음을 다룸:"
+    "assessment mentions": "평가 문장에서 다음을 다룸:",
+    "evidence": "근거"
    },
    "kinds": {
     "service": "AWS 서비스",

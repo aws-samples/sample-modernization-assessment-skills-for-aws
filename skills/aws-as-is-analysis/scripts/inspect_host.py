@@ -27,6 +27,7 @@ import shutil
 import subprocess
 import sys
 import time
+import zlib
 
 HERE = Path(__file__).resolve().parent
 spec = importlib.util.spec_from_file_location("moda_host_collect", HERE / "collect.py")
@@ -73,6 +74,13 @@ def validate_args(args):
 def payload(app_roots):
     config = base64.b64encode(json.dumps({"app_roots": app_roots}).encode()).decode()
     return "import base64,json\nCONFIG=json.loads(base64.b64decode(" + repr(config) + "))\n" + PROBE.read_text(encoding="utf-8")
+
+
+def ssm_command(code):
+    """The one shell line AWS-RunShellScript runs: the fixed probe, compressed and base64-encoded so the command parameter
+    stays small (about a third of the source size) and carries no shell metacharacters from the probe text."""
+    encoded = base64.b64encode(zlib.compress(code.encode(), 9)).decode()
+    return "python3 -c \"import base64,zlib;exec(zlib.decompress(base64.b64decode('" + encoded + "')))\""
 
 
 def ssh_command(args):
@@ -162,7 +170,16 @@ def parse_probe(text):
     for app in data["applications"]:
         if "manifests" in app:
             records(app["manifests"], {"file", "sha256", "package", "version", "dependency_names",
-                                     "parser_status", "module", "status"}, 6)
+                                     "parser_status", "module", "status", "dependencies", "runtimes", "base_images"}, 16)
+            for manifest in app["manifests"]:
+                deps = manifest.get("dependencies", {})
+                if (not isinstance(deps, dict) or len(deps) > 40
+                        or any(not isinstance(k, str) or not isinstance(v, str) or len(k) > 150 or len(v) > 40 for k, v in deps.items())):
+                    raise ValueError("unexpected_probe_record")
+                records(manifest.get("runtimes", []), {"name", "version", "from", "minimum"}, 6)
+                images = manifest.get("base_images", [])
+                if not isinstance(images, list) or len(images) > 6 or any(not isinstance(i, str) or len(i) > 160 for i in images):
+                    raise ValueError("unexpected_probe_record")
     for field, keys in [("services", {"unit", "active", "sub"}), ("containers", {"id", "image", "name", "state"})]:
         section = data.get(field)
         if not isinstance(section, dict) or set(section) != {"status", "items"}:
@@ -185,8 +202,7 @@ def execute(args, report):
             raise RuntimeError("ssh_or_remote_python_failed")
         report["execution_state"] = "ssh_exited_zero"
         return parse_probe(response.stdout)
-    encoded = base64.b64encode(code.encode()).decode()
-    command = "python3 -c \"import base64;exec(base64.b64decode('" + encoded + "'))\""
+    command = ssm_command(code)
     params = {"commands": [command], "executionTimeout": ["30"]}
     report["execution_state"] = "send_attempted"
     sent = aws_json(args, env, "ssm", "send-command", "--instance-ids", args.instance_id,

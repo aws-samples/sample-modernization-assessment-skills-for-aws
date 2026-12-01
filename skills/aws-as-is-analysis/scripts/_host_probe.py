@@ -14,10 +14,18 @@ import time
 PROBE_ENV = {"PATH": "/usr/sbin:/usr/bin:/sbin:/bin:/usr/local/bin", "LANG": "C", "LC_ALL": "C",
              "SYSTEMD_PAGER": "", "SYSTEMD_COLORS": "0"}
 
-MANIFESTS = ("package.json", "pyproject.toml", "requirements.txt", "go.mod", "Cargo.toml", "pom.xml")
+MANIFESTS = ("package.json", "pyproject.toml", "requirements.txt", "go.mod", "Cargo.toml", "pom.xml", "build.gradle",
+             "build.gradle.kts", "packages.config", "Dockerfile", ".python-version", "runtime.txt", ".nvmrc")
+PROJECT_SUFFIXES = (".csproj", ".fsproj", ".vbproj")  # .NET project files, found by suffix in the application root
 RUNTIMES = ("node", "python", "java", "dotnet", "ruby", "php", "gunicorn", "uvicorn",
             "nginx", "httpd", "apache", "postgres", "mysqld", "redis", "mongod")
 MAX_OUTPUT = 20000  # Below SSM's 24,000-character inline stdout limit.
+MAX_DEPENDENCIES = 40
+# A version or version range; anything else (URLs, paths, git references, credentials in URLs) is dropped.
+VERSION_SPEC = re.compile(r"^[0-9A-Za-z.*+!<>=~^ ,_-]{1,40}$")
+# .NET target framework monikers of the .NET Framework line (net48 -> 4.8, net472 -> 4.7.2).
+NETFX = {"net20": "2.0", "net35": "3.5", "net40": "4.0", "net45": "4.5", "net451": "4.5.1", "net452": "4.5.2", "net46": "4.6",
+         "net461": "4.6.1", "net462": "4.6.2", "net47": "4.7", "net471": "4.7.1", "net472": "4.7.2", "net48": "4.8", "net481": "4.8.1"}
 
 
 def bounded_read(path, limit=65536):
@@ -46,32 +54,191 @@ def package_name(value):
     return match.group(1) if match and "://" not in match.group(1) else None
 
 
+def version_spec(value):
+    """The version or range as written ('==1.2.3', '^4.18.0', '1.12.261'), '' when absent or not a plain version."""
+    text = str(value or "").strip()
+    return text if VERSION_SPEC.match(text) else ""
+
+
+def manifest_kind(name):
+    """The manifest a file name is (Dockerfile.prod counts as a Dockerfile), or None."""
+    base = str(name).rsplit("/", 1)[-1]
+    if base in MANIFESTS:
+        return base
+    if re.fullmatch(r"(?i)dockerfile(\.[\w.-]+)?|[\w.-]+\.dockerfile", base):
+        return "Dockerfile"
+    return "project" if base.endswith(PROJECT_SUFFIXES) else None
+
+
+def runtime(name, version, source, minimum=False):
+    """One runtime declaration; `minimum` marks a lower bound (>=3.10) rather than the version that runs."""
+    version = str(version or "").strip()
+    if not re.fullmatch(r"\d+(\.\d+){0,2}", version):
+        return None
+    return dict({"name": name, "version": version[:20], "from": source[:60]}, **({"minimum": True} if minimum else {}))
+
+
+def framework_moniker(tfm, source):
+    """A .NET target framework moniker as a runtime: net48 -> .NET Framework 4.8, net8.0-windows -> .NET 8.0."""
+    tfm = str(tfm).strip().lower()
+    if tfm in NETFX:
+        return runtime(".NET Framework", NETFX[tfm], source)
+    match = re.fullmatch(r"v?(4\.\d(?:\.\d)?)", tfm)  # TargetFrameworkVersion v4.7.2 in old-style projects
+    if match:
+        return runtime(".NET Framework", match.group(1), source)
+    match = re.fullmatch(r"(?:netcoreapp|net)(\d+\.\d+)(?:-[a-z0-9.]+)?", tfm)
+    return runtime(".NET", match.group(1), source) if match else None
+
+
+def image_runtime(image):
+    """The language runtime a container base image name and tag declare (python:3.12-slim -> Python 3.12), or None."""
+    ref = str(image or "").split("@", 1)[0].lower()
+    name, _, tag = ref.rpartition(":") if ":" in ref.rsplit("/", 1)[-1] else (ref, "", "")
+    last = name.rsplit("/", 1)[-1]
+    source = "FROM " + clean(image, 120)
+    lead = re.match(r"(\d+(?:\.\d+){0,2})", tag)
+    if "/dotnet/framework/" in name + "/":
+        return runtime(".NET Framework", (re.match(r"(4\.\d(?:\.\d)?)", tag) or [None, ""])[1], source)
+    if "/dotnet/" in name or last == "dotnet":
+        return runtime(".NET", (re.match(r"(\d+\.\d+|\d+)", tag) or [None, ""])[1], source)
+    if last == "python":
+        return runtime("Python", (re.match(r"(\d+\.\d+)", tag) or [None, ""])[1], source)
+    if last in ("node", "nodejs"):
+        return runtime("Node.js", (re.match(r"(\d+)", tag) or [None, ""])[1], source)
+    if last in ("golang", "go"):
+        return runtime("Go", (re.match(r"(\d+\.\d+)", tag) or [None, ""])[1], source)
+    java = re.search(r"(?:jdk|jre|java|corretto|temurin|openjdk|semeru)-?(1\.8|\d+)\b", tag)
+    if last in ("amazoncorretto", "eclipse-temurin", "openjdk", "ibm-semeru-runtimes", "adoptopenjdk", "java", "sapmachine") or java:
+        return runtime("Java", java_major(java.group(1) if java else (lead.group(1) if lead else "")), source)
+    return None
+
+
+def java_major(value):
+    """'1.8' -> '8', '17' -> '17', '11.0.2' -> '11'."""
+    value = str(value or "").strip()
+    return value[2:].split(".")[0] if value.startswith("1.") else value.split(".")[0]
+
+
+def xml_value(text, tag):
+    match = re.search(rf"<{tag}>\s*([^<]{{1,80}}?)\s*</{tag}>", text)
+    return match.group(1) if match else None
+
+
+def add_dependency(result, name, version):
+    deps = result.setdefault("dependencies", {})
+    if name and len(deps) < MAX_DEPENDENCIES and name not in deps:
+        deps[clean(name, 150)] = version_spec(version)
+
+
 def manifest_summary(name, data):
-    result = {"file": name, "sha256": hashlib.sha256(data).hexdigest()}
+    """Names and versions of what a manifest declares, never its scripts, URLs or other content. XML is read with regular
+    expressions only (no parser, so no external entities); TOML with tomllib when the interpreter has it."""
+    kind = manifest_kind(name) or name
+    result = {"file": clean(str(name).rsplit("/", 1)[-1], 120), "sha256": hashlib.sha256(data).hexdigest()}
     text = data.decode("utf-8")
-    if name == "package.json":
+    runtimes = []
+    if kind == "package.json":
         doc = json.loads(text)
         result["package"] = package_name(doc.get("name"))
         version = doc.get("version", "")
         result["version"] = version if isinstance(version, str) and re.fullmatch(r"[0-9][A-Za-z0-9.+-]{0,60}", version) else None
         deps = doc.get("dependencies", {})
         result["dependency_names"] = sorted(k for k in deps if isinstance(k, str) and package_name(k) == k)[:30] if isinstance(deps, dict) else []
-    elif name in {"pyproject.toml", "Cargo.toml"}:
+        for key in result["dependency_names"]:
+            add_dependency(result, key, deps.get(key) if isinstance(deps.get(key), str) else "")
+        engines = doc.get("engines") if isinstance(doc.get("engines"), dict) else {}
+        spec = str(engines.get("node") or "")
+        node = re.search(r"(\d+)", spec)
+        runtimes.append(runtime("Node.js", node.group(1) if node else "", "engines.node", minimum=spec.strip().startswith(">")))
+    elif kind in {"pyproject.toml", "Cargo.toml"}:
         try:
             import tomllib
             doc = tomllib.loads(text)
-            metadata = doc.get("project" if name == "pyproject.toml" else "package", {})
+            metadata = doc.get("project" if kind == "pyproject.toml" else "package", {})
             result["package"] = package_name(metadata.get("name"))
-            deps = metadata.get("dependencies", []) if name == "pyproject.toml" else doc.get("dependencies", {})
+            deps = metadata.get("dependencies", []) if kind == "pyproject.toml" else doc.get("dependencies", {})
             result["dependency_names"] = [p for v in deps if (p := package_name(v))][:30]
+            for item in deps:
+                pkg = package_name(item)
+                if not pkg:
+                    continue
+                if isinstance(deps, dict):  # Cargo: name = "1.0" or name = {version = "1.0", ...}
+                    value = deps[item]
+                    add_dependency(result, pkg, value if isinstance(value, str) else value.get("version", "") if isinstance(value, dict) else "")
+                else:  # PEP 508: name[extra]>=1.0; marker
+                    add_dependency(result, pkg, re.sub(r"^\[[^\]]*\]", "", item[len(pkg):]).split(";")[0].strip())
+            python = (metadata.get("requires-python") or (((doc.get("tool") or {}).get("poetry") or {}).get("dependencies") or {}).get("python") or "")
         except ImportError:
             result["parser_status"] = "tomllib_unavailable"
-    elif name == "requirements.txt":
+            python = (re.search(r'(?m)^requires-python\s*=\s*"([^"]{1,40})"', text) or [None, ""])[1]
+        if kind == "pyproject.toml":
+            found = re.search(r"(3\.\d+)", str(python))
+            runtimes.append(runtime("Python", found.group(1) if found else "", "requires-python", minimum=not str(python).strip().startswith("==")))
+    elif kind == "requirements.txt":
         result["dependency_names"] = [p for line in text.splitlines() if (p := package_name(line.strip()))][:30]
-    elif name == "go.mod":
+        for line in text.splitlines():
+            line = line.split("#", 1)[0].strip()
+            pkg = package_name(line)
+            if pkg and not line.startswith("-"):
+                add_dependency(result, pkg, re.sub(r"^\[[^\]]*\]", "", line[len(pkg):]).split(";")[0].strip())
+    elif kind == "go.mod":
         match = re.search(r"^module ([A-Za-z0-9._/-]{1,180})$", text, re.M)
         result["module"] = match.group(1) if match else None
-    # pom.xml is fingerprinted only; never resolve external XML entities.
+        go = re.search(r"(?m)^go (\d+\.\d+)", text)
+        runtimes.append(runtime("Go", go.group(1) if go else "", "go directive"))
+        for mod, version in re.findall(r"(?m)^\s*(?:require\s+)?([A-Za-z0-9][A-Za-z0-9._/-]{2,180})\s+(v[0-9][A-Za-z0-9.+-]{0,40})", text):
+            add_dependency(result, mod, version)
+    elif kind == "pom.xml":
+        body = re.sub(r"(?s)<!--.*?-->", "", text)
+        props = dict(re.findall(r"<([A-Za-z0-9_.-]{1,80})>\s*([^<${}]{1,60}?)\s*</\1>", (re.search(r"(?s)<properties>(.*?)</properties>", body) or [None, ""])[1]))
+        resolve = lambda v: props.get(v[2:-1], "") if v and v.startswith("${") else (v or "")  # noqa: E731
+        java = next((resolve(v) for v in (props.get("java.version"), props.get("maven.compiler.release"), props.get("maven.compiler.source"),
+                                          xml_value(body, "release"), xml_value(body, "source")) if v and resolve(v)), "")
+        runtimes.append(runtime("Java", java_major(java), "pom.xml java version"))
+        parent = re.search(r"(?s)<parent>(.*?)</parent>", body)
+        for block in ([parent.group(1)] if parent else []) + re.findall(r"(?s)<dependency>(.*?)</dependency>", body):
+            group, artifact = xml_value(block, "groupId"), xml_value(block, "artifactId")
+            if group and artifact:
+                add_dependency(result, f"{group}:{artifact}", resolve(xml_value(block, "version")))
+    elif kind in {"build.gradle", "build.gradle.kts"}:
+        java = (re.search(r"JavaLanguageVersion\.of\((\d+)\)|jvmToolchain\((\d+)\)", text)
+                or re.search(r"sourceCompatibility\s*=\s*['\"]?(?:JavaVersion\.VERSION_)?([0-9_.]+)", text))
+        value = next((g for g in java.groups() if g), "") if java else ""
+        runtimes.append(runtime("Java", java_major(value.replace("_", ".")), "Gradle Java version"))
+        for group, artifact, version in re.findall(r"(?m)^\s*(?:implementation|api|compile|runtimeOnly|compileOnly)\s*\(?\s*['\"]([\w.-]+):([\w.-]+):([\w.+-]+)['\"]", text):
+            add_dependency(result, f"{group}:{artifact}", version)
+    elif kind == "project":
+        for tfm in re.split(r"[;\s]+", xml_value(text, "TargetFrameworks") or xml_value(text, "TargetFramework") or xml_value(text, "TargetFrameworkVersion") or ""):
+            runtimes.append(framework_moniker(tfm, "TargetFramework") if tfm else None)
+        for package, version, nested in re.findall(r"<PackageReference\s+Include=\"([^\"]{1,150})\"(?:\s+Version=\"([^\"]{0,40})\")?"
+                                                   r"(?:\s*>\s*<Version>([^<]{0,40})</Version>)?", text):
+            add_dependency(result, package, version or nested)
+    elif kind == "packages.config":
+        for package, version, tfm in re.findall(r"<package\s+id=\"([^\"]{1,150})\"\s+version=\"([^\"]{0,40})\"(?:\s+targetFramework=\"([^\"]{0,20})\")?", text):
+            add_dependency(result, package, version)
+            if tfm and not runtimes:
+                runtimes.append(framework_moniker(tfm, "packages.config targetFramework"))
+    elif kind == "Dockerfile":
+        stages, images, final = {}, [], None
+        for image, alias in re.findall(r"(?im)^[ \t]*FROM[ \t]+(?:--platform=\S+[ \t]+)?(\S+)(?:[ \t]+AS[ \t]+(\S+))?", text):
+            base = stages.get(image.lower(), image)  # FROM <earlier stage> runs on that stage's base image
+            if image.lower() not in stages:
+                images.append(clean(image, 160))
+            if alias:
+                stages[alias.lower()] = base
+            final = base
+        result["base_images"] = images[:6]
+        runtimes.append(image_runtime(final) if final else None)
+    elif kind in {".python-version", "runtime.txt", ".nvmrc"}:
+        match = re.search(r"(\d+(?:\.\d+){0,2})", text.strip().splitlines()[0] if text.strip() else "")
+        value = match.group(1) if match else ""
+        if kind == ".nvmrc":
+            runtimes.append(runtime("Node.js", value.split(".")[0], ".nvmrc"))
+        else:
+            runtimes.append(runtime("Python", ".".join(value.split(".")[:2]), kind))
+    runtimes = [r for r in runtimes if r]
+    if runtimes:
+        result["runtimes"] = runtimes[:6]
     return result
 
 
@@ -85,17 +252,7 @@ def inspect_root(root, processes):
     if not root.is_dir():
         result["status"] = "unavailable"
         return result
-    for name in MANIFESTS:
-        path = root / name
-        if not path.exists() and not path.is_symlink():
-            continue
-        try:
-            if not path.resolve().is_relative_to(root):
-                raise ValueError("outside_root")
-            result["manifests"].append(manifest_summary(name, bounded_read(path)))
-        except (OSError, ValueError, TypeError, AttributeError):
-            result["manifests"].append({"file": name, "status": "unreadable_or_unsupported"})
-            result["status"] = "partial"
+    projects = []  # .NET project files, named by the application, found by suffix
     try:
         entries = []
         with os.scandir(root) as iterator:
@@ -105,11 +262,24 @@ def inspect_root(root, processes):
                     break
                 if entry.is_file(follow_symlinks=False) and entry.name.endswith((".jar", ".war", ".dll", ".py", ".js", ".mjs")):
                     entries.append(clean(entry.name))
+                if entry.name.endswith(PROJECT_SUFFIXES) and len(projects) < 2 and re.fullmatch(r"[\w.-]{1,100}", entry.name):
+                    projects.append(entry.name)
         result["entry_file_names"] = entries[:20]
         if len(entries) > 20:
             result["directory_listing_limited"] = True
     except OSError:
         result["directory_listing_status"] = "unavailable"
+    for name in MANIFESTS + tuple(sorted(projects)):
+        path = root / name
+        if not path.exists() and not path.is_symlink():
+            continue
+        try:
+            if not path.resolve().is_relative_to(root):
+                raise ValueError("outside_root")
+            result["manifests"].append(manifest_summary(name, bounded_read(path)))
+        except (OSError, ValueError, TypeError, AttributeError, UnicodeDecodeError):
+            result["manifests"].append({"file": name, "status": "unreadable_or_unsupported"})
+            result["status"] = "partial"
     git = root / ".git"
     if git.is_dir() and not git.is_symlink():
         try:

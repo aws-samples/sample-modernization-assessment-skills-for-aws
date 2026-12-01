@@ -14,6 +14,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import report_kit  # noqa: E402  (shared visual report kit, standard library only)
 import iac_fixes  # noqa: E402
 import platform_rules  # noqa: E402
+import software  # noqa: E402
 import workload_rules  # noqa: E402
 
 PILLARS = ("Operational Excellence", "Security", "Reliability",
@@ -199,7 +200,8 @@ def apply_environment(checks, run_scope):
             check["severity"], check["severity_basis"] = "MEDIUM", NON_PRODUCTION_BASIS
 
 
-def evaluate(inventory, manifest, calls, root=None, scoped=None, run_scope=None):
+def evaluate(inventory, manifest, calls, root=None, scoped=None, run_scope=None, facts=None):
+    """Baseline checks. `facts`, when a dict, receives the software facts (04-review/software.json)."""
     checks = []
     governance = {"cloudtrail.trail", "iam.account-summary", "s3.account-public-access-block"}
     resources = [r for r in inventory["resources"] if scoped is None or r["id"] in scoped or r["type"] in governance
@@ -218,12 +220,15 @@ def evaluate(inventory, manifest, calls, root=None, scoped=None, run_scope=None)
             "id": f"f{len(checks)+1:04d}", "rule_id": rule, "pillar": pillar,
             "resource_id": resource["id"] if resource else None, "status": status,
             "severity": severity, "weight": weight, "evidence_ids": list(dict.fromkeys(ids)),
-            "observation": observation, "recommendation": recommendation, "source_urls": [url],
+            "observation": observation, "recommendation": recommendation, "source_urls": list(url) if isinstance(url, (list, tuple)) else [url],
             "confidence": "configuration" if status not in {"UNKNOWN", "NOT_APPLICABLE"} else "unverified",
         }
         if target:
             check["target"] = target
-        check.update({k: v for k, v in extra.items() if k in {"question", "related_pillars", "enablement", "severity_basis"} and v})
+        if extra.get("confidence") in CONFIDENCE - {"inferred", "unverified"} and status not in {"UNKNOWN", "NOT_APPLICABLE"}:
+            check["confidence"] = extra["confidence"]  # e.g. source_declared for versions read from a manifest
+        # `subject` names what a finding is about in a few words (".NET Framework 4.8 in billing-api"); next steps quote it.
+        check.update({k: v for k, v in extra.items() if k in {"question", "related_pillars", "enablement", "severity_basis", "subject"} and v})
         checks.append(check)
 
     def typed(kind):
@@ -378,6 +383,9 @@ def evaluate(inventory, manifest, calls, root=None, scoped=None, run_scope=None)
                                          context={"environment": (run_scope or {}).get("environment"), "inventory": inventory,
                                                   "truncations": manifest.get("truncations") or []})
     platform_rules.evaluate_platform(emit, resources, records, kept)
+    doc = software.evaluate(emit, resources, records, kept)
+    if facts is not None:
+        facts.update(doc)
     questions = owner_questions([r for r in resources if r["id"] in kept], run_scope)
     for rule, pillar, url in (
         ("OPS_PROCEDURES", "Operational Excellence", WA+"operational-excellence-pillar/welcome.html"),
@@ -735,7 +743,8 @@ def main():
         run_meta = report_kit.load_run_metadata(args.run_metadata)
         scoped = load_scope(args.scope or args.as_is / "scope-resources.json", inventory)
         run_scope = load_run_scope(args.run_scope or args.as_is.parent / "scope.json", inventory)
-        baseline = evaluate(inventory, manifest, calls, args.as_is, scoped, run_scope)
+        software_doc = {}
+        baseline = evaluate(inventory, manifest, calls, args.as_is, scoped, run_scope, facts=software_doc)
         if args.manual:
             manual = json.loads(args.manual.read_text(encoding="utf-8"))
             manual = manual["checks"] if isinstance(manual, dict) else manual
@@ -758,15 +767,16 @@ def main():
                   "scope": {"resources": len(scoped) if scoped is not None else len(inventory["resources"]),
                             "source": "scope-resources.json" if scoped is not None else "whole snapshot",
                             "environment": (run_scope or {}).get("environment", "unknown")},
-                  "assessment_basis": "assessment-basis.json", "run_metadata": run_meta,
+                  "assessment_basis": "assessment-basis.json", "software": "software.json", "run_metadata": run_meta,
                   "as_is_snapshot": {"path": os_relative(args.as_is, args.output.parent),
                                      "resources": len(inventory["resources"]),
                                      "inventory_sha256": hashlib.sha256((args.as_is / "inventory.json").read_bytes()).hexdigest()},
                   "checks": checks}
         (args.output / "findings.json").write_text(json.dumps(result, ensure_ascii=False, indent=2)+"\n", encoding="utf-8")
         (args.output / "scorecard.json").write_text(json.dumps(scores, ensure_ascii=False, indent=2)+"\n", encoding="utf-8")
+        software.link_findings(software_doc, checks)
         for name, value in (("checks.baseline.json", baseline), ("scorecard.baseline.json", baseline_scores),
-                            ("assessment-basis.json", basis)):
+                            ("assessment-basis.json", basis), ("software.json", software_doc)):
             (args.output / name).write_text(json.dumps(value, ensure_ascii=False, indent=2)+"\n", encoding="utf-8")
         render_report(args.output, inventory, manifest, checks, scores, args.diagram, basis, run_meta)
         print(json.dumps({"status": "generated", "checks": len(checks), "counts": dict(Counter(c["status"] for c in checks)),

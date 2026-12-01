@@ -1,6 +1,6 @@
 # Assessment method
 
-The starter helper checks public administrative SG ports, IMDSv2, EBS encryption/attachment, RDS public access/encryption/backups/resilience, S3 BPA, DynamoDB PITR, CloudTrail logging and log retention; `workload_rules.py` adds the workload checks (TLS listeners, IAM wildcards, alarm targets, ECR/ECS/EKS settings, ElastiCache, Aurora, secrets rotation, Bedrock governance, autoscaling, backup plans, CI gates, Graviton, observability); `platform_rules.py` (2.1.5) adds account posture, lifecycle and edge rules listed in SKILL.md step 3. Configuration alone does not establish performance, complete cost/sustainability posture, recovery-test success or operating procedures.
+The starter helper checks public administrative SG ports, IMDSv2, EBS encryption/attachment, RDS public access/encryption/backups/resilience, S3 BPA, DynamoDB PITR, CloudTrail logging and log retention; `workload_rules.py` adds the workload checks (TLS listeners, IAM wildcards, alarm targets, ECR/ECS/EKS settings, ElastiCache, Aurora, secrets rotation, Bedrock governance, autoscaling, backup plans, CI gates, Graviton, observability); `platform_rules.py` (2.1.5) adds account posture, lifecycle and edge rules listed in SKILL.md step 3; `software.py` adds the software checks below (vulnerable packages, scan coverage, container settings, EKS insights and add-ons, runtime and AWS SDK support). Configuration alone does not establish performance, complete cost/sustainability posture, recovery-test success or operating procedures.
 
 | Pillar | Assess | Additional evidence |
 |---|---|---|
@@ -20,6 +20,35 @@ Use the [Modern DevOps](../../aws-modernization-pathway/references/modern-devops
 Each checks entry has id, rule_id, pillar, resource_id (null for workload/scope questions), status, severity, weight, evidence_ids, observation, recommendation, source_urls and confidence; account-level checks (2.1.6) also carry `enablement` (enabled, partial, not_enabled, not_in_plan, unknown, observed) and owner questions carry `question`. Status is PASS/FAIL/WARN/UNKNOWN/NOT_APPLICABLE. Severity is HIGH/MEDIUM/LOW/INFO, a local priority rather than official HRI/MRI. Use the [evidence levels](../../aws-as-is-analysis/references/workload-evidence.md): configuration, template_declared, source_declared, runtime_observed, measured, documented, inferred or unverified. Put the qualifier in the observation itself; a closing disclaimer is insufficient.
 
 For manual findings, preserve automatic results and create a separate input snapshot containing additional evidence under the same checksum contract. Recalculate with `--checks FILE`. Do not invent a PASS without evidence. Each (rule_id, resource_id) pair represents one check; split different questions into different rule IDs. Use `assessment_reason` to explain a changed baseline judgment, severity, weight or pillar. Explain removals/workload exclusions in the report. Do not silently tune weights to obtain a more plausible score.
+
+## Software checks (`software.py`)
+
+`software.py` builds one record per in-scope component (ECS service, Lambda function, EC2 instance outside EKS, EKS
+cluster, and CodeCommit repositories whose manifests no running component is linked to) from the task definitions,
+Inspector and ECR scan records, EKS add-on, insight and Fargate records, the CodeCommit manifests read at a pinned commit
+and the host probe's application manifests; `review.py` writes it to `04-review/software.json` (each component lists its
+`finding_ids`). A repository is linked to an ECS service when an image tag is a prefix of the source commit, else when the
+repository names match. Support dates come from `assets/lifecycle-tables.json` (`runtime_support`, `aws_sdk_support`, each
+with a `checked_on` date and the vendor source); Java dates are Amazon Corretto's and the observation says so. Findings of
+these rules carry `subject` (".NET Framework 4.8 in billing-api"), which the next steps quote, and `confidence`
+`source_declared` when the version comes from a manifest.
+
+| Rule | Pillar | Status and severity |
+|---|---|---|
+| `PACKAGE_VULNERABILITIES` | Security | FAIL HIGH: an active CRITICAL or HIGH Inspector finding with a fix; WARN MEDIUM: other active findings, or ECR basic findings (no fixed versions); PASS: scanned, none active. Counts by severity and the top packages installed -> fixed; a capped list is a lower bound. |
+| `VULNERABILITY_SCAN_COVERAGE` | Security | PASS: Inspector covers it; WARN LOW: ECR basic scanning only (OS packages); WARN MEDIUM: scan type off, INACTIVE, not listed or no ECR result; UNKNOWN: status unreadable. Image coverage is judged only when the run collected software records. |
+| `ECS_CONTAINER_PRIVILEGE` | Security | FAIL HIGH privileged; WARN MEDIUM root (user root/0, or unset with a linked Dockerfile lacking a non-root USER); UNKNOWN when unset and no Dockerfile was read; PASS. |
+| `ECS_SECRETS_IN_ENVIRONMENT` | Security | FAIL HIGH: AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY or ECS_ENGINE_AUTH_DATA in `environment`; WARN MEDIUM: other secret-looking names (not `*_ARN`, `*_NAME`, `*_ID` ...) outside `secrets`; PASS. Names only; values are never collected. |
+| `ECS_READONLY_ROOT_FILESYSTEM` | Security | WARN LOW when an essential Linux container lacks readonlyRootFilesystem; PASS. |
+| `ECS_CONTAINER_HEALTH_CHECK` | Reliability | WARN LOW when an essential container has no health check; PASS. |
+| `EKS_UPGRADE_INSIGHTS` | Reliability | FAIL MEDIUM: an upgrade-readiness insight in ERROR (deprecated APIs with replacement and stop-serving version); WARN MEDIUM: WARNING; PASS: all passing; UNKNOWN. |
+| `EKS_ADDON_VERSION` | Operational Excellence | WARN LOW: an add-on older than the default version for the cluster's Kubernetes version; PASS. |
+| `RUNTIME_END_OF_SUPPORT` | Security | FAIL HIGH past end of support (date shown); WARN MEDIUM within 365 days, or only a lower bound (`>=`) is declared; PASS with the date; Lambda runtimes stay with `LAMBDA_RUNTIME_DEPRECATED`. |
+| `RUNTIME_UPGRADE_CANDIDATE` | Operational Excellence | WARN LOW for a supported older line with an upgrade path (.NET Framework 4.x, Java 8 and 11); never FAIL. |
+| `AWS_SDK_END_OF_SUPPORT` | Security | FAIL HIGH: Java 1.x, JavaScript v2, Go v1, .NET 3.x past end of support (Boto 2 has no date); WARN MEDIUM within 365 days; PASS for a current major version. |
+
+x86 tasks and nodes stay data (`platform.cpu_architecture`) for the containers specialist; `GRAVITON` already lists them,
+so no failing finding is added. Mutable image tags stay with `IMAGE_TAG_TRACEABILITY` and `ECR_TAG_IMMUTABILITY`.
 
 Use a host-derived snapshot for [SSH/SSM evidence](../../aws-as-is-analysis/references/host-inspection.md). Deployed package/dependency/path metadata is a clue, not proof of vulnerable versions, compatibility, database schemas or traffic. Preserve host partial coverage and remote-execution side effects.
 

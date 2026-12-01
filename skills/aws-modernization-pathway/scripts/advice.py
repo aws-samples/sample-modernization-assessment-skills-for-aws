@@ -36,7 +36,7 @@ import report_kit as kit  # noqa: E402
 SPECIALISTS = {
     "containers": {"role": "Container & Serverless Specialist SA Agent", "pathways": ("container", "serverless", "managed-services", "cloud-native"),
                    "types": ("ecs.", "eks.", "ec2.instance", "autoscaling.", "elbv2.", "lambda.", "apigateway", "sqs.", "sns.", "events.", "stepfunctions.", "ecr.", "cloudfront.", "ssm."),
-                   "rules": r"^(ECS_|EKS_|EC2_|ASG|ELB_|ALB_|LAMBDA|SQS|SNS|CONTAINER_|GRAVITON|COMPUTE_OPTIMIZER_FINDING|CUSTOMER_INGRESS|SUS_|PERF_)"},
+                   "rules": r"^(ECS_|EKS_|EC2_|ASG|ELB_|ALB_|LAMBDA|SQS|SNS|CONTAINER_|GRAVITON|COMPUTE_OPTIMIZER_FINDING|CUSTOMER_INGRESS|SUS_|PERF_|RUNTIME_|AWS_SDK_)"},
     "database": {"role": "Database Specialist SA Agent", "pathways": ("managed-database", "open-source"),
                  "types": ("rds.", "elasticache.", "dynamodb.", "secretsmanager.", "backup."),
                  "rules": r"^(RDS_|AURORA_|ELASTICACHE_|CACHE_|DB_|DYNAMODB|BACKUP_|SECRET_|STACK_DATA_|REL_RESTORE|DATA_SG_|SCOPE_DYNAMODB|COMMERCIAL_LICENSE)"},
@@ -48,9 +48,18 @@ SPECIALISTS = {
               "rules": r"^(GENAI_|BEDROCK|AI_|SAGEMAKER)"},
     "devops": {"role": "DevOps Specialist SA Agent", "pathways": ("modern-devops",),
                "types": ("codepipeline.", "codebuild.", "codecommit.", "ecr.", "cloudwatch.", "logs.", "sns.", "cloudformation.", "ecs.service", "eks.cluster", "xray."),
-               "rules": r"^(CI_|DELIVERY_|IMAGE_TAG|ECR_|STACK_DRIFT|IAC_|ALARM_|LOG_|DASHBOARD_|OPS_|EC2_CLOUDWATCH|ECS_CONTAINER_INSIGHTS|ECS_DEPLOYMENT|EKS_OBSERVABILITY|EKS_CONTROL_PLANE|CLOUDTRAIL|VPC_FLOW)"},
+               "rules": r"^(CI_|DELIVERY_|IMAGE_TAG|ECR_|STACK_DRIFT|IAC_|ALARM_|LOG_|DASHBOARD_|OPS_|EC2_CLOUDWATCH|ECS_CONTAINER_INSIGHTS|ECS_DEPLOYMENT|EKS_OBSERVABILITY|EKS_CONTROL_PLANE|CLOUDTRAIL|VPC_FLOW|PACKAGE_VULNERABILITIES|VULNERABILITY_SCAN_COVERAGE|INSPECTOR_)"},
 }
 ORDER = tuple(SPECIALISTS)
+# Software findings (04-review/software.json): who acts on what. Runtime, framework and AWS SDK versions, container
+# hardening and EKS add-ons/insights are what a component runs, so they are the containers specialist's (AWS Transform
+# belongs to its pathways). Package vulnerabilities and scan coverage are fixed by rebuilding the artifact with patched
+# packages and by scanning in the delivery path, so they are the DevOps specialist's (Amazon Inspector belongs to
+# modern-devops). Both briefs carry the table; the other side refers to the owner through a handoff.
+SOFTWARE_OWNER = {"containers": ("RUNTIME_END_OF_SUPPORT", "RUNTIME_UPGRADE_CANDIDATE", "AWS_SDK_END_OF_SUPPORT", "ECS_CONTAINER_PRIVILEGE",
+                                 "ECS_SECRETS_IN_ENVIRONMENT", "ECS_READONLY_ROOT_FILESYSTEM", "ECS_CONTAINER_HEALTH_CHECK", "EKS_UPGRADE_INSIGHTS",
+                                 "EKS_ADDON_VERSION"),
+                  "devops": ("PACKAGE_VULNERABILITIES", "VULNERABILITY_SCAN_COVERAGE", "INSPECTOR_ENABLED")}
 PATHWAY_OWNER = {p: sid for sid, s in SPECIALISTS.items() for p in s["pathways"]}
 EFFORT = ("setting", "days", "weeks", "quarter")
 COST = ("up", "neutral", "down", "measure_first")
@@ -260,6 +269,63 @@ def dated_findings(checks):
     return sorted(out, key=lambda t: t[0])
 
 
+def software_section(ctx, sid):
+    """The software facts of the workload for the containers and DevOps briefs: per component the runtime and its support
+    date, the image or base image, dependency and AWS SDK versions, vulnerabilities by severity with fixes and the scan
+    source; for containers also the EKS add-ons, insights and Fargate profiles and the container settings. Empty for the
+    other specialists or when the review wrote no software.json."""
+    if sid not in SOFTWARE_OWNER:
+        return ""
+    path = ctx.run / "04-review/software.json"
+    if not path.is_file():
+        return ("\n## Software, images and vulnerabilities\n\nThis run's review wrote no `software.json` (it predates the software checks), "
+                "so runtime versions, dependencies and vulnerability counts are not available. Do not estimate them.\n")
+    doc = read_json(path)
+
+    def cell(text):
+        return str(text).replace("|", "/").replace("\n", " ")
+    rows, extra = [], []
+    for c in doc.get("components") or []:
+        rts = "; ".join(f"{r['name']} {r['version']}{'+' if r.get('minimum') else ''} ({((r.get('support') or {}).get('status') or 'no date').replace('_', ' ')}"
+                        f"{', ' + str((r.get('support') or {}).get('end')) if (r.get('support') or {}).get('end') else ''})" for r in c.get("primary_runtimes") or []) or "not visible"
+        image = ", ".join((c.get("images") or [])[:2] + [f"base {b}" for b in (c.get("base_images") or [])[:2]]) or "-"
+        sdks = ", ".join(f"{x['label']} {x.get('version') or ''}".strip() for x in c.get("sdks") or []) or "-"
+        v = c.get("vulnerabilities")
+        vulns = (f"{v['critical']}/{v['high']}/{v['medium']} C/H/M, {v.get('fixable', 0)} fixable" + ("+" if v.get("truncated") else "")) if v else "-"
+        scan = (c.get("scan") or {}).get("source") or "not collected"
+        arch = (c.get("platform") or {}).get("cpu_architecture") or "-"
+        rows.append(f"| {cell(c['kind'])} {cell(c['name'])} | {cell(rts)} | {cell(image)} | {c.get('dependency_count', 0)} ({c.get('dependency_pinned', 0)} pinned) | {cell(sdks)} | "
+                    f"{cell(vulns)} | {cell(scan)} | {cell(arch)} | {', '.join(c.get('finding_ids') or []) or '-'} |")
+        if sid == "devops" and v and v.get("packages"):
+            extra.append(f"- {c['name']}: " + "; ".join(f"{p['name']} {p.get('installed') or '?'}" + (f" -> {p['fixed']}" if p.get("fixed") else " (no fix listed)")
+                                                       + f" ({p.get('count', 0)} CVE, {str(p.get('worst', '')).lower()})" for p in v["packages"]))
+        if sid == "containers":
+            for k in c.get("containers") or []:
+                extra.append(f"- {c['name']} / {k['name']}: user={k.get('user') or 'unset'}, privileged={k.get('privileged')}, read-only root={k.get('readonly_root_filesystem')}, "
+                             f"health check={k.get('health_check')}, log driver={k.get('log_driver')}, secrets={len(k.get('secrets') or [])}, env names={', '.join(k.get('environment_names') or []) or 'none'}")
+            eks = c.get("eks") or {}
+            for a in eks.get("addons") or []:
+                extra.append(f"- {c['name']} add-on {a['name']} {a.get('version')} (default {a.get('default') or 'not read'}, latest {a.get('latest') or 'not read'})")
+            for i in eks.get("insights") or []:
+                if i.get("status") != "PASSING":
+                    extra.append(f"- {c['name']} insight '{i.get('name')}' {i.get('status')} for Kubernetes {i.get('kubernetes_version')}: "
+                                 + ("; ".join(f"{d.get('usage')} -> {d.get('replacedWith')} (stops in {d.get('stopServingVersion')})" for d in i.get("deprecations") or []) or "no detail"))
+            for f in eks.get("fargate_profiles") or []:
+                extra.append(f"- {c['name']} Fargate profile {f.get('name')}: namespaces {', '.join(n for n in f.get('namespaces') or [] if n) or '-'}")
+    owned = ", ".join(f"`{r}`" for r in SOFTWARE_OWNER[sid])
+    state = doc.get("inspector") or {}
+    inspector_text = (", ".join(state.get("enabled") or []) or "none") if state.get("known") else "not read"
+    other = "devops" if sid == "containers" else "containers"
+    return (f"\n## Software, images and vulnerabilities (04-review/software.json)\n\n"
+            f"You own the findings {owned}; the `{other}` specialist owns the rest of this table and gets a handoff, not a recommendation. "
+            "Quote versions, dates and CVE counts only from this table or the findings above; a value that is not here is not known. "
+            "A `+` after a count means only the first findings were kept (most severe first), so the count is a lower bound. "
+            f"Amazon Inspector scan types enabled: {inspector_text}.\n\n"
+            "| Component | Runtime / framework (support) | Image / base image | Dependencies | AWS SDKs | Vulnerabilities | Scan | CPU | Findings |\n"
+            "|---|---|---|---|---|---|---|---|---|\n" + ("\n".join(rows) or "| - | - | - | - | - | - | - | - | - |") + "\n"
+            + (("\n" + "\n".join(extra[:60]) + "\n") if extra else ""))
+
+
 def embedded(path, heading_level="##"):
     """A reference file's body for the brief, with its headings demoted one level so the brief keeps one outline."""
     text = Path(path).read_text(encoding="utf-8")
@@ -350,6 +416,7 @@ they report, reply with the validator's output.
 Passed checks in your domain ({len(passed)}): {', '.join(f'{rule} × {n}' for rule, n in sorted(__import__('collections').Counter(c['rule_id'] for c in passed).items())) or 'none'}.
 Cite a passed check when something is already in good shape.
 
+{software_section(ctx, sid)}
 ## Dates the business cannot move ({len(dated)})
 
 | Date | Finding | Rule | Resource | Observation |

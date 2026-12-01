@@ -502,7 +502,8 @@ def evaluate_platform(emit, resources, evidence, scoped, now=None):
         emit("LAMBDA_RUNTIME_DEPRECATED", "Security", fn, status,
              f"{fn['name']} runtime {runtime}: deprecation {when.isoformat()} ({'passed ' + str(-days) + ' days ago; no security patches, creation and update blocks follow' if days < 0 else 'in ' + str(days) + ' days'}; table dated {table_date}).",
              "Upgrade to the current runtime of the same language, run the test suite, and set a calendar reminder for the next deprecation.",
-             "https://docs.aws.amazon.com/lambda/latest/dg/lambda-runtimes.html", weight=2, severity="MEDIUM" if days >= 0 else "HIGH", related_pillars=["Operational Excellence"])
+             "https://docs.aws.amazon.com/lambda/latest/dg/lambda-runtimes.html", weight=2, severity="MEDIUM" if days >= 0 else "HIGH", related_pillars=["Operational Excellence"],
+             subject=f"Lambda runtime {runtime} in {fn['name']}" if status != "PASS" else None)
 
     managed = {m["native_id"]: m for m in typed("ssm.managed-instance")}
     ssm_calls = [c for c in evidence.calls.values() if c.get("service") == "ssm" and c.get("operation") == "describe-instance-information" and c.get("status") == "ok"]
