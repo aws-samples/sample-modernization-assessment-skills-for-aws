@@ -1,0 +1,114 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 652" width="1280" height="652" role="img" aria-labelledby="how-it-works-ko-title how-it-works-ko-desc" lang="ko">
+<title id="how-it-works-ko-title">moda-skill 평가 한 번의 흐름</title>
+<desc id="how-it-works-ko-desc">평가 한 번의 흐름을 보여 주는 스윔레인. 사용자가 시작하면 Kiro CLI, Claude Code 또는 Codex의 메인 에이전트가 다섯 단계 스킬을 따라 헬퍼 스크립트를 실행하고, 헬퍼는 AWS 계정을 읽기 전용으로 읽으며, Specialist SA Agent와 번역 sub-agent가 각자의 부분을 맡고, 훅이 모든 명령을 확인한 뒤 사용자는 assessment.html을 받음.</desc>
+<defs><marker id="how-it-works-ko-arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#545B64"/></marker><marker id="how-it-works-ko-arrow-start" markerWidth="8" markerHeight="6" refX="1" refY="3" orient="auto"><polygon points="8 0, 0 3, 8 6" fill="#545B64"/></marker><marker id="how-it-works-ko-arrow-accent" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#EC7211"/></marker></defs>
+<rect width="1280" height="652" fill="#ffffff"/>
+<text x="24" y="28" fill="#7D8998" font-size="11" font-family="'Amazon Ember Mono',ui-monospace,SFMono-Regular,Menlo,'Apple SD Gothic Neo','Noto Sans KR',monospace" letter-spacing="0.14em">MODA-SKILL · 평가 한 번의 흐름</text>
+<text x="24" y="54" fill="#232F3E" font-size="20" font-weight="700" font-family="'Amazon Ember','Helvetica Neue',Helvetica,Arial,'Apple SD Gothic Neo','Noto Sans KR',sans-serif">/moda-skill start에서 assessment.html까지</text>
+<text x="258" y="80" fill="#545B64" font-size="11" font-weight="600" font-family="'Amazon Ember Mono',ui-monospace,SFMono-Regular,Menlo,'Apple SD Gothic Neo','Noto Sans KR',monospace" text-anchor="middle" letter-spacing="0.02em">1 · 범위</text>
+<text x="438" y="80" fill="#545B64" font-size="11" font-weight="600" font-family="'Amazon Ember Mono',ui-monospace,SFMono-Regular,Menlo,'Apple SD Gothic Neo','Noto Sans KR',monospace" text-anchor="middle" letter-spacing="0.02em">2 · 도구</text>
+<text x="618" y="80" fill="#545B64" font-size="11" font-weight="600" font-family="'Amazon Ember Mono',ui-monospace,SFMono-Regular,Menlo,'Apple SD Gothic Neo','Noto Sans KR',monospace" text-anchor="middle" letter-spacing="0.02em">3 · 수집</text>
+<text x="798" y="80" fill="#545B64" font-size="11" font-weight="600" font-family="'Amazon Ember Mono',ui-monospace,SFMono-Regular,Menlo,'Apple SD Gothic Neo','Noto Sans KR',monospace" text-anchor="middle" letter-spacing="0.02em">4 · 검토</text>
+<text x="978" y="80" fill="#545B64" font-size="11" font-weight="600" font-family="'Amazon Ember Mono',ui-monospace,SFMono-Regular,Menlo,'Apple SD Gothic Neo','Noto Sans KR',monospace" text-anchor="middle" letter-spacing="0.02em">5 · 현대화</text>
+<text x="1158" y="80" fill="#545B64" font-size="11" font-weight="600" font-family="'Amazon Ember Mono',ui-monospace,SFMono-Regular,Menlo,'Apple SD Gothic Neo','Noto Sans KR',monospace" text-anchor="middle" letter-spacing="0.02em">보고서</text>
+<line x1="24" y1="96" x2="1256" y2="96" stroke="#D5DBDB" stroke-width="1"/>
+<text x="24" y="122" fill="#232F3E" font-size="11" font-weight="700" font-family="'Amazon Ember Mono',ui-monospace,SFMono-Regular,Menlo,'Apple SD Gothic Neo','Noto Sans KR',monospace" letter-spacing="0.02em">사용자</text>
+<rect x="168" y="184" width="1080" height="208" fill="rgba(35,47,62,0.025)"/>
+<line x1="24" y1="184" x2="1256" y2="184" stroke="#D5DBDB" stroke-width="1"/>
+<text x="24" y="210" fill="#232F3E" font-size="11" font-weight="700" font-family="'Amazon Ember Mono',ui-monospace,SFMono-Regular,Menlo,'Apple SD Gothic Neo','Noto Sans KR',monospace" letter-spacing="0.02em">AI 도구</text>
+<text x="24" y="228" fill="#7D8998" font-size="10" font-family="'Amazon Ember Mono',ui-monospace,SFMono-Regular,Menlo,'Apple SD Gothic Neo','Noto Sans KR',monospace">Kiro CLI,</text>
+<text x="24" y="242" fill="#7D8998" font-size="10" font-family="'Amazon Ember Mono',ui-monospace,SFMono-Regular,Menlo,'Apple SD Gothic Neo','Noto Sans KR',monospace">Claude Code</text>
+<text x="24" y="256" fill="#7D8998" font-size="10" font-family="'Amazon Ember Mono',ui-monospace,SFMono-Regular,Menlo,'Apple SD Gothic Neo','Noto Sans KR',monospace">또는 Codex</text>
+<line x1="24" y1="392" x2="1256" y2="392" stroke="#D5DBDB" stroke-width="1"/>
+<text x="24" y="418" fill="#232F3E" font-size="11" font-weight="700" font-family="'Amazon Ember Mono',ui-monospace,SFMono-Regular,Menlo,'Apple SD Gothic Neo','Noto Sans KR',monospace" letter-spacing="0.02em">헬퍼 스크립트</text>
+<text x="24" y="436" fill="#7D8998" font-size="10" font-family="'Amazon Ember Mono',ui-monospace,SFMono-Regular,Menlo,'Apple SD Gothic Neo','Noto Sans KR',monospace">Python, 매번</text>
+<text x="24" y="450" fill="#7D8998" font-size="10" font-family="'Amazon Ember Mono',ui-monospace,SFMono-Regular,Menlo,'Apple SD Gothic Neo','Noto Sans KR',monospace">같은 결과</text>
+<rect x="168" y="492" width="1080" height="100" fill="rgba(35,47,62,0.025)"/>
+<line x1="24" y1="492" x2="1256" y2="492" stroke="#D5DBDB" stroke-width="1"/>
+<text x="24" y="518" fill="#232F3E" font-size="11" font-weight="700" font-family="'Amazon Ember Mono',ui-monospace,SFMono-Regular,Menlo,'Apple SD Gothic Neo','Noto Sans KR',monospace" letter-spacing="0.02em">AWS 계정</text>
+<text x="24" y="536" fill="#7D8998" font-size="10" font-family="'Amazon Ember Mono',ui-monospace,SFMono-Regular,Menlo,'Apple SD Gothic Neo','Noto Sans KR',monospace">읽기 전용 역할</text>
+<line x1="24" y1="592" x2="1256" y2="592" stroke="#D5DBDB" stroke-width="1"/>
+<line x1="348" y1="88" x2="348" y2="592" stroke="rgba(35,47,62,0.12)" stroke-width="0.8" stroke-dasharray="2,4"/>
+<line x1="528" y1="88" x2="528" y2="592" stroke="rgba(35,47,62,0.12)" stroke-width="0.8" stroke-dasharray="2,4"/>
+<line x1="708" y1="88" x2="708" y2="592" stroke="rgba(35,47,62,0.12)" stroke-width="0.8" stroke-dasharray="2,4"/>
+<line x1="888" y1="88" x2="888" y2="592" stroke="rgba(35,47,62,0.12)" stroke-width="0.8" stroke-dasharray="2,4"/>
+<line x1="1068" y1="88" x2="1068" y2="592" stroke="rgba(35,47,62,0.12)" stroke-width="0.8" stroke-dasharray="2,4"/>
+<line x1="168" y1="364" x2="1248" y2="364" stroke="#DD344C" stroke-opacity="0.75" stroke-width="1.2" stroke-dasharray="6,4"/>
+<text x="24" y="344" fill="#DD344C" font-size="11" font-weight="700" font-family="'Amazon Ember Mono',ui-monospace,SFMono-Regular,Menlo,'Apple SD Gothic Neo','Noto Sans KR',monospace" letter-spacing="0.02em">훅</text>
+<text x="24" y="360" fill="#DD344C" font-size="10" font-family="'Amazon Ember Mono',ui-monospace,SFMono-Regular,Menlo,'Apple SD Gothic Neo','Noto Sans KR',monospace">읽기 전용 가드,</text>
+<text x="24" y="372" fill="#DD344C" font-size="10" font-family="'Amazon Ember Mono',ui-monospace,SFMono-Regular,Menlo,'Apple SD Gothic Neo','Noto Sans KR',monospace">진행 확인 훅</text>
+<path d="M258,164 L258,204" fill="none" stroke="#545B64" stroke-width="1.2" marker-start="url(#how-it-works-ko-arrow-start)" marker-end="url(#how-it-works-ko-arrow)"/>
+<path d="M978,256 L978,280" fill="none" stroke="#545B64" stroke-width="1.2" marker-end="url(#how-it-works-ko-arrow)"/>
+<path d="M1158,256 L1158,280" fill="none" stroke="#545B64" stroke-width="1.2" marker-end="url(#how-it-works-ko-arrow)"/>
+<path d="M348,256 L348,416" fill="none" stroke="#545B64" stroke-width="1.2" marker-end="url(#how-it-works-ko-arrow)"/>
+<path d="M618,256 L618,416" fill="none" stroke="#545B64" stroke-width="1.2" marker-end="url(#how-it-works-ko-arrow)"/>
+<path d="M798,256 L798,416" fill="none" stroke="#545B64" stroke-width="1.2" marker-end="url(#how-it-works-ko-arrow)"/>
+<path d="M978,340 L978,416" fill="none" stroke="#545B64" stroke-width="1.2" marker-end="url(#how-it-works-ko-arrow)"/>
+<path d="M1158,340 L1158,416" fill="none" stroke="#545B64" stroke-width="1.2" marker-start="url(#how-it-works-ko-arrow-start)" marker-end="url(#how-it-works-ko-arrow)"/>
+<path d="M618,468 L618,516" fill="none" stroke="#545B64" stroke-width="1.2" marker-end="url(#how-it-works-ko-arrow)"/>
+<path d="M676,468 L676,492 Q676,500 684,500 L790,500 Q798,500 798,508 L798,516" fill="none" stroke="#545B64" stroke-width="1.2" stroke-dasharray="5,4" marker-end="url(#how-it-works-ko-arrow)"/>
+<path d="M1236,442 L1252,442 Q1260,442 1260,434 L1260,148 Q1260,140 1252,140 L1236,140" fill="none" stroke="#EC7211" stroke-width="1.2" marker-end="url(#how-it-works-ko-arrow-accent)"/>
+<rect x="264" y="180" width="92" height="14" rx="2" fill="#ffffff"/><text x="268" y="190" fill="#7D8998" font-size="10" font-family="'Amazon Ember Mono',ui-monospace,SFMono-Regular,Menlo,'Apple SD Gothic Neo','Noto Sans KR',monospace" text-anchor="start" letter-spacing="0.06em">시작 · 범위 확인</text>
+<rect x="944" y="264" width="28" height="14" rx="2" fill="#ffffff"/><text x="968" y="274" fill="#7D8998" font-size="10" font-family="'Amazon Ember Mono',ui-monospace,SFMono-Regular,Menlo,'Apple SD Gothic Neo','Noto Sans KR',monospace" text-anchor="end" letter-spacing="0.06em">생성</text>
+<rect x="354" y="302" width="28" height="14" rx="2" fill="#ffffff"/><text x="358" y="312" fill="#7D8998" font-size="10" font-family="'Amazon Ember Mono',ui-monospace,SFMono-Regular,Menlo,'Apple SD Gothic Neo','Noto Sans KR',monospace" text-anchor="start" letter-spacing="0.06em">실행</text>
+<rect x="984" y="382" width="28" height="14" rx="2" fill="#ffffff"/><text x="988" y="392" fill="#7D8998" font-size="10" font-family="'Amazon Ember Mono',ui-monospace,SFMono-Regular,Menlo,'Apple SD Gothic Neo','Noto Sans KR',monospace" text-anchor="start" letter-spacing="0.06em">제언</text>
+<rect x="1164" y="382" width="54" height="14" rx="2" fill="#ffffff"/><text x="1168" y="392" fill="#7D8998" font-size="10" font-family="'Amazon Ember Mono',ui-monospace,SFMono-Regular,Menlo,'Apple SD Gothic Neo','Noto Sans KR',monospace" text-anchor="start" letter-spacing="0.06em">번역 단위</text>
+<rect x="478" y="488" width="134" height="14" rx="2" fill="#ffffff"/><text x="608" y="498" fill="#7D8998" font-size="10" font-family="'Amazon Ember Mono',ui-monospace,SFMono-Regular,Menlo,'Apple SD Gothic Neo','Noto Sans KR',monospace" text-anchor="end" letter-spacing="0.06em">DESCRIBE · LIST · GET</text>
+<rect x="742" y="478" width="64" height="14" rx="2" fill="#ffffff"/><text x="746" y="488" fill="#7D8998" font-size="10" font-family="'Amazon Ember Mono',ui-monospace,SFMono-Regular,Menlo,'Apple SD Gothic Neo','Noto Sans KR',monospace" text-anchor="start" letter-spacing="0.06em">동의한 경우</text>
+<rect x="180" y="116" width="156" height="48" rx="6" fill="#ffffff"/>
+<rect x="180" y="116" width="156" height="48" rx="6" fill="rgba(84,91,100,0.10)" stroke="#7D8998" stroke-width="1"/>
+<text x="192" y="138" fill="#232F3E" font-size="13" font-weight="600" font-family="'Amazon Ember','Helvetica Neue',Helvetica,Arial,'Apple SD Gothic Neo','Noto Sans KR',sans-serif">평가 시작</text>
+<text x="192" y="154" fill="#545B64" font-size="10" font-family="'Amazon Ember Mono',ui-monospace,SFMono-Regular,Menlo,'Apple SD Gothic Neo','Noto Sans KR',monospace">/moda-skill start …</text>
+<rect x="1080" y="116" width="156" height="48" rx="6" fill="#ffffff"/>
+<rect x="1080" y="116" width="156" height="48" rx="6" fill="rgba(255,153,0,0.10)" stroke="#EC7211" stroke-width="1"/>
+<text x="1092" y="138" fill="#232F3E" font-size="13" font-weight="600" font-family="'Amazon Ember','Helvetica Neue',Helvetica,Arial,'Apple SD Gothic Neo','Noto Sans KR',sans-serif">assessment.html</text>
+<text x="1092" y="154" fill="#545B64" font-size="10" font-family="'Amazon Ember Mono',ui-monospace,SFMono-Regular,Menlo,'Apple SD Gothic Neo','Noto Sans KR',monospace">5페이지 · en, ko</text>
+<rect x="180" y="204" width="1056" height="52" rx="6" fill="#ffffff"/>
+<rect x="180" y="204" width="1056" height="52" rx="6" fill="#ffffff" stroke="#232F3E" stroke-width="1"/>
+<text x="192" y="226" fill="#232F3E" font-size="13" font-weight="600" font-family="'Amazon Ember','Helvetica Neue',Helvetica,Arial,'Apple SD Gothic Neo','Noto Sans KR',sans-serif">메인 에이전트: moda-skill과 다섯 단계 스킬을 따름</text>
+<text x="192" y="242" fill="#545B64" font-size="10" font-family="'Amazon Ember Mono',ui-monospace,SFMono-Regular,Menlo,'Apple SD Gothic Neo','Noto Sans KR',monospace">계정 확인, 범위 확인, 핵심 문제와 종합 작성</text>
+<rect x="900" y="280" width="156" height="60" rx="6" fill="#ffffff"/>
+<rect x="900" y="280" width="156" height="60" rx="6" fill="#ffffff" stroke="#232F3E" stroke-width="1"/>
+<rect x="910" y="288" width="53.2" height="12" rx="2" fill="transparent" stroke="rgba(35,47,62,0.40)" stroke-width="0.8"/><text x="915" y="297" fill="#545B64" font-size="8" font-family="'Amazon Ember Mono',ui-monospace,SFMono-Regular,Menlo,'Apple SD Gothic Neo','Noto Sans KR',monospace" letter-spacing="0.08em">SUB-AGENT</text>
+<text x="912" y="316" fill="#232F3E" font-size="13" font-weight="600" font-family="'Amazon Ember','Helvetica Neue',Helvetica,Arial,'Apple SD Gothic Neo','Noto Sans KR',sans-serif">Specialist SA Agent</text>
+<text x="912" y="332" fill="#545B64" font-size="10" font-family="'Amazon Ember Mono',ui-monospace,SFMono-Regular,Menlo,'Apple SD Gothic Neo','Noto Sans KR',monospace">× 5 · 제언, 다이어그램</text>
+<rect x="1080" y="280" width="156" height="60" rx="6" fill="#ffffff"/>
+<rect x="1080" y="280" width="156" height="60" rx="6" fill="#ffffff" stroke="#232F3E" stroke-width="1"/>
+<rect x="1090" y="288" width="53.2" height="12" rx="2" fill="transparent" stroke="rgba(35,47,62,0.40)" stroke-width="0.8"/><text x="1095" y="297" fill="#545B64" font-size="8" font-family="'Amazon Ember Mono',ui-monospace,SFMono-Regular,Menlo,'Apple SD Gothic Neo','Noto Sans KR',monospace" letter-spacing="0.08em">SUB-AGENT</text>
+<text x="1092" y="316" fill="#232F3E" font-size="13" font-weight="600" font-family="'Amazon Ember','Helvetica Neue',Helvetica,Arial,'Apple SD Gothic Neo','Noto Sans KR',sans-serif">번역</text>
+<text x="1092" y="332" fill="#545B64" font-size="10" font-family="'Amazon Ember Mono',ui-monospace,SFMono-Regular,Menlo,'Apple SD Gothic Neo','Noto Sans KR',monospace">소형 모델, 낮은 effort</text>
+<rect x="180" y="416" width="336" height="52" rx="6" fill="#ffffff"/>
+<rect x="180" y="416" width="336" height="52" rx="6" fill="#ffffff" stroke="#545B64" stroke-width="1"/>
+<text x="192" y="438" fill="#232F3E" font-size="11" font-weight="600" font-family="'Amazon Ember Mono',ui-monospace,SFMono-Regular,Menlo,'Apple SD Gothic Neo','Noto Sans KR',monospace">verify_access · scope · doctor</text>
+<text x="192" y="454" fill="#545B64" font-size="10" font-family="'Amazon Ember Mono',ui-monospace,SFMono-Regular,Menlo,'Apple SD Gothic Neo','Noto Sans KR',monospace">계정, 범위, 도구 점검</text>
+<rect x="540" y="416" width="156" height="52" rx="6" fill="#ffffff"/>
+<rect x="540" y="416" width="156" height="52" rx="6" fill="#ffffff" stroke="#545B64" stroke-width="1"/>
+<text x="552" y="438" fill="#232F3E" font-size="11" font-weight="600" font-family="'Amazon Ember Mono',ui-monospace,SFMono-Regular,Menlo,'Apple SD Gothic Neo','Noto Sans KR',monospace">collect · supplement</text>
+<text x="552" y="454" fill="#545B64" font-size="10" font-family="'Amazon Ember Mono',ui-monospace,SFMono-Regular,Menlo,'Apple SD Gothic Neo','Noto Sans KR',monospace">인벤토리, 스캔 결과</text>
+<rect x="720" y="416" width="156" height="52" rx="6" fill="#ffffff"/>
+<rect x="720" y="416" width="156" height="52" rx="6" fill="#ffffff" stroke="#545B64" stroke-width="1"/>
+<text x="732" y="438" fill="#232F3E" font-size="11" font-weight="600" font-family="'Amazon Ember Mono',ui-monospace,SFMono-Regular,Menlo,'Apple SD Gothic Neo','Noto Sans KR',monospace">review · diagram.py</text>
+<text x="732" y="454" fill="#545B64" font-size="10" font-family="'Amazon Ember Mono',ui-monospace,SFMono-Regular,Menlo,'Apple SD Gothic Neo','Noto Sans KR',monospace">점검 결과, 등급</text>
+<rect x="900" y="416" width="336" height="52" rx="6" fill="#ffffff"/>
+<rect x="900" y="416" width="336" height="52" rx="6" fill="#ffffff" stroke="#545B64" stroke-width="1"/>
+<text x="912" y="438" fill="#232F3E" font-size="11" font-weight="600" font-family="'Amazon Ember Mono',ui-monospace,SFMono-Regular,Menlo,'Apple SD Gothic Neo','Noto Sans KR',monospace">assessment_report · localize_artifacts</text>
+<text x="912" y="454" fill="#545B64" font-size="10" font-family="'Amazon Ember Mono',ui-monospace,SFMono-Regular,Menlo,'Apple SD Gothic Neo','Noto Sans KR',monospace">보고서 렌더링, 번역 검사</text>
+<rect x="540" y="516" width="156" height="52" rx="6" fill="#ffffff"/>
+<rect x="540" y="516" width="156" height="52" rx="6" fill="rgba(35,47,62,0.03)" stroke="rgba(35,47,62,0.30)" stroke-width="1"/>
+<text x="552" y="538" fill="#232F3E" font-size="13" font-weight="600" font-family="'Amazon Ember','Helvetica Neue',Helvetica,Arial,'Apple SD Gothic Neo','Noto Sans KR',sans-serif">AWS 계정</text>
+<text x="552" y="554" fill="#545B64" font-size="10" font-family="'Amazon Ember Mono',ui-monospace,SFMono-Regular,Menlo,'Apple SD Gothic Neo','Noto Sans KR',monospace">구성, 스캔 결과</text>
+<rect x="720" y="516" width="156" height="52" rx="6" fill="#ffffff"/>
+<rect x="720" y="516" width="156" height="52" rx="6" fill="rgba(35,47,62,0.02)" stroke="rgba(35,47,62,0.40)" stroke-width="1" stroke-dasharray="4,3"/>
+<text x="732" y="538" fill="#232F3E" font-size="13" font-weight="600" font-family="'Amazon Ember','Helvetica Neue',Helvetica,Arial,'Apple SD Gothic Neo','Noto Sans KR',sans-serif">호스트 · Kubernetes</text>
+<text x="732" y="554" fill="#545B64" font-size="10" font-family="'Amazon Ember Mono',ui-monospace,SFMono-Regular,Menlo,'Apple SD Gothic Neo','Noto Sans KR',monospace">선택: ssm, k8s</text>
+<line x1="24" y1="604" x2="1256" y2="604" stroke="rgba(35,47,62,0.12)" stroke-width="0.8"/>
+<text x="24" y="628" fill="#545B64" font-size="10" font-family="'Amazon Ember Mono',ui-monospace,SFMono-Regular,Menlo,'Apple SD Gothic Neo','Noto Sans KR',monospace" letter-spacing="0.02em">범례</text>
+<line x1="120" y1="624" x2="152" y2="624" stroke="#545B64" stroke-width="1.2" marker-end="url(#how-it-works-ko-arrow)"/>
+<text x="164" y="628" fill="#545B64" font-size="11" font-family="'Amazon Ember','Helvetica Neue',Helvetica,Arial,'Apple SD Gothic Neo','Noto Sans KR',sans-serif">실행 또는 전달</text>
+<line x1="284" y1="624" x2="316" y2="624" stroke="#545B64" stroke-width="1.2" stroke-dasharray="5,4" marker-end="url(#how-it-works-ko-arrow)"/>
+<text x="328" y="628" fill="#545B64" font-size="11" font-family="'Amazon Ember','Helvetica Neue',Helvetica,Arial,'Apple SD Gothic Neo','Noto Sans KR',sans-serif">동의한 경우만</text>
+<line x1="445" y1="624" x2="477" y2="624" stroke="#DD344C" stroke-opacity="0.75" stroke-width="1.2" stroke-dasharray="6,4"/>
+<text x="489" y="628" fill="#545B64" font-size="11" font-family="'Amazon Ember','Helvetica Neue',Helvetica,Arial,'Apple SD Gothic Neo','Noto Sans KR',sans-serif">훅이 모든 명령 확인</text>
+<rect x="634" y="616" width="32" height="16" rx="4" fill="rgba(255,153,0,0.10)" stroke="#EC7211" stroke-width="1"/>
+<text x="678" y="628" fill="#545B64" font-size="11" font-family="'Amazon Ember','Helvetica Neue',Helvetica,Arial,'Apple SD Gothic Neo','Noto Sans KR',sans-serif">받는 결과물</text>
+</svg>

@@ -175,6 +175,8 @@ environment variable values, and no Kubernetes Secrets or ConfigMaps.
 
 ## How it works
 
+![How a run works: you start it; the main agent in Kiro CLI, Claude Code or Codex follows the five stage skills and runs the helper scripts; the helpers read the AWS account read-only; Specialist SA Agent and translator sub-agents add their parts; hooks check every command; you receive assessment.html](docs/img/en/how-it-works.svg)
+
 | Stage | Skill | Produces |
 |---|---|---|
 | 0 | [moda-skill](skills/moda-skill/SKILL.template.md), [aws-skills-install](skills/aws-skills-install/SKILL.md) | The `/moda-skill` entry point; installation with hash checks; MCP configuration |

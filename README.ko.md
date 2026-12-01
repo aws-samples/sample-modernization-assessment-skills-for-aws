@@ -167,6 +167,8 @@ ConfigMap이 모두 여기에 해당합니다.
 
 ## 동작 방식
 
+![평가 한 번의 흐름: 사용자가 시작하면 Kiro CLI, Claude Code 또는 Codex의 메인 에이전트가 다섯 단계 스킬을 따라 헬퍼 스크립트를 실행하고, 헬퍼는 AWS 계정을 읽기 전용으로 읽으며, Specialist SA Agent와 번역 sub-agent가 각자의 부분을 맡고, 훅이 모든 명령을 확인한 뒤 사용자는 assessment.html을 받음](docs/img/ko/how-it-works.svg)
+
 | 단계 | 스킬 | 결과물 |
 |---|---|---|
 | 0 | [moda-skill](skills/moda-skill/SKILL.template.md), [aws-skills-install](skills/aws-skills-install/SKILL.md) | `/moda-skill` 진입점, 해시 검증을 거친 설치, MCP 설정 |
