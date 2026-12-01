@@ -49,6 +49,7 @@ The run directory is `artifacts/<workload>/<UTC run id>/` under the current dire
                                opts: profile <name> region <r> account <12 digits> workload <name>
                                      stack <name> | tag Key=Value | account-wide
                                      ssm <instance-id,...> | no-ssm   lang en (default)|ko|...   use defaults
+                                     write-ok "<reason>"   continue with a write-capable profile without pausing
 {{INVOKE}}moda-skill status          stage-by-stage progress of the latest run
 {{INVOKE}}moda-skill resume          continue the latest run from its first incomplete stage
 {{INVOKE}}moda-skill report          re-render 06-assessment for the latest run

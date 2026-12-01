@@ -49,6 +49,7 @@ $moda-skill start [opts]    verify account, confirm scope, run all five stages, 
                                opts: profile <name> region <r> account <12 digits> workload <name>
                                      stack <name> | tag Key=Value | account-wide
                                      ssm <instance-id,...> | no-ssm   lang en (default)|ko|...   use defaults
+                                     write-ok "<reason>"   continue with a write-capable profile without pausing
 $moda-skill status          stage-by-stage progress of the latest run
 $moda-skill resume          continue the latest run from its first incomplete stage
 $moda-skill report          re-render 06-assessment for the latest run

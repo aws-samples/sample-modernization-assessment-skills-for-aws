@@ -95,6 +95,10 @@ continue anyway. A second tab asks you to confirm the account. If you continue, 
 reason in your own words, either with "Type something." or when the agent asks for it. The reason
 is stored in `scope.json`, and the collecting helpers do not start until it is there.
 
+To skip this pause, give the reason when you start, for example
+`/moda-skill start profile assessment region us-east-1 write-ok "my own PoC account"`. The
+agent still says in one line what the profile can do, then continues.
+
 ![Claude Code's question form for a write-capable profile](../img/en/guides/claude-write-check.png)
 
 **Scope.** The second form asks for the workload (the stacks the agent found, or the whole

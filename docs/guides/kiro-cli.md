@@ -111,6 +111,10 @@ example:
 
 The reason is stored in `scope.json`. Until it is recorded, the collecting helpers refuse to start.
 
+To skip this pause, give the reason when you start, for example
+`/moda-skill start profile assessment region us-east-1 write-ok "my own PoC account"`. The
+agent still says in one line what the profile can do, then continues.
+
 **Scope.** The agent looks around the account read-only and sends one numbered message: region,
 workload (stacks, a tag or the whole account), host inspection, report language and context
 (environment, operator, support plan). Reply with only what you want to change, for example

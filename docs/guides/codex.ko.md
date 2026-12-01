@@ -108,6 +108,10 @@ $moda-skill start profile assessment region us-east-1 workload shopnow lang ko
 
 이유는 `scope.json`에 기록되며, 기록되기 전까지 수집 헬퍼는 실행되지 않습니다.
 
+이 확인에서 멈추지 않으려면 시작할 때 이유를 함께 적어 주세요. 예:
+`$moda-skill start profile assessment region us-east-1 write-ok "개인 PoC 계정"`. 에이전트는 프로필로
+할 수 있는 작업을 한 줄로 알려 준 뒤 그대로 진행합니다.
+
 **평가 범위.** 테스트에서 Codex는 앞선 답변을 근거로 범위를 정하고 범위 질문을 따로 하지
 않았습니다. 환경과 운영 주체도 이유 문구에서 추정해 기록했습니다. 지금은 사람이 말하지 않은 항목은
 묻도록 스킬에 명시했습니다. 범위를 확실히 하려면 시작 명령에 범위를 지정하고(`stack <이름>`,

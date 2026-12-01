@@ -286,7 +286,7 @@ report. The other subcommands:
 |---|---|
 | `/moda-skill` | Shows the current run and the next step |
 | `/moda-skill prepare` | Installs or checks the skills, the MCP server and the companion skills from inside the client |
-| `/moda-skill start [opts]` | `profile <p> region <r> account <12 digits> workload <n> stack <s> \| tag K=V \| account-wide ssm <i-...> \| no-ssm lang ko\|en use defaults` |
+| `/moda-skill start [opts]` | `profile <p> region <r> account <12 digits> workload <n> stack <s> \| tag K=V \| account-wide ssm <i-...> \| no-ssm lang ko\|en use defaults write-ok "<reason>"` |
 | `/moda-skill status` / `resume` | Shows progress by stage / continues from the first incomplete stage |
 | `/moda-skill report` | Renders `06-assessment` again for the latest run |
 | `/moda-skill doctor` / `version` / `help` | Runs the checks / shows the installed version / shows this table |

@@ -90,6 +90,10 @@ Claude Code는 탭으로 나뉜 입력 양식으로 질문합니다. 화살표 �
 something."이나 에이전트가 따로 묻는 메시지에 이유를 직접 한 줄로 적어 주세요. 이유는
 `scope.json`에 기록되며, 기록되기 전까지 수집 헬퍼는 실행되지 않습니다.
 
+이 확인에서 멈추지 않으려면 시작할 때 이유를 함께 적어 주세요. 예:
+`/moda-skill start profile assessment region us-east-1 write-ok "개인 PoC 계정"`. 에이전트는 프로필로
+할 수 있는 작업을 한 줄로 알려 준 뒤 그대로 진행합니다.
+
 ![변경 권한이 있는 프로필에 대해 묻는 Claude Code의 질문 양식](../img/ko/guides/claude-write-check.png)
 
 **평가 범위.** 두 번째 양식에서는 워크로드(에이전트가 찾은 스택 또는 계정 전체), 호스트 점검,

@@ -259,7 +259,7 @@ moda-skill doctor
 |---|---|
 | `/moda-skill` | 현재 실행 상태와 다음 단계 |
 | `/moda-skill prepare` | 클라이언트 안에서 스킬, MCP 서버, 보조 스킬을 설치하거나 점검 |
-| `/moda-skill start [opts]` | `profile <p> region <r> account <12 digits> workload <n> stack <s> \| tag K=V \| account-wide ssm <i-...> \| no-ssm lang ko\|en use defaults` |
+| `/moda-skill start [opts]` | `profile <p> region <r> account <12 digits> workload <n> stack <s> \| tag K=V \| account-wide ssm <i-...> \| no-ssm lang ko\|en use defaults write-ok "<reason>"` |
 | `/moda-skill status` / `resume` | 단계별 진행 상황 확인 / 끝나지 않은 첫 단계부터 이어서 진행 |
 | `/moda-skill report` | 최근 실행의 `06-assessment`를 다시 렌더링 |
 | `/moda-skill doctor` / `version` / `help` | 환경 점검 / 설치 버전 확인 / 이 표 보기 |

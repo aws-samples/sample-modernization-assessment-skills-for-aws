@@ -109,6 +109,10 @@ Yes, 111122223333 is the account to assess. Continue with this profile. Reason: 
 
 The reason is stored in `scope.json`, and the collecting helpers do not start until it is there.
 
+To skip this pause, give the reason when you start, for example
+`$moda-skill start profile assessment region us-east-1 write-ok "my own PoC account"`. The
+agent still says in one line what the profile can do, then continues.
+
 **Scope.** In the test run Codex took the scope from the earlier replies and did not ask the
 scope question separately; it recorded the environment and operator from the wording of the
 reason. The skill now tells the agent to ask for anything the person did not state. To be sure of
