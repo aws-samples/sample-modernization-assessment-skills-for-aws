@@ -203,21 +203,24 @@ def read_jsonl(path):
             continue  # client logs can contain partial trailing lines
 
 
-def add_model_usage(by_model, model, input_tokens, output_tokens, requests=1):
-    """Add one response (or a block of them) to the per-model totals; "" holds what no model can be named for."""
-    row = by_model.setdefault(str(model or ""), {"input_tokens": 0, "output_tokens": 0, "requests": 0})
+def add_model_usage(by_model, model, input_tokens, output_tokens, requests=1, cached=0):
+    """Add one response (or a block of them) to the per-model totals; "" holds what no model can be named for.
+    `cached` is the part of the input read from the prompt cache (counted in input_tokens too)."""
+    row = by_model.setdefault(str(model or ""), {"input_tokens": 0, "cached_input_tokens": 0, "output_tokens": 0, "requests": 0})
     row["input_tokens"] += int(input_tokens); row["output_tokens"] += int(output_tokens); row["requests"] += int(requests)
+    row["cached_input_tokens"] = row.get("cached_input_tokens", 0) + int(cached)
 
 
 def merge_model_usage(into, other):
     for model, row in other.items():
-        add_model_usage(into, model, row["input_tokens"], row["output_tokens"], row["requests"])
+        add_model_usage(into, model, row["input_tokens"], row["output_tokens"], row["requests"], row.get("cached_input_tokens", 0))
     return into
 
 
 def claude_usage(path, since, until, seen, by_model=None):
     """Token totals, request count and models from one Claude Code transcript, deduplicated across files by message id.
-    `by_model` (when given) collects input (uncached, cache creation and cache reads) and output tokens per model."""
+    `by_model` (when given) collects input (uncached, cache creation and cache reads; cache reads also apart) and output
+    tokens per model."""
     totals = {"input_tokens": 0, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0, "output_tokens": 0}
     requests, models = 0, set()
     for record in read_jsonl(path):
@@ -240,7 +243,7 @@ def claude_usage(path, since, until, seen, by_model=None):
                 counted[field] = int(value)
         if by_model is not None:
             add_model_usage(by_model, message.get("model"), sum(counted.get(k, 0) for k in ("input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens")),
-                            counted.get("output_tokens", 0))
+                            counted.get("output_tokens", 0), cached=counted.get("cache_read_input_tokens", 0))
     return totals, requests, models
 
 
@@ -362,7 +365,8 @@ def codex_usage(path, since, until, seen, by_model=None):
                 if isinstance(value, (int, float)) and not isinstance(value, bool) and value >= 0:
                     totals[field] += int(value)
                     counted[field] = int(value)
-            add_model_usage(mine, payload.get("model") or current, counted.get("input_tokens", 0), counted.get("output_tokens", 0))
+            add_model_usage(mine, payload.get("model") or current, counted.get("input_tokens", 0), counted.get("output_tokens", 0),
+                            cached=counted.get("cached_input_tokens", 0))
             continue
         if record.get("type") != "event_msg" or payload.get("type") != "token_count":
             continue
@@ -392,7 +396,8 @@ def codex_usage(path, since, until, seen, by_model=None):
             raise ValueError(f"cumulative {field} decreased inside the window; the rollout may span a session reset")
         totals[field] = int(end - start)
     if by_model is not None:
-        add_model_usage(by_model, next(iter(models)) if len(models) == 1 else "", totals["input_tokens"], totals["output_tokens"], snapshot_requests)
+        add_model_usage(by_model, next(iter(models)) if len(models) == 1 else "", totals["input_tokens"], totals["output_tokens"], snapshot_requests,
+                        totals["cached_input_tokens"])
     return totals, snapshot_requests, models, "snapshots"
 
 

@@ -595,30 +595,42 @@ def load_run_metadata(path):
 
 
 def _model_rows(value):
-    """{model: {input_tokens, output_tokens, requests}} from an entry's `breakdown.by_model` as the importer wrote it
-    ("" for usage no model could be named for); anything else is dropped."""
+    """{model: {input_tokens, cached_input_tokens, output_tokens, requests}} from an entry's `breakdown.by_model` as the
+    importer wrote it ("" for usage no model could be named for); anything else is dropped. The cached part of the input
+    is 0 when the importer did not record it (older run-metadata.json)."""
+    def count(v):
+        return isinstance(v, int) and not isinstance(v, bool) and v >= 0
     out = {}
     for name, row in (value.items() if isinstance(value, dict) else ()):
         if not isinstance(row, dict) or len(str(name)) > 128:
             continue
         clean = {f: row.get(f) for f in ("input_tokens", "output_tokens", "requests")}
-        if all(isinstance(v, int) and not isinstance(v, bool) and v >= 0 for v in clean.values()):
+        if all(count(v) for v in clean.values()):
+            cached = row.get("cached_input_tokens")
+            clean["cached_input_tokens"] = min(cached, clean["input_tokens"]) if count(cached) else 0
             out[str(name)] = clean
     return out
 
 
 def tokens_by_model(entries):
-    """[(model, input tokens, output tokens, requests)] over every entry, most tokens first: an entry's own per-model
-    split when its importer recorded one, else the whole entry under its model ("" when none is named)."""
+    """[(model, input tokens, output tokens, requests, cached input tokens)] over every entry, most tokens first: an
+    entry's own per-model split when its importer recorded one, else the whole entry under its model ("" when none is
+    named; its cached part from the entry's breakdown)."""
     rows = {}
     for e in entries:
+        cached = sum(int(e["breakdown"].get(k) or 0) for k in ("cache_read_input", "cached_input") if isinstance(e.get("breakdown", {}).get(k), int))
         split = e.get("by_model") or ({(e.get("model_id") or ""): {"input_tokens": e.get("input_tokens") or 0, "output_tokens": e.get("output_tokens") or 0,
-                                                                  "requests": e.get("requests") or 0}}
+                                                                  "requests": e.get("requests") or 0, "cached_input_tokens": cached}}
                                       if e.get("input_tokens") is not None or e.get("output_tokens") is not None else {})
         for name, row in split.items():
-            total = rows.setdefault(name, [0, 0, 0])
-            total[0] += row["input_tokens"]; total[1] += row["output_tokens"]; total[2] += row["requests"]
+            total = rows.setdefault(name, [0, 0, 0, 0])
+            total[0] += row["input_tokens"]; total[1] += row["output_tokens"]; total[2] += row["requests"]; total[3] += row.get("cached_input_tokens", 0)
     return sorted(((m, *v) for m, v in rows.items() if v[0] or v[1]), key=lambda r: (-(r[1] + r[2]), r[0]))
+
+
+def cached_note(input_tokens, cached, say=lambda text: text):
+    """"1,234 of which cached" for the part of an input count read from the prompt cache; "" when none was."""
+    return f"{fmt_int(cached)} {say('of which cached')}" if cached and input_tokens else ""
 
 
 def fmt_seconds(value):
@@ -671,8 +683,8 @@ def run_metadata_rows(meta):
         rows.insert(len(rows) - 1, ("Token composition", " · ".join(detail)))
     by_model = meta.get("by_model") or []
     if by_model:
-        rows.insert(len(rows) - 1, ("Tokens by model", "; ".join(f"{m or 'model not recorded'}: input {fmt_int(i)} · output {fmt_int(o)} · {fmt_int(r)} requests"
-                                                                  for m, i, o, r in by_model)))
+        rows.insert(len(rows) - 1, ("Tokens by model", "; ".join(f"{m or 'model not recorded'}: input {fmt_int(i)}" + (f" ({cached_note(i, c)})" if c else "")
+                                                                  + f" · output {fmt_int(o)} · {fmt_int(r)} requests" for m, i, o, r, c in by_model)))
     if model_tier(models) == "small":
         rows.append(("Model guidance", f"{models} is a small model. The recommendation is a mid-level or larger model (Claude Sonnet or Opus, "
                                         "or a mid-level or larger GPT model); key issues and recommendations may be shallower than the method is designed for."))
@@ -787,8 +799,9 @@ def usage_block_html(meta, say=lambda text: text):
             body += (f'<table class="usage-by-model"><caption class="small" style="text-align:left">{esc(say("Tokens by model"))}</caption><thead><tr>'
                      f'<th>{esc(say("Model"))}</th><th style="text-align:right">{esc(say("Input tokens"))}</th><th style="text-align:right">{esc(say("Output tokens"))}</th>'
                      f'<th style="text-align:right">{esc(say("Requests"))}</th></tr></thead><tbody>'
-                     + "".join(f'<tr><td>{esc(m or say("model not recorded"))}</td><td style="text-align:right">{fmt_int(i)}</td><td style="text-align:right">{fmt_int(o)}</td>'
-                               f'<td style="text-align:right">{fmt_int(r)}</td></tr>' for m, i, o, r in rows) + "</tbody></table>")
+                     + "".join(f'<tr><td>{esc(m or say("model not recorded"))}</td><td style="text-align:right">{fmt_int(i)}'
+                               + (f'<div class="small">{esc(cached_note(i, c, say))}</div>' if c else "") + f'</td><td style="text-align:right">{fmt_int(o)}</td>'
+                               f'<td style="text-align:right">{fmt_int(r)}</td></tr>' for m, i, o, r, c in rows) + "</tbody></table>")
     return f'<!--moda-usage-->{body}<!--/moda-usage-->'
 
 
@@ -801,8 +814,8 @@ def usage_block_markdown(meta, say=lambda text: text):
     rows = (meta or {}).get("by_model") or [] if facts else []
     if rows:
         lines.append(f"- {say('Tokens by model')}:")
-        lines += [f"  - {m or say('model not recorded')}: {say('Input tokens')} {fmt_int(i)} · {say('Output tokens')} {fmt_int(o)} · {say('Requests')} {fmt_int(r)}"
-                  for m, i, o, r in rows]
+        lines += [f"  - {m or say('model not recorded')}: {say('Input tokens')} {fmt_int(i)}" + (f" ({cached_note(i, c, say)})" if c else "")
+                  + f" · {say('Output tokens')} {fmt_int(o)} · {say('Requests')} {fmt_int(r)}" for m, i, o, r, c in rows]
     return "<!--moda-usage-->\n" + "\n".join(lines) + "\n<!--/moda-usage-->"
 
 

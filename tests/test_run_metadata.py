@@ -214,33 +214,41 @@ class ClientImportTests(unittest.TestCase):
             run("init", "--output", str(meta), "--client", "claude-code")
             self.assertEqual(run("import-claude-transcript", "--file", str(meta), "--transcript", str(transcript), "--label", "s").returncode, 0)
             loaded = kit.load_run_metadata(meta)
-            self.assertEqual(loaded["by_model"], [("model-big", 1050, 60, 2), ("model-small", 10, 5, 1)])
+            self.assertEqual(loaded["by_model"], [("model-big", 1050, 60, 2, 900), ("model-small", 10, 5, 1, 0)])
             html = kit.usage_block_html(loaded)
             self.assertIn("Tokens by model", html)
-            self.assertRegex(html, r"<td>model-big</td><td[^>]*>1,050</td><td[^>]*>60</td><td[^>]*>2</td>")
+            # field request: the input cell also says how much of it was read from the prompt cache
+            self.assertRegex(html, r"<td>model-big</td><td[^>]*>1,050<div class=\"small\">900 of which cached</div></td><td[^>]*>60</td><td[^>]*>2</td>")
+            self.assertRegex(html, r"<td>model-small</td><td[^>]*>10</td>", "no cache reads: no second line")
+            self.assertIn("  - model-big: Input tokens 1,050 (900 of which cached) · Output tokens 60 · Requests 2", kit.usage_block_markdown(loaded))
             self.assertIn("  - model-small: Input tokens 10 · Output tokens 5 · Requests 1", kit.usage_block_markdown(loaded))
-            self.assertIn("model-big: input 1,050 · output 60 · 2 requests; model-small: input 10 · output 5 · 1 requests", kit.run_metadata_html(loaded))
-            ko = kit.usage_block_html(loaded, lambda text: {"Tokens by model": "\ubaa8\ub378\ubcc4 \ud1a0\ud070"}.get(text, text))
+            self.assertIn("model-big: input 1,050 (900 of which cached) · output 60 · 2 requests; model-small: input 10 · output 5 · 1 requests", kit.run_metadata_html(loaded))
+            ko = kit.usage_block_html(loaded, lambda text: {"Tokens by model": "\ubaa8\ub378\ubcc4 \ud1a0\ud070", "of which cached": "\uce90\uc2dc \uc0ac\uc6a9"}.get(text, text))
             self.assertIn("\ubaa8\ub378\ubcc4 \ud1a0\ud070", ko, "the heading follows the report's language")
+            self.assertIn("900 \uce90\uc2dc \uc0ac\uc6a9", ko, "so does the cached line")
             # Codex: the turn_context before a response names its model
             day = root / "sessions/2026/10/20"; day.mkdir(parents=True)
-            usage = lambda rid, inp, out: {"timestamp": "2026-10-20T07:05:00Z", "type": "token_usage_record", "payload": {"response_id": rid, "usage": {"input_tokens": inp, "output_tokens": out}}}  # noqa: E731
+            usage = lambda rid, inp, out, cached=0: {"timestamp": "2026-10-20T07:05:00Z", "type": "token_usage_record", "payload": {"response_id": rid, "usage": {"input_tokens": inp, "cached_input_tokens": cached, "output_tokens": out}}}  # noqa: E731
             rollout = day / "rollout-2026-10-20T07-00-00-main.jsonl"
             rollout.write_text("\n".join(json.dumps(x) for x in [
                 {"timestamp": "2026-10-20T07:00:00Z", "type": "session_meta", "payload": {"id": "main"}},
-                {"timestamp": "2026-10-20T07:00:01Z", "type": "turn_context", "payload": {"model": "model-c"}}, usage("r1", 1000, 10), usage("r2", 2000, 20),
+                {"timestamp": "2026-10-20T07:00:01Z", "type": "turn_context", "payload": {"model": "model-c"}}, usage("r1", 1000, 10, 600), usage("r2", 2000, 20, 1500),
                 {"timestamp": "2026-10-20T07:06:00Z", "type": "turn_context", "payload": {"model": "model-d"}}, usage("r3", 300, 3)]) + "\n")
             codex = root / "c.json"
             run("init", "--output", str(codex), "--client", "codex")
             self.assertEqual(run("import-codex-rollout", "--file", str(codex), "--rollout", str(rollout), "--label", "s").returncode, 0)
-            self.assertEqual(kit.load_run_metadata(codex)["by_model"], [("model-c", 3000, 30, 2), ("model-d", 300, 3, 1)])
+            self.assertEqual(kit.load_run_metadata(codex)["by_model"], [("model-c", 3000, 30, 2, 2100), ("model-d", 300, 3, 1, 0)])
             # an entry recorded by hand (no split) counts under its own model; a malformed split is ignored
             hand = root / "h.json"
             run("init", "--output", str(hand), "--model", "model-x")
             run("add", "--file", str(hand), "--label", "s4", "--input-tokens", "700", "--output-tokens", "70", "--requests", "7")
             data = json.loads(hand.read_text()); data["entries"][0]["breakdown"] = {"by_model": {"model-y": {"input_tokens": "lots"}}}
             hand.write_text(json.dumps(data))
-            self.assertEqual(kit.load_run_metadata(hand)["by_model"], [("model-x", 700, 70, 7)])
+            self.assertEqual(kit.load_run_metadata(hand)["by_model"], [("model-x", 700, 70, 7, 0)])
+            # an older run-metadata.json whose split has no cached field still loads, with nothing cached shown
+            data["entries"][0]["breakdown"] = {"by_model": {"model-y": {"input_tokens": 5, "output_tokens": 1, "requests": 1}}}
+            hand.write_text(json.dumps(data))
+            self.assertEqual(kit.load_run_metadata(hand)["by_model"], [("model-y", 5, 1, 1, 0)])
 
     def test_codex_rollout_uses_cumulative_delta(self):
         with tempfile.TemporaryDirectory() as temporary:
