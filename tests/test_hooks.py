@@ -360,5 +360,30 @@ class DelayedUsageRefreshTests(unittest.TestCase):
                 hook.refresh_usage(run, {"transcript_path": "/x.jsonl"})
                 self.assertEqual(later.call_count, 1, "Claude Code and Codex: the refresh at the stop is enough")
 
+
+class ReportEditWarningTests(unittest.TestCase):
+    def test_status_warns_when_the_delivered_report_was_edited_by_hand(self):
+        """Field case: an agent edited the generated assessment.html (CSS, wording) instead of rendering it again. The
+        renderer records a digest without the usage block; moda.py status compares it."""
+        import hashlib
+        import importlib.util
+        import re
+        spec = importlib.util.spec_from_file_location("moda_edit", ROOT / "skills/moda-skill/scripts/moda.py")
+        moda = importlib.util.module_from_spec(spec); spec.loader.exec_module(moda)
+        with tempfile.TemporaryDirectory() as tmp:
+            run = Path(tmp) / "artifacts/shop/20261201T000000Z"
+            (run / "06-assessment").mkdir(parents=True)
+            html = "<html><!--moda-usage--><p>1 request</p><!--/moda-usage--><p>Report</p></html>"
+            norm = re.sub(r"<!--moda-usage-->.*?<!--/moda-usage-->", "<!--moda-usage--><!--/moda-usage-->", html, flags=re.S)
+            (run / "06-assessment/assessment.html").write_text(html)
+            (run / "06-assessment/assessment-summary.json").write_text(json.dumps({"status": "Final", "report_sha256": hashlib.sha256(norm.encode()).hexdigest()}))
+            self.assertFalse(moda.inspect(run)["report_edited"])
+            (run / "06-assessment/assessment.html").write_text(html.replace("1 request", "9 requests"))
+            self.assertFalse(moda.inspect(run)["report_edited"], "the stop hook's usage refresh is not an edit")
+            (run / "06-assessment/assessment.html").write_text(html.replace("<p>Report</p>", "<p>Report</p><style>.dg-view{display:block}</style>"))
+            info = moda.inspect(run)
+            self.assertTrue(info["report_edited"])
+            self.assertIn("render it again", moda.table(info))
+
 if __name__ == "__main__":
     unittest.main()

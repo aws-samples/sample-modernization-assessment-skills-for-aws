@@ -1289,7 +1289,8 @@ def write_audit_text(audit):
     if audit.get("status") == "clean":
         expected = len(audit.get("expected") or [])
         extra = f" {expected} SSM SendCommand call(s) for the host inspection are the expected exception." if expected else ""
-        text = f"CloudTrail shows no change by the assessment's principal from {window.get('start', '')} to {window.get('end', '')} in {regions}.{extra}"
+        text = (f"CloudTrail shows no change by the assessment's principal from {window.get('start', '')} to {window.get('end', '')} in {regions}.{extra}"
+                " The steps after this window (rendering and translating the report) run locally and make no AWS call.")
     elif audit.get("status") == "writes_found":
         items = "; ".join(f"{e.get('time', '')} {e.get('source', '')} {e.get('name', '')} ({e.get('region', '')})" for e in audit.get("unexpected", [])[:20])
         tools = ", ".join(f"{tool} ({count})" for tool, count in list((audit.get("unexpected_by_tool") or {}).items())[:5])
@@ -1377,6 +1378,15 @@ def resolve_as_is(run, findings):
 CODES_SENTENCE = ("Reference codes: f0001 = a finding from an automated check (f, then its number); m0001 = a finding written during the assessment from "
                   "templates, policies and source code; e0001 = the inventory API call it rests on; s0001 = supplementary evidence (stack templates, IAM "
                   "policies, task definitions, source files); h0001 = host inspection; p001 = a published list price. The codes link to the item.")
+
+
+USAGE_BLOCK = re.compile(r"<!--moda-usage-->.*?<!--/moda-usage-->", re.S)
+
+
+def report_digest(text):
+    """sha256 of a report without its usage block (the stop hook rewrites that block after every turn)."""
+    import hashlib
+    return hashlib.sha256(USAGE_BLOCK.sub("<!--moda-usage--><!--/moda-usage-->", text).encode("utf-8")).hexdigest()
 
 
 def render_inputs(svg_path):
@@ -2287,7 +2297,7 @@ def render(args):
     scope_text = scope_sentence(args.workload, inventory, scope_doc, scope_ids, scope_context)
     pages = {}
     pages["p-summary"] = (
-        f'<h2>1 · Executive summary</h2><p class="lead">{kit.esc(scope_text)}</p>{environment_note(inventory, scope_ids, scope_context)}'
+        f'<h2><span class="hn">1 · </span>Executive summary</h2><p class="lead">{kit.esc(scope_text)}</p>{environment_note(inventory, scope_ids, scope_context)}'
         f'<div class="kpis">{kpis}</div>'
         f'{modernization_glance_html(pathways, specialists)}{top_recommendations_html(specialists, statuses, by_id)}'
         f'<section id="wa-review" class="sub"><h3>Well-Architected review</h3>{radar_html(scores, grades)}'
@@ -2296,10 +2306,10 @@ def render(args):
         f'{live_signals_html(checks)}<h4>Where to start</h4>{quick_wins_html(issues, checks)}{matrix_html(issues, specialists)}</section>'
         f'<section id="how-produced" class="sub"><h3>How this report was produced</h3><p class="small">{kit.esc(USAGE_SENTENCE)}</p>{kit.usage_block_html(run_meta)}</section>')
     pages["p-asis"] = (
-        f'<h2>2 · AS-IS architecture</h2><p class="lead">{kit.esc(scope_text)}</p>{as_is_block}{collection}{resource_mix_html(inventory, scope_ids)}'
+        f'<h2><span class="hn">2 · </span>AS-IS architecture</h2><p class="lead">{kit.esc(scope_text)}</p>{as_is_block}{collection}{resource_mix_html(inventory, scope_ids)}'
         f'{software_html(software_doc, by_id)}{kubernetes_html(kubernetes_doc, by_id)}')
     pages["p-pillars"] = (
-        f'<h2>3 · Recommendations by Well-Architected pillar</h2><p class="lead">{kit.esc(worst_text)} Each pillar shows its grade, the key issues that belong to it '
+        f'<h2><span class="hn">3 · </span>Recommendations by Well-Architected pillar</h2><p class="lead">{kit.esc(worst_text)} Each pillar shows its grade, the key issues that belong to it '
         f'with the suggestion, and the failed and warned checks that drive the grade. Fix first = a high-severity item; Needs work = failures or several warnings; '
         f'Watch = minor warnings or open questions; Sound = every judged check passed.</p>'
         f'{kit.grade_tiles(grades, {p: "wa-" + anchors[p] for p in PILLARS}, rule_labels=rule_label)}'
@@ -2309,14 +2319,14 @@ def render(args):
         f'<b>3 · Later</b> = after that. A suggestion, not a deadline.</p>')
     if specialists:
         pages["p-modern"] = (
-            f'<h2>4 · Modernization recommendations</h2><p class="lead">{len(specialists)} Specialist SA Agents (AI agents in the role of AWS specialist solutions '
+            f'<h2><span class="hn">4 · </span>Modernization recommendations</h2><p class="lead">{len(specialists)} Specialist SA Agents (AI agents in the role of AWS specialist solutions '
             f'architects) reviewed the evidence of their area. Each recommendation shows the current state, the change and why it is worth doing. '
             f'Full detail adds the quantitative evidence and the prerequisites.</p>'
             f'{specialist_overview_html(specialists, statuses)}<div id="directions"></div>'
             + "".join(specialist_html(sp, statuses, finding_ids, run, by_id) for sp in specialists)
             + f'<h3>Combined target architecture</h3>{to_be_block}<h3>Seven directions and the foundations</h3>{pathway_table(pathways, specialists)}')
     else:
-        pages["p-modern"] = (f'<h2>4 · Modernization directions</h2><p class="lead">The seven modernization directions and the two foundations were compared against the evidence. '
+        pages["p-modern"] = (f'<h2><span class="hn">4 · </span>Modernization directions</h2><p class="lead">The seven modernization directions and the two foundations were compared against the evidence. '
                              f'Each card states whether it is recommended, under what conditions, or why not.</p><div id="directions"></div>{pathway_cards(pathways)}<h3>Proposed target architecture</h3>{to_be_block}')
     pages["p-appendix"] = (
         f'<h2>Appendix</h2><p class="lead">What the four sections rest on. Links from the sections above open the matching part here.</p>'
@@ -2419,11 +2429,13 @@ def render(args):
     for stale in (DETAILS_FILE, "details.md"):  # the two-page layout of earlier versions
         if (out / stale).is_file():
             (out / stale).unlink()
-    (out / REPORT_FILE).write_text(plain_words(mask_people(html_doc)), encoding="utf-8")
+    final_html = plain_words(mask_people(html_doc))
+    (out / REPORT_FILE).write_text(final_html, encoding="utf-8")
     (out / "assessment.md").write_text(plain_words(mask_people("\n".join(md))), encoding="utf-8")
     (out / "assessment-summary.json").write_text(json.dumps({
         "schema_version": "1.2", "run_id": inventory["run_id"], "account_id": inventory["account_id"], "workload": args.workload, "status": status,
         "language": "en", "files": {"report": REPORT_FILE, "markdown": "assessment.md"},
+        "report_sha256": report_digest(final_html),  # moda.py status compares it: a report edited by hand shows a warning
         "sections": [pid for pid, _ in PAGES],
         "grades": {p: {"grade": grades[p][0], **{k: v for k, v in grades[p][1].items() if k != "drivers"}, "drivers": [c["rule_id"] for c in grades[p][1]["drivers"]]} for p in PILLARS},
         "key_issues": issues, "iac_changes": changes, "diagram_coverage": (diagram_audit or {}).get("coverage", {}).get("status", "not_run"),

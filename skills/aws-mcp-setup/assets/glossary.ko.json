@@ -314,6 +314,8 @@
     "Legend": "범례",
     "Connections": "연결",
     "Executive summary": "핵심 요약",
+    "environment: non-production (scope interview)": "환경: 비운영 (범위 인터뷰)",
+    "environment: production (scope interview)": "환경: 운영 (범위 인터뷰)",
     "View": "그림",
     "In other views": "다른 그림의 구성 요소",
     "Drawn in full in another view; shown here for its connections": "전체 구성은 다른 그림에 있음. 여기서는 연결만 표시",

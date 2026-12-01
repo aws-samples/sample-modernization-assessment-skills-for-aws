@@ -44,7 +44,8 @@ The helper does not translate; the agent does, in parallel chunks, and the helpe
 
    ```bash
    python3 "$TOOLKIT_SKILL/scripts/localize_artifacts.py" chunks --plan "$LOCALIZATION_WORK/ko.plan.json" --folder "$LOCALIZATION_WORK/chunks"
-   # one sub-agent per chunk-NN.src.json, all at once, on a small model at low effort (see below), with this prompt:
+   # one sub-agent per chunk-NN.src.json, on a small model at low effort (see below), at most four at a time (close the
+   # finished Specialist SA Agent and translator sub-agents first: clients cap open sub-agents), with this prompt:
    #   Read $LOCALIZATION_WORK/chunks/BRIEF.md and follow it. Translate chunk-NN.src.json into chunk-NN.ko.json.
    #   Run the validation line from the brief and reply with its output only.
    python3 "$TOOLKIT_SKILL/scripts/localize_artifacts.py" merge --plan "$LOCALIZATION_WORK/ko.plan.json" --folder "$LOCALIZATION_WORK/chunks"

@@ -76,7 +76,8 @@ The content is identical; only the surface differs.
 - **No structured question tool** (Kiro CLI, Codex): send one numbered message using the template
   below and wait. Accept a short reply: `confirm` (or `확정`) takes every default; otherwise read
   "number value" pairs and keep defaults for anything not mentioned. Never ask the questions one
-  per turn.
+  per turn. When the request already answered some questions, leave them out and keep the template's
+  numbers on the rest (the reply uses them); do not introduce the list with a count.
 
 ```
 Account XXXXXXXXXXXX verified (ModernizationAssessmentRole, read-only).
