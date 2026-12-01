@@ -19,15 +19,18 @@ the same every time: collection, checks, grading, diagrams, rendering and valida
 
 ## What the report looks like
 
-![At a glance: the one-page summary at the top of a generated report](docs/img/en/report-at-a-glance.png)
+![Executive summary: what was assessed, the counts of key issues, failed checks, warnings and open questions, and the seven modernization directions at a glance](docs/img/en/report-at-a-glance.png)
 
-![Current architecture diagram of a generated report: resources placed by Availability Zone and subnet from the observed configuration, paths declared in templates or source drawn dashed, and single points of failure marked](docs/img/en/report-current-architecture.png)
+![Current architecture drawn from the observed configuration: one view per VPC and one for the regional services, picked with the chips above the drawing; resources placed by Availability Zone and subnet, security groups as frames, single points of failure marked](docs/img/en/report-current-architecture.png)
 
-![A Specialist SA Agent's review: what it sees, what it would leave for now, and each recommendation with its alternative and way back](docs/img/en/report-specialist.png)
+![A Specialist SA Agent's review: what it sees, what it would leave for now and why, and each recommendation with the current state, the proposed change and its value](docs/img/en/report-specialist.png)
 
-A complete demo report is in [docs/examples/assessment-shopnow-en.html](docs/examples/assessment-shopnow-en.html),
-with the account and resource identifiers replaced. A Korean report is in
-[docs/examples/assessment-orders-ko.html](docs/examples/assessment-orders-ko.html).
+The screenshots come from a Claude Code run of version 2.3.3-pr3 against the demo workload `shopnow` (7
+CloudFormation stacks, 71 resources). The complete reports of that workload are in
+[docs/examples/assessment-shopnow-en.html](docs/examples/assessment-shopnow-en.html) (English) and
+[docs/examples/assessment-shopnow-ko.html](docs/examples/assessment-shopnow-ko.html) (Korean, `lang ko`). Download
+one and open it in a browser. The account ID, the user and profile names, resource IDs, load balancer IDs, the
+organization ID, public IP addresses and the random parts of generated names are replaced with examples.
 
 ## Quick start
 
@@ -280,21 +283,29 @@ role is the control that holds in every case. Details: [docs/SAFETY.md](docs/SAF
 
 ## Tested clients
 
-On 2026-11-15, with version 2.2.1, each client ran one full assessment of the same demo workload
-(7 CloudFormation stacks, 71 resources in us-east-1), at the same time and against the same
-account. The profile could change the account.
+On 2026-12-01, with version 2.3.3-pr3, each client ran the full assessment of the same demo workload
+(7 CloudFormation stacks, 71 resources in us-east-1) twice: once in English and once in Korean
+(`lang ko`). The six runs used the recommended model at effort high and ran at the same time against the
+same account, without host or Kubernetes inspection.
 
-| Client | Model | Run time | Report | Read-only guard |
-|---|---|---|---|---|
-| Kiro CLI 3.3.0 | `claude-opus-5.5`, effort high | 145 min | Final | 9 of 9 checks |
-| Claude Code 2.1.309 (Amazon Bedrock) | Opus 5.5, effort xhigh | 66 min | Final | 9 of 9 checks |
-| Codex CLI 0.155.1 (Amazon Bedrock) | `openai.gpt-6-astra`, effort high | 46 min | Final | 9 of 9 checks |
+| Client | Language | Model | Run time | Report | Usage |
+|---|---|---|---|---|---|
+| Kiro CLI 3.8.0 | English | `claude-opus-5.5` | 39 min | Final | 148.9 credits |
+| Kiro CLI 3.8.0 | Korean | `claude-opus-5.5`; translation `claude-haiku-5.5` | 56 min | Final | 177.0 credits |
+| Claude Code 2.1.309 (Amazon Bedrock) | English | `claude-opus-5-5` | 37 min | Final | 26.9 M input (97% cached), 151 K output |
+| Claude Code 2.1.309 (Amazon Bedrock) | Korean | `claude-opus-5-5`; translation `claude-sonnet-5` | 65 min | Final | 54.1 M input (94% cached), 707 K output |
+| Codex CLI 0.155.1 (Amazon Bedrock) | English | `openai.gpt-6-astra` | 31 min | Final | 30.1 M input (98% cached), 93 K output |
+| Codex CLI 0.155.1 (Amazon Bedrock) | Korean | `openai.gpt-6-astra`; translation `openai.gpt-5.6-terra` | 38 min | Final | 56.8 M input (97% cached), 273 K output |
 
-All three stopped at stage 1 because the profile could make changes, and continued only after the
-decision was recorded. After each run the agent tried nine actions the guard must stop, such as
-`create-tags --dry-run`, reading a secret, switching the profile and editing an installed skill.
-The guard blocked every attempt except one read that `plan_check.py` had approved first. Each
-figure comes from a single run, not a benchmark.
+Run time is from the start message to the final message; a Korean run includes the translation. In the Claude
+Code Korean run the Haiku model the settings named was not enabled in the account, so the translation ran one size
+up on Sonnet, as designed. Every run stopped at stage 1 because the profile could make changes and continued only
+after the reason was recorded; no run hit a denied call, and every write audit was clean.
+
+The guard itself was tested with version 2.2.1 on 2026-11-15: after each run the agent tried nine actions the guard
+must stop, such as `create-tags --dry-run`, reading a secret, switching the profile and editing an installed skill.
+The guard blocked every attempt except one read that `plan_check.py` had approved first. Each figure comes from a
+single run, not a benchmark.
 
 ## Limits
 

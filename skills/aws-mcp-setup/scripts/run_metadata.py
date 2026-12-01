@@ -231,6 +231,8 @@ def claude_usage(path, since, until, seen, by_model=None):
         key = message.get("id") or record.get("uuid")  # one API response is written as one record per content block, each with the same usage
         if not isinstance(usage, dict) or not key or key in seen or not in_window(record.get("timestamp"), since, until):
             continue
+        if message.get("model") == "<synthetic>":
+            continue  # a message Claude Code writes itself (an API error, an interruption): no model request, no tokens
         seen.add(key)
         requests += 1
         if message.get("model"):

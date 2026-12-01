@@ -207,7 +207,10 @@ class ClientImportTests(unittest.TestCase):
                      {"type": "assistant", "uuid": "a2", "timestamp": "2026-10-20T07:01:05Z", "message": {"id": "m2", "model": "model-small",
                                                                                                          "usage": {"input_tokens": 10, "output_tokens": 5}}},
                      {"type": "assistant", "uuid": "a3", "timestamp": "2026-10-20T07:02:05Z", "message": {"id": "m3", "model": "model-big",
-                                                                                                         "usage": {"input_tokens": 50, "output_tokens": 20}}}]
+                                                                                                         "usage": {"input_tokens": 50, "output_tokens": 20}}},
+                     # field case: Claude Code writes an API error as a "<synthetic>" assistant message with zero usage
+                     {"type": "assistant", "uuid": "a4", "timestamp": "2026-10-20T07:03:05Z", "message": {"id": "m4", "model": "<synthetic>",
+                                                                                                         "usage": {"input_tokens": 0, "output_tokens": 0}}}]
             transcript = root / "t.jsonl"
             transcript.write_text("\n".join(json.dumps(x) for x in lines) + "\n")
             meta = root / "m.json"
@@ -215,6 +218,8 @@ class ClientImportTests(unittest.TestCase):
             self.assertEqual(run("import-claude-transcript", "--file", str(meta), "--transcript", str(transcript), "--label", "s").returncode, 0)
             loaded = kit.load_run_metadata(meta)
             self.assertEqual(loaded["by_model"], [("model-big", 1050, 60, 2, 900), ("model-small", 10, 5, 1, 0)])
+            self.assertNotIn("<synthetic>", loaded["models_seen"], "a synthetic message is no model and no request")
+            self.assertEqual(loaded["totals"]["requests"], 3)
             html = kit.usage_block_html(loaded)
             self.assertIn("Tokens by model", html)
             # field request: the input cell also says how much of it was read from the prompt cache

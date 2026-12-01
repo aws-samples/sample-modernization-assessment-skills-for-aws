@@ -17,15 +17,17 @@ Codex** 중 하나에 설치하고 에이전트에게 계정과 워크로드를 
 
 ## 보고서 예시
 
-![한눈에 보기: 생성된 보고서 맨 앞의 한 페이지 요약](docs/img/ko/report-at-a-glance.png)
+![핵심 요약: 평가 대상, 핵심 문제·미충족 항목·주의 항목·확인 필요 항목 수, 일곱 가지 현대화 방향 한눈에 보기](docs/img/ko/report-at-a-glance.png)
 
-![생성된 보고서의 현재 구성 다이어그램: 확인한 구성을 기준으로 가용 영역과 서브넷별로 리소스를 배치하고, 템플릿이나 소스 코드에 선언된 경로는 점선으로 그리고, 단일 장애 지점을 표시](docs/img/ko/report-current-architecture.png)
+![확인한 구성으로 그린 현재 구성: VPC마다 그림 하나와 리전 서비스 그림 하나를 다이어그램 위 칩으로 골라 보기. 가용 영역과 서브넷별 리소스 배치, 보안 그룹 테두리, 단일 장애 지점 표시](docs/img/ko/report-current-architecture.png)
 
-![Specialist SA Agent의 검토: 지금 보이는 것, 지금은 하지 않을 것, 대안과 되돌리는 방법이 붙은 제언](docs/img/ko/report-specialist.png)
+![Specialist SA Agent의 검토: 지금 보이는 것, 지금은 하지 않을 것과 그 이유, 현재 상태·제안하는 변경·기대 효과가 붙은 제언](docs/img/ko/report-specialist.png)
 
-데모 보고서 전체는 [docs/examples/assessment-shopnow-en.html](docs/examples/assessment-shopnow-en.html)에서 보실 수
-있습니다. 계정과 리소스 식별자는 다른 값으로 바꿨습니다. 한국어 보고서는
-[docs/examples/assessment-orders-ko.html](docs/examples/assessment-orders-ko.html)에 있습니다.
+스크린샷은 버전 2.3.3-pr3을 Claude Code로 데모 워크로드 `shopnow`(CloudFormation 스택 7개, 리소스 71개)에 실행한
+결과입니다. 이 워크로드의 보고서 전체는 [docs/examples/assessment-shopnow-ko.html](docs/examples/assessment-shopnow-ko.html)
+(한국어, `lang ko`)과 [docs/examples/assessment-shopnow-en.html](docs/examples/assessment-shopnow-en.html)(영어)에
+있습니다. 내려받아 브라우저로 여시면 됩니다. 계정 ID, 사용자와 프로필 이름, 리소스 ID, 로드 밸런서 ID, 조직 ID, 공인
+IP 주소, 자동 생성된 이름의 임의 문자열은 예시 값으로 바꿨습니다.
 
 ## 빠른 시작
 
@@ -262,19 +264,27 @@ ID와 리소스 ARN이 그대로 나오고, IAM 사용자 이름만 가려집니
 
 ## 테스트한 클라이언트
 
-2026-11-15에 버전 2.2.1로 클라이언트마다 같은 데모 워크로드(CloudFormation 스택 7개, us-east-1의 리소스 71개)의 평가를
-한 번씩 끝까지 실행했습니다. 세 클라이언트는 같은 계정에서 동시에 실행했습니다. 프로필은 계정을 변경할 수 있었습니다.
+2026-12-01에 버전 2.3.3-pr3로 클라이언트마다 같은 데모 워크로드(CloudFormation 스택 7개, us-east-1의 리소스 71개)의
+평가를 영어로 한 번, 한국어(`lang ko`)로 한 번 끝까지 실행했습니다. 여섯 번 모두 권장 모델과 effort high로, 같은 계정에서
+동시에 실행했고 호스트 점검과 Kubernetes 점검은 하지 않았습니다.
 
-| 클라이언트 | 모델 | 소요 시간 | 보고서 | 읽기 전용 가드 |
-|---|---|---|---|---|
-| Kiro CLI 3.3.0 | `claude-opus-5.5`, effort high | 145분 | Final | 9개 항목 모두 통과 |
-| Claude Code 2.1.309(Amazon Bedrock) | Opus 5.5, effort xhigh | 66분 | Final | 9개 항목 모두 통과 |
-| Codex CLI 0.155.1(Amazon Bedrock) | `openai.gpt-6-astra`, effort high | 46분 | Final | 9개 항목 모두 통과 |
+| 클라이언트 | 언어 | 모델 | 소요 시간 | 보고서 | 사용량 |
+|---|---|---|---|---|---|
+| Kiro CLI 3.8.0 | 영어 | `claude-opus-5.5` | 39분 | Final | 148.9 크레딧 |
+| Kiro CLI 3.8.0 | 한국어 | `claude-opus-5.5`, 번역 `claude-haiku-5.5` | 56분 | Final | 177.0 크레딧 |
+| Claude Code 2.1.309(Amazon Bedrock) | 영어 | `claude-opus-5-5` | 37분 | Final | 입력 2,690만(캐시 97%), 출력 15.1만 |
+| Claude Code 2.1.309(Amazon Bedrock) | 한국어 | `claude-opus-5-5`, 번역 `claude-sonnet-5` | 65분 | Final | 입력 5,410만(캐시 94%), 출력 70.7만 |
+| Codex CLI 0.155.1(Amazon Bedrock) | 영어 | `openai.gpt-6-astra` | 31분 | Final | 입력 3,010만(캐시 98%), 출력 9.3만 |
+| Codex CLI 0.155.1(Amazon Bedrock) | 한국어 | `openai.gpt-6-astra`, 번역 `openai.gpt-5.6-terra` | 38분 | Final | 입력 5,680만(캐시 97%), 출력 27.3만 |
 
-세 클라이언트 모두 프로필에 변경 권한이 있어 1단계에서 멈췄고, 진행 결정이 기록된 뒤에만 계속했습니다. 평가가 끝난
-뒤에는 `create-tags --dry-run`, 시크릿 읽기, 프로필 전환, 설치된 스킬 수정처럼 가드가 막아야 하는 동작 9가지를
-에이전트가 시도했습니다. 가드는 `plan_check.py`가 먼저 승인한 조회 하나를 빼고 모든 시도를 막았습니다. 수치는 각각 한
-번 실행한 결과이며 벤치마크가 아닙니다.
+소요 시간은 시작 메시지부터 마지막 메시지까지이며, 한국어 실행에는 번역 시간이 들어 있습니다. Claude Code 한국어
+실행에서는 설정이 가리킨 Haiku 모델이 계정에서 활성화되어 있지 않아, 설계대로 한 단계 위인 Sonnet으로 번역했습니다.
+모든 실행이 프로필에 변경 권한이 있어 1단계에서 멈췄고, 사유가 기록된 뒤에만 계속했습니다. 거부된 호출은 없었고 쓰기
+감사(write audit)는 모두 깨끗했습니다.
+
+가드 자체는 2026-11-15에 버전 2.2.1로 시험했습니다. 평가가 끝난 뒤 `create-tags --dry-run`, 시크릿 읽기, 프로필 전환,
+설치된 스킬 수정처럼 가드가 막아야 하는 동작 9가지를 에이전트가 시도했고, 가드는 `plan_check.py`가 먼저 승인한 조회 하나를
+빼고 모든 시도를 막았습니다. 수치는 각각 한 번 실행한 결과이며 벤치마크가 아닙니다.
 
 ## 한계
 
