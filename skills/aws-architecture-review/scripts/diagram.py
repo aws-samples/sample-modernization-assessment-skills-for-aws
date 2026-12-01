@@ -80,6 +80,183 @@ def name_tag(resource):
     return None
 
 
+# ---------------------------------------------------------------------------
+# Detail lines: the configuration facts a card shows under its name, read from the inventory attributes
+# ---------------------------------------------------------------------------
+ENGINE_NAMES = {"aurora-postgresql": "Aurora PostgreSQL", "aurora-mysql": "Aurora MySQL", "aurora": "Aurora MySQL", "postgres": "PostgreSQL",
+                "mysql": "MySQL", "mariadb": "MariaDB", "oracle-ee": "Oracle EE", "oracle-se2": "Oracle SE2", "sqlserver-se": "SQL Server SE",
+                "sqlserver-ee": "SQL Server EE", "sqlserver-ex": "SQL Server Express", "sqlserver-web": "SQL Server Web", "redis": "Redis",
+                "valkey": "Valkey", "memcached": "Memcached"}
+
+
+def az_short(az):
+    """us-east-1a -> 1a: the zone as the drawing's AZ columns already name the region."""
+    return re.sub(r"^[a-z]{2}(?:-gov)?-[a-z]+-", "", str(az or ""))
+
+
+def facts(*parts):
+    return " · ".join(str(p) for p in parts if p not in (None, "", []))
+
+
+def common_prefix(names, stop="-/"):
+    """The prefix every name shares, cut after its last separator ("shopnow-" of shopnow-app-a and shopnow-db-b)."""
+    names = [str(n) for n in names if n]
+    if len(names) < 2:
+        return ""
+    head = names[0]
+    for n in names[1:]:
+        while head and not n.startswith(head):
+            head = head[:-1]
+    cut = max(head.rfind(c) for c in stop)
+    return head[:cut + 1] if cut >= 0 else ""
+
+
+def short_names(names, prefix=None, limit=3):
+    """Names without a shared prefix, at most `limit` of them and a "+N" for the rest."""
+    names = [str(n) for n in names if n]
+    prefix = common_prefix(names) if prefix is None else prefix
+    out = [n[len(prefix):] if prefix and n.startswith(prefix) and len(n) > len(prefix) else n for n in names]
+    return ", ".join(out[:limit]) + (f" +{len(out) - limit}" if len(out) > limit else "")
+
+
+CFN_TAIL = re.compile(r"-[A-Za-z0-9]{12,13}$")  # the random tail CloudFormation appends to generated names
+
+
+def strip_cfn(name):
+    name = str(name or "")
+    tail = name[-13:]
+    return CFN_TAIL.sub("", name) if re.search(r"[A-Z]", tail) and re.search(r"\d", tail) else name
+
+
+def listeners_of(lb):
+    data = ((lb.get("observations") or {}).get("listeners") or {}).get("data") or {}
+    return data.get("Listeners") if isinstance(data, dict) else None
+
+
+def resource_detail(r, ctx):
+    """One or two short lines of configuration facts for a node, from the resource's attributes only: instance class
+    and zone, listener ports and TLS, task counts and ports, engine and replicas, logging and endpoint settings. Raw
+    resource ids at the end become the card's short id line."""
+    a, kind = r["attributes"], r["type"]
+    if kind == "ec2.instance":
+        tags = {t.get("Key"): t.get("Value") for t in a.get("Tags") or [] if isinstance(t, dict)}
+        group = tags.get("eks:nodegroup-name")
+        return facts(a.get("InstanceType"), (a.get("Placement") or {}).get("AvailabilityZone"), f"node group {group}" if group else "", a.get("InstanceId") or r["native_id"])
+    if kind == "ec2.nat-gateway":
+        return facts(a.get("ConnectivityType"), a.get("AvailabilityMode") or "", a.get("NatGatewayId") or r["native_id"])
+    if kind == "ec2.internet-gateway":
+        attached = any((x.get("State") or "available") in {"available", "attached"} for x in a.get("Attachments") or [])
+        return facts("attached" if attached else "detached", a.get("InternetGatewayId") or r["native_id"])
+    if kind == "ec2.vpc-endpoint":
+        policy = str(a.get("PolicyDocument") or "")
+        full = '"Action":"*"' in policy.replace(" ", "") and '"Resource":"*"' in policy.replace(" ", "")
+        return facts(a.get("VpcEndpointType"), "policy: full access" if full else "", a.get("VpcEndpointId") or r["native_id"])
+    if kind == "rds.instance":
+        role = ctx["db_roles"].get(a.get("DBInstanceIdentifier") or r["native_id"])
+        multi = "Multi-AZ" if a.get("MultiAZ") and not str(a.get("Engine", "")).startswith("aurora") else ""
+        return facts(a.get("DBInstanceClass"), role, multi, a.get("AvailabilityZone"))
+    if kind == "rds.cluster":
+        members = a.get("DBClusterMembers") or []
+        readers = sum(1 for m in members if not m.get("IsClusterWriter"))
+        engine = ENGINE_NAMES.get(a.get("Engine"), a.get("Engine") or "")
+        roles = (f"{len(members) - readers} writer, {readers or 'no'} reader{'s' if readers > 1 else ''}" if any("IsClusterWriter" in m for m in members)
+                 else f"{len(members)} instance{'s' if len(members) != 1 else ''}")
+        return facts(f"{engine} {a.get('EngineVersion') or ''}".strip(), roles,
+                     f"backup {a['BackupRetentionPeriod']} d" if a.get("BackupRetentionPeriod") is not None else "",
+                     "deletion protection off" if a.get("DeletionProtection") is False else "")
+    if kind == "elbv2.load-balancer":
+        listeners = listeners_of(r)
+        ports = ", ".join(f"{x.get('Protocol')}:{x.get('Port')}" for x in listeners or [])
+        tls = any(x.get("Protocol") in {"HTTPS", "TLS"} for x in listeners or [])
+        return facts(a.get("Scheme"), ports, "" if listeners is None or tls else "no TLS listener")
+    if kind == "ecs.service":
+        net = ((a.get("networkConfiguration") or {}).get("awsvpcConfiguration") or {})
+        placed = [name_tag(ctx["subnets"][x]) or x for x in (net.get("subnets") or []) if x in ctx["subnets"]]
+        ports = ", ".join(f":{lb['containerPort']}" for lb in a.get("loadBalancers") or [] if lb.get("containerPort"))
+        tasks = f"{a['runningCount']}/{a.get('desiredCount')} tasks" if a.get("runningCount") is not None else f"desired {a.get('desiredCount')}"
+        return facts(a.get("launchType") or "capacity provider", tasks, ports, f"subnets {short_names(placed, ctx['prefix'] or '')}" if placed else "")
+    if kind == "ecs.cluster":
+        insights = next((s.get("value") for s in a.get("settings") or [] if s.get("name") == "containerInsights"), None)
+        return facts(f"{a['activeServicesCount']} services" if a.get("activeServicesCount") is not None else "",
+                     f"{a['runningTasksCount']} tasks" if a.get("runningTasksCount") is not None else "",
+                     {"disabled": "Container Insights off", "enabled": "Container Insights on", "enhanced": "Container Insights enhanced"}.get(insights, ""))
+    if kind == "eks.cluster":
+        vpc_cfg = a.get("resourcesVpcConfig") or {}
+        logging = [x for x in (a.get("logging") or {}).get("clusterLogging") or [] if x.get("enabled")]
+        endpoint = "public endpoint" if vpc_cfg.get("endpointPublicAccess") else "private endpoint" if vpc_cfg.get("endpointPrivateAccess") else ""
+        return facts(f"Kubernetes {a.get('version', '')}".strip(), endpoint, "control-plane logs off" if "logging" in a and not logging else "")
+    if kind == "lambda.function":
+        return facts(a.get("Runtime"), f"{a['MemorySize']} MB" if a.get("MemorySize") else "", ", ".join(a.get("Architectures") or []))
+    if kind == "s3.bucket":
+        obs = r.get("observations") or {}
+        versioning = ((obs.get("versioning") or {}).get("data") or {}).get("Status") if (obs.get("versioning") or {}).get("status") == "ok" else None
+        rules = ((((obs.get("encryption") or {}).get("data") or {}).get("ServerSideEncryptionConfiguration") or {}).get("Rules") or [])
+        sse = ((rules[0].get("ApplyServerSideEncryptionByDefault") or {}).get("SSEAlgorithm") if rules else "")
+        return facts("versioning on" if versioning == "Enabled" else "versioning off" if (obs.get("versioning") or {}).get("status") == "ok" else "",
+                     {"AES256": "SSE-S3", "aws:kms": "SSE-KMS", "aws:kms:dsse": "DSSE-KMS"}.get(sse, sse or ""))
+    if kind == "sns.topic":
+        confirmed = a.get("SubscriptionsConfirmed")
+        return f"{confirmed} subscriptions" if confirmed is not None else ""
+    if kind == "codepipeline.pipeline":
+        return f"pipeline type {a['pipelineType']}" if a.get("pipelineType") else ""
+    if kind in {"elasticache.replication-group", "elasticache.cluster"}:
+        count = len(a.get("MemberClusters") or []) or a.get("NumCacheNodes")
+        return facts(f"{ENGINE_NAMES.get(a.get('Engine'), a.get('Engine') or '')} {a.get('CacheNodeType') or ''}".strip(),
+                     f"{count} node{'s' if count and count > 1 else ''}" if count else "",
+                     "no TLS" if a.get("TransitEncryptionEnabled") is False else "", "no AUTH" if a.get("AuthTokenEnabled") is False else "",
+                     "no failover" if a.get("AutomaticFailover") == "disabled" else "")
+    if kind == "dynamodb.table":
+        return facts(((a.get("BillingModeSummary") or {}).get("BillingMode") or "").replace("PAY_PER_REQUEST", "on demand").lower(), a.get("TableClass") or "")
+    if kind == "sqs.queue":
+        return facts("FIFO" if str(r["native_id"]).endswith(".fifo") else "standard", "dead-letter queue set" if a.get("RedrivePolicy") else "")
+    return ""
+
+
+def aggregate_detail(kind, members, ctx):
+    """The facts of an aggregate card (security groups × 11): what its members have in common, or their names."""
+    rs = [ctx["by_id"][m] for m in members if m in ctx["by_id"]]
+    names = [strip_cfn(r["attributes"].get("logGroupName") or r["attributes"].get("repositoryName") or r["attributes"].get("Name") or r["name"]) for r in rs]
+    if kind == "ec2.security-group":
+        attached = len({rel["target"] for rel in ctx["relationships"] if rel["target"] in set(members) and rel.get("relation") in {"attached_to", "associated_with"}})
+        return f"{attached} attached · red frame on each" if attached else ""
+    if kind == "ec2.route-table":
+        igw = nat = local = 0
+        for r in rs:
+            routes = r["attributes"].get("Routes") or []
+            if any(str(x.get("GatewayId") or "").startswith("igw-") for x in routes):
+                igw += 1
+            elif any(x.get("NatGatewayId") for x in routes):
+                nat += 1
+            else:
+                local += 1
+        return facts(f"{igw} to IGW" if igw else "", f"{nat} to NAT" if nat else "", f"{local} local only" if local else "")
+    if kind == "elbv2.target-group":
+        return short_names([f"{r['attributes'].get('TargetGroupName') or r['name']} :{r['attributes'].get('Port')}" for r in rs], "")
+    if kind == "logs.group":
+        retention = {r["attributes"].get("retentionInDays") for r in rs}
+        prefix = common_prefix(names)
+        return facts(f"{prefix}*" if prefix else short_names(names), "no retention" if retention == {None} else "")
+    if kind == "cloudwatch.alarm" and len(rs) == 1:
+        a = rs[0]["attributes"]
+        op = {"GreaterThanThreshold": ">", "GreaterThanOrEqualToThreshold": "≥", "LessThanThreshold": "<", "LessThanOrEqualToThreshold": "≤"}.get(a.get("ComparisonOperator"), "")
+        return facts(str(a.get("Namespace") or "").replace("AWS/", ""), f"{a.get('MetricName') or ''} {op} {a['Threshold']:g}".strip() if isinstance(a.get("Threshold"), (int, float)) else a.get("MetricName"))
+    if kind == "events.rule":
+        states = {str(r["attributes"].get("State") or "").lower() for r in rs} - {""}
+        return facts(short_names(names), states.pop() if len(states) == 1 else "")
+    if kind == "ec2.elastic-ip":
+        nats = [ctx["nat_of_eip"][r["native_id"]] for r in rs if r["native_id"] in ctx["nat_of_eip"]]
+        return f"for {' / '.join(nats)}" if nats else facts(f"{sum(1 for r in rs if r['attributes'].get('AssociationId'))} associated")
+    if kind == "ecr.repository":
+        mutable = {r["attributes"].get("imageTagMutability") for r in rs}
+        scan = {bool((r["attributes"].get("imageScanningConfiguration") or {}).get("scanOnPush")) for r in rs}
+        return facts(short_names(names), "tags mutable" if mutable == {"MUTABLE"} else "", "scan on push off" if scan == {False} else "")
+    if kind == "secretsmanager.secret":
+        return facts(short_names(names), "no rotation" if not any(r["attributes"].get("RotationEnabled") for r in rs) else "")
+    if kind == "autoscaling.group":
+        return facts(short_names(names), *[f"min {r['attributes'].get('MinSize')} max {r['attributes'].get('MaxSize')}" for r in rs[:1]])
+    return short_names(names)
+
+
 def load_scope(path):
     if not path or not Path(path).is_file():
         return None
@@ -167,7 +344,7 @@ def graph_from_inventory(inventory, scope=None):
             # drawing says "in app-a and app-b" rather than dropping the resource to VPC level as if it had no subnet.
             # Subnet resource ids are kept in `subnet_ids`, not `resource_ids`, because the audit expects every subnet
             # to be drawn by its own subnet group.
-            names = [name_tag(subnets[s]) or s for s in found]
+            names = [name_tag(subnets[s]) or s for s in sorted(found, key=lambda x: (subnets[x]["attributes"].get("AvailabilityZone") or "", name_tag(subnets[x]) or x))]
             zones = sorted({subnets[s]["attributes"].get("AvailabilityZone") or "" for s in found} - {""})
             gid = group("span-" + "-".join(found), f"Subnets {' · '.join(names)} ({', '.join(zones)})", "subnet-span",
                         vpc_group(subnets[found[0]]["attributes"].get("VpcId"), region))
@@ -182,6 +359,22 @@ def graph_from_inventory(inventory, scope=None):
             for att in r["attributes"].get("Attachments", []):
                 if att.get("InstanceId") in by_native:
                     attached[att["InstanceId"]].append(r["id"])
+    vpc_names = [name_tag(r) for r in resources if r["type"] == "ec2.vpc" and name_tag(r)]
+    db_roles = {}
+    for r in resources:
+        if r["type"] == "rds.cluster":
+            for m in r["attributes"].get("DBClusterMembers") or []:
+                if "IsClusterWriter" in m:
+                    db_roles[m.get("DBInstanceIdentifier")] = "writer" if m["IsClusterWriter"] else "reader"
+    nat_of_eip = {}
+    for r in resources:
+        if r["type"] == "ec2.nat-gateway":
+            for address in r["attributes"].get("NatGatewayAddresses") or []:
+                if address.get("AllocationId"):
+                    nat_of_eip[address["AllocationId"]] = re.sub(r"^.*?-(?=nat-)", "", name_tag(r) or r["native_id"])
+    ctx = {"by_id": {r["id"]: r for r in inventory["resources"]}, "by_native": {r["native_id"]: r for r in inventory["resources"]}, "subnets": subnets, "db_roles": db_roles, "nat_of_eip": nat_of_eip,
+           "relationships": inventory.get("relationships", []),
+           "prefix": (vpc_names[0].split("-")[0] + "-") if len(vpc_names) == 1 and "-" in vpc_names[0] else None}
     aggregates = defaultdict(list)
     for r in resources:
         a, kind, region = r["attributes"], r["type"], r["region"]
@@ -191,50 +384,54 @@ def graph_from_inventory(inventory, scope=None):
             where = vpc_group(a.get("VpcId"), region) if a.get("VpcId") else services_group.get(region)
             aggregates[(kind, where)].append(r["id"])
             continue
-        detail = ""
+        name = name_tag(r) or r["name"]
         if kind == "ec2.instance":
             where = subnet_or_vpc([a.get("SubnetId")], a.get("VpcId"), region)
-            detail = a.get("InstanceType", "")
         elif kind == "ec2.nat-gateway":
             where = subnet_or_vpc([a.get("SubnetId")], a.get("VpcId"), region)
         elif kind == "rds.instance":
             group_subnets = [s.get("SubnetIdentifier") for s in (a.get("DBSubnetGroup") or {}).get("Subnets", []) if isinstance(s, dict)]
             in_az = [s for s in group_subnets if s in subnets and subnets[s]["attributes"].get("AvailabilityZone") == a.get("AvailabilityZone")]
             where = subnet_or_vpc(in_az[:1], (a.get("DBSubnetGroup") or {}).get("VpcId"), region)
-            detail = f"{a.get('DBInstanceClass', '')} {a.get('AvailabilityZone', '')}".strip()
         elif kind == "elbv2.load-balancer":
             where = subnet_or_vpc([z.get("SubnetId") for z in a.get("AvailabilityZones", [])], a.get("VpcId"), region)
-            detail = f"{a.get('Scheme', '')} · {', '.join(z.get('ZoneName', '') for z in a.get('AvailabilityZones', []))}"
         elif kind == "ecs.service":
             net = ((a.get("networkConfiguration") or {}).get("awsvpcConfiguration") or {})
             where = subnet_or_vpc(net.get("subnets") or [], None, region)
-            placed = [name_tag(subnets[x]) or x for x in (net.get("subnets") or []) if x in subnets]
-            detail = f"{a.get('launchType') or 'capacity provider'} · desired {a.get('desiredCount')}" + (f" · subnets {', '.join(placed)}" if placed else "")
         elif kind == "eks.cluster":
             vpc_cfg = a.get("resourcesVpcConfig") or {}
             where = subnet_or_vpc(vpc_cfg.get("subnetIds") or [], vpc_cfg.get("vpcId"), region)
-            detail = f"Kubernetes {a.get('version', '')}"
         elif kind == "rds.cluster":
+            # drawn across the subnets of its DB subnet group (where its instances can run), as the member records them
             member = next((by_native.get(m.get("DBInstanceIdentifier")) for m in a.get("DBClusterMembers", [])), None)
-            vpc = ((member or {}).get("attributes", {}).get("DBSubnetGroup") or {}).get("VpcId")
-            where = vpc_group(vpc, region)
-            detail = a.get("Engine", "")
+            subnet_group = (member or {}).get("attributes", {}).get("DBSubnetGroup") or {}
+            group_subnets = [s.get("SubnetIdentifier") for s in subnet_group.get("Subnets", []) if isinstance(s, dict)]
+            where = subnet_or_vpc(group_subnets, subnet_group.get("VpcId"), region) if len([x for x in group_subnets if x in subnets]) > 1 else vpc_group(subnet_group.get("VpcId"), region)
         elif kind in {"ec2.internet-gateway"}:
             where = vpc_group(next((x.get("VpcId") for x in a.get("Attachments", [])), None), region)
         elif kind == "ec2.vpc-endpoint":
             where = vpc_group(a.get("VpcId"), region)
+            if name == a.get("ServiceName"):
+                name = str(name).rsplit(".", 1)[-1]  # com.amazonaws.us-east-1.s3 -> s3
         elif kind == "lambda.function":
             where = subnet_or_vpc((a.get("VpcConfig") or {}).get("SubnetIds") or [], (a.get("VpcConfig") or {}).get("VpcId"), region)
         elif kind == "ecs.cluster":
             where = services_group.get(region)
+        elif kind in {"elasticache.replication-group", "elasticache.cluster"}:
+            # in the VPC of its cache nodes' security groups (the replication group itself records no VPC)
+            clusters = [r] if kind == "elasticache.cluster" else [ctx["by_native"].get(m) for m in a.get("MemberClusters") or []]
+            sgs = [sg.get("SecurityGroupId") for c in clusters if c for sg in c["attributes"].get("SecurityGroups") or []]
+            where = vpc_group(next((ctx["by_native"][x]["attributes"].get("VpcId") for x in sgs if x in ctx["by_native"]), None), region)
         else:
             where = services_group.get(region, f"region-{region}")
+        if str(name).startswith("arn:"):
+            name = re.split(r"[:/]", str(name))[-1]  # an SNS topic or other resource known by its ARN: its name
         node_ids = [r["id"]] + attached.get(r["native_id"], [])
-        label = f"{TYPE_LABEL.get(kind, kind.split('.')[0].upper())} {name_tag(r) or r['name']}"
-        nodes.append({"id": f"n{len(nodes) + 1}", "label": label, "detail": detail, "service": kind.split(".")[0], "type": kind,
+        label = f"{TYPE_LABEL.get(kind, kind.split('.')[0].upper())} {name}"
+        nodes.append({"id": f"n{len(nodes) + 1}", "label": label, "detail": resource_detail(r, ctx), "service": kind.split(".")[0], "type": kind,
                       "region": region, "group": where, "state": "observed", "resource_ids": node_ids})
     for (kind, where), members in sorted(aggregates.items()):
-        nodes.append({"id": f"n{len(nodes) + 1}", "label": f"{AGGREGATE[kind]} × {len(members)}", "detail": "aggregated",
+        nodes.append({"id": f"n{len(nodes) + 1}", "label": f"{AGGREGATE[kind]} × {len(members)}", "detail": aggregate_detail(kind, members, ctx) or "aggregated",
                       "service": kind.split(".")[0], "type": kind, "group": where, "state": "observed", "resource_ids": sorted(members)})
     # IP targets that no ECS service owns are pods (ALB controller) or other VPC workloads: their health records give
     # the IP and AZ, and the IP falls into a subnet CIDR, so they are drawn in those subnets next to the nodes that run
@@ -265,7 +462,8 @@ def graph_from_inventory(inventory, scope=None):
         kubernetes = name.startswith("k8s-")
         label = (f"Kubernetes pods behind {name}" if kubernetes else f"IP targets of {name}") + f" × {len(health)}"
         healthy = sum(1 for x in states if x == "healthy")
-        detail = f"port {tg['attributes'].get('Port')} · {healthy}/{len(health)} healthy · {', '.join(sorted(z for z in zones if z))}" + (" · ALB controller target group" if kubernetes else "")
+        detail = facts(f"{tg['attributes'].get('Protocol') or 'port'}:{tg['attributes'].get('Port')}", f"{healthy}/{len(health)} healthy",
+                       ", ".join(az_short(z) for z in sorted(z for z in zones if z)), "ALB controller" if kubernetes else "")
         node = {"id": f"n{len(nodes) + 1}", "label": label, "detail": detail, "service": "eks" if kubernetes else "elbv2", "type": "elbv2.ip-targets",
                 "group": subnet_or_vpc(placed, None, tg["region"]), "state": "observed", "resource_ids": [], "target_group": tg["native_id"]}
         nodes.append(node)
@@ -279,7 +477,7 @@ def graph_from_inventory(inventory, scope=None):
         for cfn_type, keys in sorted(by_type.items()):
             label = cfn_type.split("::", 1)[1].replace("::", " ")
             nodes.append({"id": f"n{len(nodes) + 1}", "label": f"{label}{' × ' + str(len(keys)) if len(keys) > 1 else ''}",
-                          "detail": "from CloudFormation", "service": cfn_type.split("::")[1].lower(), "type": cfn_type,
+                          "detail": "declared in " + ", ".join(sorted({k.split("/")[0] for k in keys})), "service": cfn_type.split("::")[1].lower(), "type": cfn_type,
                           "group": services_group[region], "state": "declared", "resource_ids": [], "stack_resources": keys})
     if scope:
         account_for_stack_resources(nodes, groups, resources, scope, services_group, regions[0])
@@ -307,9 +505,99 @@ def graph_from_inventory(inventory, scope=None):
                                    "state": "observed_configuration", "evidence_ids": sorted(set(evidence))})
     used = {n["group"] for n in nodes} | {g["parent"] for g in groups.values() if g["parent"]}
     group_list = [g for g in groups.values() if g["id"] in used or g["resource_ids"]]
-    return {"title": "Current architecture from observed configuration",
+    return {"title": "Current architecture from observed configuration", "eyebrow": context_line(inventory), "subtitle": AS_IS_SUBTITLE,
             "aggregation": "Nodes are placed by recorded subnet, AZ or VPC; aggregate nodes keep every resource ID. Edges are configured relationships, not traffic.",
             "groups": group_list, "nodes": nodes, "edges": list(edges.values())}
+
+
+AS_IS_SUBTITLE = ("Placement from the inventory (observed configuration); solid connectors are configured relationships, "
+                  "dashed ones are declared in templates or source only.")
+
+
+def context_line(inventory):
+    """The eyebrow over the title: current state, account, regions and the collection date of the snapshot."""
+    run = str(inventory.get("run_id") or "")
+    date = f"{run[:4]}-{run[4:6]}-{run[6:8]}" if re.match(r"^\d{8}", run) else ""
+    regions = ", ".join(inventory.get("regions") or [])
+    return " · ".join(x for x in ("Current state (as-is)", f"account {inventory['account_id']}" if inventory.get("account_id") else "", regions,
+                                  "read-only", f"collected {date}" if date else "") if x)
+
+
+def annotate_context(graph, inventory):
+    """An edited graph keeps its own eyebrow; one without gets the snapshot's (account, regions, date). Subnet groups
+    take their public flag from the route tables (a subnet routed to an internet gateway is public), and the
+    "Public subnet" / "Private subnet" word of their default label follows it."""
+    graph.setdefault("eyebrow", context_line(inventory))
+    routed, known = public_subnets(inventory)
+    if not known:
+        return graph
+    natives = {r["native_id"] for r in inventory.get("resources", []) if r.get("type") == "ec2.subnet"}
+    for g in graph.get("groups", []):
+        if (g.get("kind") or "") != "subnet" or g["id"] not in natives:
+            continue
+        public = g["id"] in routed
+        g["public"] = public
+        label = str(g.get("label") or "")
+        for wrong, right in (("Private subnet ", "Public subnet "), ("Public subnet ", "Private subnet ")):
+            if label.startswith(wrong) and (right == "Public subnet ") == public:
+                g["label"] = right + label[len(wrong):]
+    return graph
+
+
+# Review rules whose failure means one component carries the workload alone; at MEDIUM severity or above it is drawn
+# as a single point of failure (an administration host at LOW is not).
+SPOF_RULES = {"EC2_SINGLE_INSTANCE_NO_ASG", "AURORA_SINGLE_INSTANCE", "ELASTICACHE_MULTI_AZ", "RDS_RESILIENCE"}
+SEVERITY_RANK = {"INFO": 0, "LOW": 1, "MEDIUM": 2, "HIGH": 3, "CRITICAL": 4}
+
+
+def annotate_spof(graph, findings, inventory):
+    """Mark the single points of failure the review found (findings.json): `spof` is the short caption drawn under
+    the dashed red ring ("SPOF: single instance, no ASG (1a)"), `spof_findings` the finding ids. A single Aurora writer
+    is marked on the writer instance when it is drawn on its own (its card sits in the zone an outage would stop).
+    A node an agent already marked keeps its caption. Returns the number of nodes marked."""
+    by_id = {r["id"]: r for r in inventory.get("resources", [])}
+    by_ref = {}
+    for r in inventory.get("resources", []):
+        for key in ("ARN", "Arn", "DBClusterArn", "DBInstanceArn", "ReplicationGroupId"):
+            value = (r.get("attributes") or {}).get(key)
+            if isinstance(value, str):
+                by_ref.setdefault(value, r["id"])
+        by_ref.setdefault(r.get("native_id"), r["id"])
+    node_of = {rid: n for n in graph["nodes"] for rid in n.get("resource_ids") or []}
+    marked = 0
+    for c in (findings or {}).get("checks", []):
+        if c.get("rule_id") not in SPOF_RULES or c.get("status") not in {"FAIL", "WARN"} or SEVERITY_RANK.get(str(c.get("severity")).upper(), 0) < 2:
+            continue
+        rid = c.get("resource_id") if c.get("resource_id") in by_id else by_ref.get(c.get("target"))
+        r = by_id.get(rid)
+        if r is None:
+            continue
+        a, rule, where = r.get("attributes") or {}, c["rule_id"], rid
+        if rule == "EC2_SINGLE_INSTANCE_NO_ASG":
+            caption = f"SPOF: single instance, no ASG ({az_short((a.get('Placement') or {}).get('AvailabilityZone'))})"
+        elif rule == "AURORA_SINGLE_INSTANCE":
+            writer = next((m.get("DBInstanceIdentifier") for m in a.get("DBClusterMembers") or [] if m.get("IsClusterWriter")), None)
+            instance = by_id.get(by_ref.get(writer)) if writer else None
+            zone = az_short((instance or {}).get("attributes", {}).get("AvailabilityZone"))
+            caption = "SPOF: single writer, no reader" + (f" ({zone})" if zone else "")
+            if instance and instance["id"] in node_of:
+                where = instance["id"]
+        elif rule == "ELASTICACHE_MULTI_AZ":
+            zones = sorted({az_short(m.get("PreferredAvailabilityZone")) for g in a.get("NodeGroups") or [] for m in g.get("NodeGroupMembers") or [] if m.get("PreferredAvailabilityZone")})
+            single = len(a.get("MemberClusters") or []) == 1
+            caption = ("SPOF: single cache node" if single else "SPOF: no Multi-AZ failover") + (f" ({', '.join(zones)})" if zones else "")
+        else:
+            caption = f"SPOF: single-AZ DB instance ({az_short(a.get('AvailabilityZone'))})"
+        node = node_of.get(where) or node_of.get(rid)
+        if node is None:
+            continue
+        node.setdefault("spof_findings", [])
+        if c.get("id") and c["id"] not in node["spof_findings"]:
+            node["spof_findings"].append(c["id"])
+        if not node.get("spof"):
+            node["spof"] = caption.replace(" ()", "")
+            marked += 1
+    return marked
 
 
 # Grouping resources a drawing shows by name and id: on a security group frame, a target group or an Auto Scaling group
@@ -575,6 +863,8 @@ def main():
     parser.add_argument("--inventory", type=Path)
     parser.add_argument("--scope", type=Path, help="scope-resources.json; default: next to the inventory")
     parser.add_argument("--audit-svg", type=Path)
+    parser.add_argument("--findings", type=Path, help="the review's findings.json, for single points of failure on the current-state drawing; "
+                                                     "default: findings.json beside the --output folder (04-review/findings.json), with --inventory only")
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--name", default="as-is")
     parser.add_argument("--title", help="title drawn on the AWS diagram; default: the graph's title or the name")
@@ -610,6 +900,12 @@ def main():
         validate_graph(graph)
         if inventory is not None:
             annotate_members(graph, inventory)
+            annotate_context(graph, inventory)
+            found = args.findings or (args.output.parent / "findings.json")
+            if found.is_file():
+                annotate_spof(graph, json.loads(found.read_text(encoding="utf-8")), inventory)
+            elif args.findings:
+                parser.error(f"--findings {args.findings} not found")
         check = coverage(graph, inventory, scope) if inventory is not None else {"status": "not_checked"}
         (args.output / "diagram-graph.json").write_text(json.dumps(graph, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
         result = {"coverage": check}

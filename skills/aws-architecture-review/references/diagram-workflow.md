@@ -39,19 +39,40 @@ arrows or make up topology. If workload relationships remain unavailable after e
 
 ## How the drawing is made
 
-- Region: VPCs side by side, then the regional services, then loose nodes. VPC: Availability Zones as columns with
-  their subnets stacked (public first), then one band per group of resources deployed across several subnets, then
-  VPC-level components (internet and VPN gateways on top, endpoints and aggregates below). Other groups: a grid whose
-  members follow their connectors, so a chain of components sits side by side.
-- Nodes are drawn as in the official AWS diagrams: the 48 px icon, the name centred under it and at most two short
-  detail lines, no box. Connectors end at the icon and never run through another component or a group title.
-- A graph with more than 24 components, or whose layout is larger than 1,500 x 1,400 px, is drawn as two or three
-  views in the same SVG, one under the other ("View 1: VPC ...", "View 2: Regional services"), cut along the top-level
-  groups at the place that leaves the fewest connectors between views. A connector to a component of another view is
-  a chip under the component ("→ Secrets Manager · View 2"), not a line across the drawing. When every cut would leave
-  more than 30% of the connectors between views, the graph stays one drawing. `diagram-qa.json` records the views.
+- Region: the regional services in one panel on the left, grouped by purpose under small uppercase mono headings
+  (compute and containers, CI/CD, data and storage, integration, security and identity, observability, AI, network),
+  and the VPCs beside it. A bucket, rule, topic or log group joins the section of what it serves (an artifact bucket
+  sits with CI/CD). A services group that is the whole drawing (a pipeline's stages joined by connectors) keeps its
+  plain grid. VPC: the gateways, endpoints and VPC-wide aggregates (route tables, security groups) on top,
+  Availability Zones as columns with their subnets stacked in aligned tiers (public first); a subnet with nothing in
+  it is a short band with its title. Resources deployed across one tier of subnets (an ALB, ECS services, an EKS
+  cluster over the app subnets, an Aurora cluster over its DB subnet group) are a band drawn inside those subnets,
+  across the AZ columns, under the subnets' own components; other multi-subnet resources a band under the columns.
+- Nodes are cards: the official service icon on the left, the name in bold beside it, then one or two short mono
+  lines of configuration facts (`m5.2xlarge · us-east-1a`, `internal · HTTP:80 · no TLS listener`, `FARGATE · 2/2
+  tasks · :8000`) and the short resource id. The facts come from the inventory attributes (`graph_from_inventory`);
+  an edited graph keeps its own. Connectors attach to the card border and never run through another component or a
+  group title.
+- A single point of failure from the review is a dashed red ring around the card with a `SPOF` tag and a short red
+  italic caption (`SPOF: single instance, no ASG (1a)`). diagram.py reads `findings.json` beside the output folder
+  (`04-review/findings.json` for `--output 04-review/diagrams`, or `--findings FILE`) and marks the FAIL/WARN checks of
+  MEDIUM severity or above of `EC2_SINGLE_INSTANCE_NO_ASG`, `AURORA_SINGLE_INSTANCE` (on the writer instance),
+  `ELASTICACHE_MULTI_AZ` and `RDS_RESILIENCE` (`spof` and `spof_findings` on the node). Run `review.py` first (step 3).
+- Connector tags are short uppercase mono labels on a white plate beside their line (`5432`, `SECRET`, `TARGET`; the
+  full label stays in the connector's title). Solid grey: a relationship read from the configuration; dashed blue:
+  declared in a template or source only.
+- A header (an eyebrow with the state, account, regions and collection date, the title, a one-line subtitle) and a
+  legend strip under a hairline explain every mark drawn: connector styles, card states, the SPOF ring, aggregate
+  (×N) cards, external components (`external: true`, grey card), public and private subnets, bands and frames.
+- A graph is one drawing unless it has more than 60 components or its layout is larger than 1,960 x 1,800 px; then
+  it is drawn as two or three views in the same SVG, one under the other ("View 1: VPC ...", "View 2: Regional
+  services"), cut along the top-level groups at the place that leaves the fewest connectors between views. A connector
+  to a component of another view is a chip under the component ("→ Secrets Manager · View 2"), not a line across the
+  drawing. When every cut would leave more than 30% of the connectors between views, the graph stays one drawing.
+  `diagram-qa.json` records the views.
 - Grouping resources wrap what they apply to: a security group attachment is a red dashed frame around the attached
-  component, a target group whose registered components sit in one zone is a purple dashed container around them, an
+  component, a target group whose registered components sit in one zone (the services and pods registered in it, in
+  either direction; the load balancer that forwards to it is no member) is a purple dashed container around them, an
   Auto Scaling group or EKS node group is an orange dashed container around its instances. The membership edges are
   drawn by the containment and keep their ids on the container; connectors to the target group end at its border.
   With `--inventory`, diagram.py writes each grouping resource's name and id into the graph (`members`, and
@@ -59,20 +80,22 @@ arrows or make up topology. If workload relationships remain unavailable after e
   id (`sg-0313…8235`), and an aggregate of target groups becomes one container per target group (name, protocol and
   port) with a listener line to each target group it serves (extra lines repeat the edge id as `data-edge-repeat`).
 - Style follows the aws-diagram-design skill: 1 px zone borders with 4,4 dashes, rounded bends (r 8), a small bridge
-  where a less important connector (declared, then unconfirmed) crosses another, 8 x 6 arrowheads, labels 6-8 px off
-  their line on a white plate, a component the proposal changes marked by its tag only (outlines for proposed, removal
-  candidate, declared and unconfirmed components), resource ids in mono under the name, a legend strip under a
-  hairline, and ids prefixed per drawing (`<name>-<hash>-title`, `-arrow`) so several drawings can sit in one page.
+  where a less important connector (declared, then unconfirmed) crosses another, 8 x 6 arrowheads, tags 4-5 px off
+  their line on a white plate, a component the proposal changes marked by its tag on a plain card (dashed outlines for
+  proposed, removal candidate, declared and unconfirmed components), resource ids in mono, every value on an 8 px
+  grid, and ids prefixed per drawing (`<name>-<hash>-title`, `-arrow`) so several drawings can sit in one page.
 - The arrangement is searched, not fixed: column counts and member order (barycentre of the connected components) are
   tried and the arrangement with the fewest crossings, bends and the shortest connectors wins; the result is the same
   for the same graph. Names wrap at spaces first and split an over-long identifier only at - _ / without leaving a
   piece shorter than four characters. `diagram-qa.json` `readability` records connectors, crossings, bends, total and
   longest length and the drawing size.
 - Zones follow the official AWS convention (region and AZ dashed teal, VPC purple, private subnet teal, public subnet
-  green, badge top-left). Node states: `observed`/`retained` plain (icon only), `declared` dashed grey, `changed` orange, `proposed`
+  green, badge top-left). A subnet is public when its route table (explicit, else the VPC's main table) sends
+  0.0.0.0/0 to an internet gateway; with `--inventory` an edited graph is corrected the same way. Node states:
+  `observed`/`retained` the plain card, `declared` dashed grey, `changed` the plain card with its tag, `proposed`
   orange dashed, `removal_candidate` red dashed, `unresolved` grey dashed; every non-observed state carries a tag and the
   legend explains it. Edge states: `observed_configuration`, `declared`, `proposed`, `unresolved`.
-- Attachments to an aggregate route-table node are chips on the source node ("RT"), not lines; the edge keeps its id on
+- Attachments to an aggregate route-table node are chips on the card ("RT"), not lines; the edge keeps its id on
   the chip.
 - Icons come from the aws-diagram-design companion skill (`assets/aws-icons`, found beside this skill or in the
   client's skills folder; `--icons DIR` or `MODA_AWS_ICONS` to point elsewhere). Without it, nodes carry a coloured

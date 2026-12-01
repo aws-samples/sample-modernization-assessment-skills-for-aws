@@ -161,17 +161,18 @@ class AwsDiagramTests(unittest.TestCase):
             if qa["checks"]["labels_clear"]["numbered"]:
                 self.assertIn(">CONNECTIONS<", svg)
 
-    def test_official_style_nodes_and_crowded_graphs_drawn_as_views(self):
-        """Field case: boxed cards with three to four text lines made the drawings hard to read. Nodes are now drawn as in
-        the official AWS diagrams (icon, name under it, no box unless the state needs an outline), connectors end at the
-        icon and never run through another component, and a graph too large for one readable drawing is cut into views
-        along its top-level groups, with the components of the other view shown as small copies."""
+    def test_card_nodes_and_crowded_graphs_drawn_as_views(self):
+        """Field case: the centred 48 px icons with the name under them wasted space and needed two views for a typical
+        workload. Nodes are now cards (icon on the left, bold name beside it, mono facts under it), connectors end on
+        the card border and never run through another component, and only a graph too large for one readable drawing
+        (more than SPLIT_NODES components, or beyond SPLIT_W x SPLIT_H) is cut into views along its top-level groups."""
         groups = [{"id": "region", "label": "Region us-east-1", "kind": "region", "resource_ids": []},
                   {"id": "vpc", "label": "VPC shop", "kind": "vpc", "parent": "region", "resource_ids": []},
                   {"id": "svc", "label": "Regional services", "kind": "services", "parent": "region", "resource_ids": []}]
-        nodes = [{"id": f"v{k}", "label": f"ECS service {k}", "type": "ecs.service", "group": "vpc", "state": "observed", "resource_ids": []} for k in range(14)]
+        half = aws.SPLIT_NODES // 2 + 6
+        nodes = [{"id": f"v{k}", "label": f"ECS service {k}", "type": "ecs.service", "group": "vpc", "state": "observed", "resource_ids": []} for k in range(half)]
         nodes += [{"id": f"s{k}", "label": f"Pipeline {k}", "type": "codepipeline.pipeline", "group": "svc", "state": "proposed" if k == 0 else "observed", "resource_ids": []}
-                  for k in range(14)]
+                  for k in range(half)]
         edges = [{"id": f"in{k}", "source": f"v{k}", "target": f"v{k + 1}", "label": "calls", "state": "observed_configuration"} for k in range(0, 12, 2)]
         edges += [{"id": f"sv{k}", "source": f"s{k}", "target": f"s{k + 1}", "label": "triggers", "state": "observed_configuration"} for k in range(0, 12, 2)]
         edges += [{"id": "deploy", "source": "s0", "target": "v0", "label": "deploys", "state": "proposed"}]
@@ -193,21 +194,26 @@ class AwsDiagramTests(unittest.TestCase):
             self.assertIn('data-group-repeat="region"', svg); self.assertIn('data-edge-repeat="deploy"', svg)
             self.assertEqual(qa["checks"]["connectors_clear_of_nodes"]["status"], "pass")
             plain = re.search(r'<g data-node-id="v3" data-state="observed"><title>[^<]*</title>(<[^>]+>)', svg).group(1)
-            self.assertNotIn("stroke=", plain, "an observed component has no box, only its icon (here the service tile)")
+            self.assertIn(f'stroke="{aws.CARD_LINE}"', plain, "an observed component is a plain card with a light outline")
+            self.assertNotIn("stroke-dasharray", plain)
             self.assertRegex(svg, r'<g data-node-id="s0" data-state="proposed"><title>[^<]*</title><rect [^>]*stroke-dasharray', "a proposed one keeps its dashed outline")
-            self.assertRegex(svg, r'font-weight="600" fill="#232F3E" text-anchor="middle">ECS service 3<', "the name sits centred under the icon")
-        # connectors end on the icon, not on the edge of the text column
+            card = re.search(r'<g data-node-id="v3" data-state="observed"><title>[^<]*</title><rect x="([\d.]+)"', svg)
+            name = re.search(r'<text x="([\d.]+)" y="[\d.]+" font-size="12" font-weight="600" fill="#232F3E">ECS service 3<', svg)
+            self.assertIsNotNone(name, "the name is left-aligned beside the icon")
+            self.assertAlmostEqual(float(name.group(1)) - float(card.group(1)), aws.TEXT_X, delta=0.2)
+        # connectors end on the card border
         pair = {"groups": [], "nodes": [dict(nodes[0], group=None), dict(nodes[1], group=None)], "edges": [edges[0]]}
         boxes = aws.Layout(pair).run()
         (start, *_, end), _ = aws.route_edges(pair, boxes, set())["in0"]
-        sx, sy, sw, sh = aws.icon_box(boxes["v0"]); tx, ty, tw, th = aws.icon_box(boxes["v1"])
+        sx, sy, sw, sh = boxes["v0"]; tx, ty, tw, th = boxes["v1"]
         self.assertEqual((round(start[0], 1), round(end[0], 1)), (round(sx + sw, 1), round(tx, 1)))
         self.assertTrue(sy <= start[1] <= sy + sh and ty <= end[1] <= ty + th)
-        # a graph that fits one drawing stays one drawing
-        small = {"title": "Small", "groups": groups, "nodes": nodes[:6] + nodes[14:18], "edges": [e for e in edges if e["id"] in {"in0", "in2", "sv0"}]}
+        # a graph that fits one drawing stays one drawing, even with more components than the old 24-node limit
+        small = {"title": "Small", "groups": groups, "nodes": nodes[:14] + nodes[half:half + 14], "edges": [e for e in edges if e["id"] in {"in0", "in2", "sv0", "deploy"}]}
         with tempfile.TemporaryDirectory() as tmp:
             qa = aws.render(small, Path(tmp), "small", None, None, None)
             self.assertEqual(qa["size"]["views"], 1)
+            self.assertEqual(qa["status"], "pass", qa["checks"])
             self.assertNotIn("data-stub-of", (Path(tmp) / "small.aws.svg").read_text())
         # members of a group are ordered along their connectors, so a chain sits side by side
         self.assertEqual(aws.flow_order(["c", "b", "a", "z"], [{"source": "a", "target": "b"}, {"source": "b", "target": "c"}]), ["a", "b", "c", "z"])
@@ -242,7 +248,7 @@ class AwsDiagramTests(unittest.TestCase):
                 self.assertIn(key, r)
             self.assertEqual((r["connectors"], r["crossings"]), (1, 0), "only the listener is a line; registration and membership are containment")
         # wrapping breaks at spaces first and splits an over-long word only at - _ / without leaving a short piece
-        self.assertEqual(aws.wrap("NAT gateway shopnow-nat-a", aws.LABEL_SIZE, aws.TEXT_W, 3)[0], ["NAT gateway", "shopnow-nat-a"])
+        self.assertEqual(aws.wrap("NAT gateway shopnow-nat-a", aws.LABEL_SIZE, 120, 3)[0], ["NAT gateway", "shopnow-nat-a"])
         lines, _ = aws.wrap("shopnow-data-dbcluster-a7sa5hydmrzh", aws.LABEL_SIZE, 90, 4)
         self.assertTrue(len(lines) > 1 and all(len(line) >= aws.MIN_PIECE for line in lines), lines)
         # the same graph twice gives the same drawing (the arrangement search is deterministic)
@@ -339,6 +345,243 @@ class AwsDiagramTests(unittest.TestCase):
             self.assertTrue(all(aws.text_width(line, aws.LABEL_SIZE) <= 150 for line in lines))
             lines, truncated = aws.wrap(" ".join(["word"] * 60), aws.DETAIL_SIZE, 150, 2)
             self.assertTrue(truncated and lines[-1].endswith("…"))
+
+
+def workload_graph():
+    """Region > VPC (two AZs, public / app / db subnets; db-a holds nothing) beside the regional services: an ALB and
+    an ECS service deployed across both app subnets (a span with subnet_ids), an EC2 instance marked as a single point
+    of failure in an SG frame, an aggregate of log groups, an external Bedrock call and a CI/CD chain."""
+    def subnet(sid, az, label, public=False):
+        return {"id": sid, "kind": "subnet", "parent": f"az-{az}", "label": label, "public": public, "resource_ids": []}
+    groups = [{"id": "region", "kind": "region", "label": "Region us-east-1", "resource_ids": []},
+              {"id": "vpc", "kind": "vpc", "parent": "region", "label": "VPC shop-vpc 10.70.0.0/16", "resource_ids": []},
+              {"id": "az-a", "kind": "az", "parent": "vpc", "label": "AZ us-east-1a", "az": "us-east-1a"},
+              {"id": "az-b", "kind": "az", "parent": "vpc", "label": "AZ us-east-1b", "az": "us-east-1b"},
+              subnet("pub-a", "a", "Public subnet public-a 10.70.0.0/24", True), subnet("pub-b", "b", "Public subnet public-b 10.70.1.0/24", True),
+              subnet("app-a", "a", "Private subnet app-a 10.70.10.0/24"), subnet("app-b", "b", "Private subnet app-b 10.70.11.0/24"),
+              subnet("db-a", "a", "Private subnet db-a 10.70.20.0/24"), subnet("db-b", "b", "Private subnet db-b 10.70.21.0/24"),
+              {"id": "span", "kind": "subnet-span", "parent": "vpc", "label": "Subnets app-a · app-b (us-east-1a, us-east-1b)",
+               "subnet_ids": ["app-a", "app-b"], "resource_ids": []},
+              {"id": "svc", "kind": "services", "parent": "region", "label": "Regional services", "resource_ids": []}]
+    node = lambda nid, kind, group, label, detail="", **extra: dict({"id": nid, "type": kind, "group": group, "label": label, "detail": detail,  # noqa: E731
+                                                                    "state": "observed", "resource_ids": [nid]}, **extra)
+    nodes = [node("nat", "ec2.nat-gateway", "pub-a", "NAT gateway nat-a", "public · zonal · nat-08a5255496c0211af"),
+             node("alb", "elbv2.load-balancer", "span", "Load balancer internal", "internal · HTTP:80 · no TLS listener"),
+             node("ecs", "ecs.service", "span", "ECS service catalog-api", "FARGATE · 2/2 tasks · :8000"),
+             node("vm", "ec2.instance", "app-a", "EC2 instance chatbot", "t3.large · us-east-1a · i-07b4811fdf0b209bf", spof="SPOF: single instance, no ASG (1a)"),
+             node("db", "rds.instance", "db-b", "RDS instance writer", "db.r6g.large · writer · us-east-1b"),
+             node("sgs", "ec2.security-group", "vpc", "Security groups × 2", "1 attached · red frame on each",
+                  members=[{"id": "sg-a", "native_id": "sg-0313f6fd483968235", "name": "chatbot-sg", "detail": ""}]),
+             node("pipe", "codepipeline.pipeline", "svc", "CodePipeline shop", "pipeline type V2"),
+             node("build", "codebuild.project", "svc", "CodeBuild project shop"),
+             node("art", "s3.bucket", "svc", "S3 bucket shop-cicd-artifacts", "versioning off · SSE-S3"),
+             node("secret", "secretsmanager.secret", "svc", "Secrets × 1", "shop/db · no rotation"),
+             node("alarm", "cloudwatch.alarm", "svc", "CloudWatch alarms × 1", "ECS · CPUUtilization > 80"),
+             node("logs", "logs.group", "svc", "Log groups × 4", "/shop/* · no retention"),
+             node("ai", "bedrock", "svc", "Amazon Bedrock", "bedrock:* on * (declared)", external=True, state="declared")]
+    edges = [{"id": "reg", "source": "alb", "target": "ecs", "label": "registered target", "state": "observed_configuration"},
+             {"id": "sql", "source": "ecs", "target": "db", "label": "PostgreSQL 5432", "state": "declared"},
+             {"id": "sec", "source": "ecs", "target": "secret", "label": "Shared secret", "state": "declared"},
+             {"id": "ask", "source": "vm", "target": "ai", "label": "bedrock:InvokeModel", "state": "declared"},
+             {"id": "att", "source": "vm", "target": "sgs", "label": "attached to", "state": "observed_configuration", "target_resources": ["sg-a"]},
+             {"id": "ci", "source": "pipe", "target": "build", "label": "triggers", "state": "observed_configuration"}]
+    return {"title": "shop: current architecture", "eyebrow": "Current state (as-is) · account 111122223333 · us-east-1",
+            "subtitle": "Placement from the inventory.", "groups": groups, "nodes": nodes, "edges": edges}
+
+
+class CardStyleTests(unittest.TestCase):
+    """The drawing in the style of the earlier hand-drawn current-state diagram, made by code: cards, compact subnets,
+    a regional services panel by purpose, short mono connector tags, single points of failure and a legend strip."""
+
+    def render(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        graph = workload_graph()
+        qa = aws.render(graph, Path(tmp.name), "as-is", None, None, None)
+        self.svg_path = Path(tmp.name) / "as-is.aws.svg"
+        return graph, qa, self.svg_path.read_text()
+
+    def test_one_drawing_with_cards_icon_left_and_mono_details(self):
+        graph, qa, svg = self.render()
+        self.assertEqual((qa["status"], qa["size"]["views"]), ("pass", 1), qa["checks"])
+        self.assertEqual(diagram.audit(graph, self.svg_path, require_coverage=False)["status"], "pass", "every graph id once in the drawing")
+        kit.scan_svg(svg)
+        card = re.search(r'<g data-node-id="vm" data-state="observed" data-spof="true"><title>[^<]*</title><rect x="([\d.]+)" y="([\d.]+)" width="([\d.]+)"', svg)
+        self.assertIsNotNone(card, "a card rect opens the node")
+        cx, cy, cw = map(float, card.groups())
+        self.assertEqual(cw, aws.NODE_W)
+        tile = re.search(r'<g data-node-id="vm"[^>]*>.*?<rect x="([\d.]+)" y="([\d.]+)" width="32" height="32"', svg)
+        self.assertAlmostEqual(float(tile.group(1)), cx + aws.CARD_PAD, delta=0.2, msg="the service icon (here its tag) sits on the left of the card")
+        name = re.search(r'<text x="([\d.]+)" y="[\d.]+" font-size="12" font-weight="600" fill="#232F3E">EC2 instance chatbot<', svg)
+        self.assertAlmostEqual(float(name.group(1)), cx + aws.TEXT_X, delta=0.2, msg="the bold name is right of the icon")
+        self.assertRegex(svg, rf'font-size="{aws.NODE_DETAIL_SIZE}" fill="#545B64" font-family="{re.escape(aws.MONO)}">t3\.large · us-east-1a<', "facts in mono")
+        self.assertRegex(svg, rf'font-family="{re.escape(aws.MONO)}">i-07b4…09bf<', "the raw id moves to a short mono id line")
+        self.assertRegex(svg, r'<svg [^>]*role="img"[^>]*aria-labelledby="as-is-[0-9a-f]{6}-title as-is-[0-9a-f]{6}-desc"')
+        self.assertIn(">CURRENT STATE (AS-IS) · ACCOUNT 111122223333 · US-EAST-1<", svg, "the eyebrow, uppercase mono")
+        self.assertIn(">shop: current architecture<", svg); self.assertIn(">Placement from the inventory.<", svg)
+
+    def test_empty_subnet_is_a_short_band_and_a_span_sits_inside_its_subnets(self):
+        graph = workload_graph()
+        view = aws.layout_view(graph)
+        boxes = view["boxes"]
+        self.assertEqual(boxes["db-a"][3], aws.EMPTY_H, "a subnet with nothing in it is a short band with its title")
+        self.assertGreater(boxes["db-b"][3], aws.EMPTY_H)
+        self.assertEqual(boxes["db-a"][1], boxes["db-b"][1], "the tiers still line up across the AZ columns")
+        span, app_a, app_b = boxes["span"], boxes["app-a"], boxes["app-b"]
+        self.assertEqual(app_a[1], app_b[1])
+        self.assertTrue(app_a[0] < span[0] < app_a[0] + app_a[2] and app_b[0] < span[0] + span[2] < app_b[0] + app_b[2],
+                        "the band runs from inside app-a to inside app-b, across the AZ gap")
+        self.assertTrue(app_a[1] < span[1] and span[1] + span[3] <= app_a[1] + app_a[3], "inside the app tier, under the subnets' own components")
+        self.assertLess(boxes["vm"][1] + boxes["vm"][3], span[1])
+        for n in ("alb", "ecs"):
+            self.assertTrue(span[0] <= boxes[n][0] and boxes[n][0] + boxes[n][2] <= span[0] + span[2])
+        _, _, svg = self.render()
+        self.assertGreater(svg.index('data-group-id="span"'), svg.index('data-group-id="app-b"'), "the band is drawn over its subnets")
+
+    def test_regional_services_panel_groups_cards_by_purpose(self):
+        graph = workload_graph()
+        panel = aws.panel_groups(graph)
+        where = {n["id"]: n["group"] for n in panel["nodes"]}
+        self.assertEqual(where["pipe"], "~cat:svc:cicd"); self.assertEqual(where["build"], "~cat:svc:cicd")
+        self.assertEqual(where["art"], "~cat:svc:cicd", "an artifact bucket sits with CI/CD, not with data")
+        self.assertEqual((where["secret"], where["alarm"], where["logs"], where["ai"]), ("~cat:svc:security", "~cat:svc:observability", "~cat:svc:observability", "~cat:svc:ai"))
+        view = aws.layout_view(graph)
+        self.assertLess(view["boxes"]["svc"][0], view["boxes"]["vpc"][0], "the panel is on the left of the VPC")
+        _, _, svg = self.render()
+        for key, heading in (("cicd", "CI/CD"), ("security", "SECURITY &amp; IDENTITY"), ("observability", "OBSERVABILITY"), ("ai", "AI / ML")):
+            self.assertRegex(svg, rf'<g data-category="{key}"><text [^>]*font-family="{re.escape(aws.MONO)}" letter-spacing="1.2">{re.escape(heading)}</text>')
+        self.assertNotIn('data-group-id="~cat', svg, "the sections are drawing groups, not graph ids")
+        # a services group that is the drawing (a pipeline's stages joined by connectors) keeps its grid
+        alone = {"groups": [{"id": "svc", "kind": "services", "label": "Regional services"}],
+                 "nodes": [{"id": f"s{k}", "type": "codebuild.project" if k % 2 else "sns.topic", "group": "svc", "label": f"Stage {k}"} for k in range(6)],
+                 "edges": [{"id": f"e{k}", "source": f"s{k}", "target": f"s{k + 1}", "label": "next"} for k in range(5)]}
+        self.assertFalse(any(g["kind"] == "category" for g in aws.panel_groups(alone)["groups"]))
+
+    def test_single_point_of_failure_ring_caption_and_legend(self):
+        _, qa, svg = self.render()
+        node = re.search(r'<g data-node-id="vm" data-state="observed" data-spof="true">(.*?)</g>(?=<g data-node-id|<g |</g>)', svg, re.S).group(1)
+        self.assertRegex(node, r'<rect [^>]*fill="none" stroke="#DD344C" stroke-width="1.2" stroke-dasharray="4,3"/>', "a dashed red ring around the card")
+        self.assertIn('font-style="italic" fill="#DD344C">SPOF: single instance, no ASG (1a)</text>', node, "a short red italic caption")
+        self.assertIn(">SPOF</text>", node)
+        legend = svg[svg.index(">LEGEND<"):]
+        for text in (aws.SPOF_LEGEND, aws.AGGREGATE_LEGEND, aws.EXTERNAL_LEGEND, aws.SPAN_LEGEND, aws.EDGE_STATES["observed_configuration"][2],
+                     aws.EDGE_STATES["declared"][2], aws.ZONES["security-group"][3], aws.SUBNET_LEGEND["public-subnet"], aws.SUBNET_LEGEND["subnet"]):
+            self.assertIn(f">{esc_xml(text)}<", legend, text)
+        self.assertRegex(svg, r'<line x1="24" y1="[\d.]+" x2="[\d.]+" y2="[\d.]+" stroke="#D5DBDB" stroke-width="0.8"/>', "the legend strip sits under a hairline")
+        self.assertRegex(svg, r'<g data-node-id="ai" data-state="declared"><title>[^<]*</title><rect [^>]*fill="#F2F3F3"', "an external component has a grey card")
+        self.assertIn(">chatbot-sg<", svg); self.assertIn(">sg-0313…8235<", svg)
+        self.assertRegex(svg, r'data-frame-for="vm" data-kind="security-group"', "the security group stays a frame around the card")
+
+    def test_connector_tags_are_short_uppercase_mono_on_a_plate(self):
+        self.assertEqual(aws.edge_tag("registered target"), "TARGET")
+        self.assertEqual(aws.edge_tag("Database endpoint"), "DB ENDPOINT")
+        self.assertEqual(aws.edge_tag("PostgreSQL 5432"), "POSTGRESQL 5432")
+        long = aws.edge_tag("the application reads the shared administrator secret at start")
+        self.assertTrue(len(long) <= aws.EDGE_TAG_MAX and long.endswith("…") and " " in long, long)
+        _, _, svg = self.render()
+        inline = 0
+        for eid, tag in (("reg", "TARGET"), ("sql", "POSTGRESQL 5432"), ("sec", "SECRET")):
+            label = re.search(rf'<g data-label-for="{eid}">(<rect .*?)</g>', svg)
+            if label is None:
+                continue  # placed as a numbered marker when there was no room (explained under the legend)
+            inline += 1
+            self.assertRegex(label.group(1), r'^<rect [^>]*fill="#FFFFFF"', "a white plate keeps the line visible beside the tag")
+            self.assertIn(f'font-family="{aws.MONO}" letter-spacing="{aws.LABEL_SPACING}">{tag}<', label.group(1))
+        self.assertGreaterEqual(inline, 2)
+        self.assertGreaterEqual(svg.count('data-label-for="'), 4)
+        solid = re.search(r'<g data-edge-id="reg"><title>[^<]*</title><path [^>]*>', svg).group(0)
+        dashed = re.search(r'<g data-edge-id="sql"><title>[^<]*</title><path [^>]*>', svg).group(0)
+        self.assertNotIn("stroke-dasharray", solid, "a relationship read from the configuration is solid")
+        self.assertIn(f'stroke="{aws.BLUE}"', dashed); self.assertIn('stroke-dasharray="4,3"', dashed, "one declared in a template or source is dashed")
+        self.assertIn("PostgreSQL 5432: ECS service catalog-api → RDS instance writer", svg, "the full label stays in the connector's title")
+
+    def test_new_texts_are_translated_with_the_drawing(self):
+        graph = workload_graph()
+        words = aws.renderer_words()
+        for text in (aws.SPOF_LEGEND, "CI/CD", "Security & identity", "Current state", aws.EXTERNAL_LEGEND):
+            self.assertIn(text, words)
+        texts = aws.graph_texts(graph)
+        self.assertIn("SPOF: single instance, no ASG (1a)", texts); self.assertIn(graph["eyebrow"], texts)
+        moved = aws.translated_graph(graph, lambda t: "T:" + t)
+        self.assertEqual(next(n for n in moved["nodes"] if n["id"] == "vm")["spof"], "T:SPOF: single instance, no ASG (1a)")
+        self.assertEqual(moved["eyebrow"], "T:" + graph["eyebrow"])
+
+
+def esc_xml(text):
+    return text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace('"', "&quot;")
+
+
+class AnnotationTests(unittest.TestCase):
+    """diagram.py passes what the drawing needs from the run: single points of failure from the review's findings,
+    public subnets from the route tables and the snapshot's context line, and richer facts from the inventory."""
+
+    def test_findings_mark_single_points_of_failure(self):
+        inv = inventory()
+        inv["resources"] += [res("ec2.instance", "i-07b4811fdf0b209bf", {"InstanceId": "i-07b4811fdf0b209bf", "InstanceType": "t3.large", "SubnetId": "subnet-a",
+                                                                         "VpcId": "vpc-1", "Placement": {"AvailabilityZone": "us-east-1a"}}, ["e1"], name="chatbot"),
+                             res("ec2.instance", "i-bastion", {"InstanceId": "i-bastion", "InstanceType": "t3.small", "SubnetId": "subnet-b", "VpcId": "vpc-1",
+                                                               "Placement": {"AvailabilityZone": "us-east-1b"}}, ["e1"], name="bastion")]
+        cluster = next(r for r in inv["resources"] if r["type"] == "rds.cluster")
+        cluster["attributes"]["DBClusterMembers"] = [{"DBInstanceIdentifier": "writer", "IsClusterWriter": True}]
+        rid = lambda kind, native: f"{ACCOUNT}:{REGION}:{kind}:{native}"  # noqa: E731
+        findings = {"checks": [
+            {"id": "f1", "rule_id": "EC2_SINGLE_INSTANCE_NO_ASG", "status": "WARN", "severity": "MEDIUM", "resource_id": rid("ec2.instance", "i-07b4811fdf0b209bf")},
+            {"id": "f2", "rule_id": "EC2_SINGLE_INSTANCE_NO_ASG", "status": "WARN", "severity": "LOW", "resource_id": rid("ec2.instance", "i-bastion")},
+            {"id": "f3", "rule_id": "AURORA_SINGLE_INSTANCE", "status": "FAIL", "severity": "HIGH", "resource_id": rid("rds.cluster", "orders")},
+            {"id": "f4", "rule_id": "ELB_TLS_LISTENER", "status": "WARN", "severity": "MEDIUM", "resource_id": rid("ec2.instance", "i-bastion")}]}
+        graph = diagram.graph_from_inventory(inv)
+        self.assertEqual(diagram.annotate_spof(graph, findings, inv), 2)
+        marked = {n["label"]: (n["spof"], n["spof_findings"]) for n in graph["nodes"] if n.get("spof")}
+        self.assertEqual(marked, {"EC2 instance chatbot": ("SPOF: single instance, no ASG (1a)", ["f1"]),
+                                  "RDS instance writer": ("SPOF: single writer, no reader (1b)", ["f3"])},
+                         "an administration host at LOW is no SPOF; a single Aurora writer is marked on its instance")
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "inventory.json").write_text(json.dumps(inv))
+            (root / "04-review").mkdir()
+            (root / "04-review/findings.json").write_text(json.dumps(findings))
+            run = run_python(str(DIAGRAM), "--inventory", str(root / "inventory.json"), "--output", str(root / "04-review/diagrams"), "--name", "as-is",
+                             "--icons", str(root / "none"), capture_output=True, text=True)
+            self.assertEqual(run.returncode, 0, run.stderr + run.stdout)
+            svg = (root / "04-review/diagrams/as-is.aws.svg").read_text()
+            self.assertEqual(svg.count('data-spof="true"'), 2, "the findings beside the output folder are read by default")
+            self.assertIn("SPOF: single writer, no reader (1b)", svg)
+            inputs = json.loads((root / "04-review/diagrams/as-is.render.json").read_text())
+            self.assertTrue(any(n.get("spof") for n in inputs["graph"]["nodes"]), "a translated report redraws the marks")
+
+    def test_route_tables_decide_public_subnets_of_an_edited_graph_and_details_come_from_attributes(self):
+        inv = inventory()
+        inv["resources"].append(res("ec2.route-table", "rtb-1", {"VpcId": "vpc-1", "Routes": [{"DestinationCidrBlock": "0.0.0.0/0", "GatewayId": "igw-1", "State": "active"}],
+                                                                "Associations": [{"SubnetId": "subnet-pa"}, {"SubnetId": "subnet-pb"}]}, ["e1"]))
+        for r in inv["resources"]:
+            if r["type"] == "ec2.subnet":
+                r["attributes"]["MapPublicIpOnLaunch"] = False
+            if r["type"] == "elbv2.load-balancer":
+                r["observations"] = {"listeners": {"status": "ok", "data": {"Listeners": [{"Protocol": "HTTP", "Port": 80}]}}}
+            if r["type"] == "ecs.service":
+                r["attributes"].update(runningCount=2, loadBalancers=[{"containerPort": 8000}])
+            if r["type"] == "rds.cluster":
+                r["attributes"]["DBClusterMembers"] = [{"DBInstanceIdentifier": "writer", "IsClusterWriter": True}]
+        graph = diagram.graph_from_inventory(inv)
+        old = json.loads(json.dumps(graph))
+        for g in old["groups"]:
+            if g["kind"] == "subnet":
+                g["public"] = False
+                g["label"] = g["label"].replace("Public subnet", "Private subnet")
+            old.pop("eyebrow", None)
+        diagram.annotate_context(old, inv)
+        labels = {g["id"]: (g["label"], g["public"]) for g in old["groups"] if g["kind"] == "subnet"}
+        self.assertEqual(labels["subnet-pa"], ("Public subnet public-a 10.70.0.0/24", True), "an edited graph is corrected from the route tables")
+        self.assertEqual(labels["subnet-a"], ("Private subnet app-a 10.70.10.0/24", False))
+        self.assertIn("account " + ACCOUNT, old["eyebrow"])
+        details = {n["label"]: n["detail"] for n in graph["nodes"]}
+        self.assertEqual(details["Load balancer internal"], "internal · HTTP:80 · no TLS listener")
+        self.assertEqual(details["ECS service catalog-api"], "FARGATE · 2/2 tasks · :8000 · subnets app-a, app-b")
+        self.assertIn("1 writer, no reader", details["RDS cluster orders"])
+        self.assertEqual(details["RDS instance writer"], "db.r6g.large · writer · us-east-1b")
+        self.assertIn("NAT gateway nat-a", details)
+        cluster = next(n for n in graph["nodes"] if n["label"] == "RDS cluster orders")
+        self.assertEqual(next(g for g in graph["groups"] if g["id"] == cluster["group"])["kind"], "subnet-span", "a cluster is drawn across its DB subnet group")
 
 
 if __name__ == "__main__":
