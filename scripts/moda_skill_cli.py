@@ -189,11 +189,13 @@ def config(args):
         plans = [setup_toolkit.copy_plan(s, skills_dir / s.name, update=args.update) for s in sources]
         for plan in plans:
             result = setup_toolkit.apply_copy(plan, dry_run=args.dry_run)
-            if not args.dry_run and plan["action"] != "unchanged":
-                stamp = plan["destination"] / setup_toolkit.STAMP
+            stamp = plan["destination"] / setup_toolkit.STAMP
+            if not args.dry_run and stamp.is_file():
+                # An unchanged skill still belongs to the version now installed, so doctor reports one version.
                 data = json.loads(stamp.read_text(encoding="utf-8"))
-                data["version"] = VERSION
-                stamp.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+                if data.get("version") != VERSION:
+                    data["version"] = VERSION
+                    stamp.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
             actions.append(result)
     if not args.skip_mcp:
         actions.append(setup_toolkit.apply_config(setup_toolkit.config_plan(args.harness, mcp_path), dry_run=args.dry_run))
