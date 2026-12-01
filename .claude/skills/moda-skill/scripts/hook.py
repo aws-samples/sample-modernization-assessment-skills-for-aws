@@ -604,9 +604,14 @@ def newest_mtime(run):
     return newest
 
 
-def refresh_usage(run, event):
+DELAYED_REFRESH = "import subprocess, sys, time; time.sleep(25); subprocess.run(sys.argv[1:], capture_output=True, timeout=90)"
+
+
+def refresh_usage(run, event, delayed=False):
     """After a turn of a finished run: re-read the AI tool's session records and rewrite the report's usage block, so the
-    turn that wrote the report is counted too. Never blocks the stop and never fails it."""
+    turn that wrote the report is counted too. Never blocks the stop and never fails it. `delayed` also starts the same
+    refresh in the background 25 seconds later: Kiro CLI writes a turn's usage only after its stop hook has run, so the
+    refresh at the stop itself misses the last (and usually largest) turn."""
     import subprocess  # nosec B404 - this skill's own script, list-form arguments
     script = Path(__file__).resolve().parents[2] / "aws-modernization-pathway/scripts/assessment_report.py"
     if not script.is_file() or not (run / "06-assessment/assessment.html").is_file():
@@ -619,6 +624,12 @@ def refresh_usage(run, event):
         subprocess.run(command, capture_output=True, text=True, timeout=20)  # nosec B603
     except (OSError, subprocess.SubprocessError):
         pass
+    if delayed and not os.environ.get("MODA_NO_DELAYED_REFRESH"):
+        try:
+            subprocess.Popen([sys.executable, "-c", DELAYED_REFRESH, *command], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,  # nosec B603
+                             stderr=subprocess.DEVNULL, start_new_session=True, close_fds=True)
+        except OSError:
+            pass
 
 
 def stop(event, project_root):
@@ -631,7 +642,8 @@ def stop(event, project_root):
     import moda  # noqa: E402
     info = moda.inspect(run)
     if info["complete"]:
-        refresh_usage(run, event)
+        # Kiro CLI hands the hook no transcript and records the turn after the hook: refresh again once it has
+        refresh_usage(run, event, delayed=(Path(project_root) / ".kiro").is_dir() and not (isinstance(event, dict) and event.get("transcript_path")))
         summary = run / "06-assessment/assessment-summary.json"
         try:
             status = json.loads(summary.read_text(encoding="utf-8")).get("status", "")

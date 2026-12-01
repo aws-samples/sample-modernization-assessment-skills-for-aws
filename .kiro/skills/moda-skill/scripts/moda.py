@@ -12,6 +12,7 @@ the entry skill never keeps state of its own.
 import argparse
 from datetime import datetime, timezone
 import json
+import hashlib
 from pathlib import Path
 import re
 import sys
@@ -216,11 +217,16 @@ def inspect(run):
         stages.append({"stage": name, "meaning": meaning, "state": state, "present": present,
                        "missing": [f for f in files if f not in present]})
     report = run / "06-assessment/assessment-summary.json"
-    status = None
+    status, edited = None, False
     if report.is_file():
         try:
-            status = json.loads(report.read_text(encoding="utf-8")).get("status")
-        except ValueError:
+            summary = json.loads(report.read_text(encoding="utf-8"))
+            status = summary.get("status")
+            html = run / "06-assessment/assessment.html"
+            if summary.get("report_sha256") and html.is_file():
+                text = re.sub(r"<!--moda-usage-->.*?<!--/moda-usage-->", "<!--moda-usage--><!--/moda-usage-->", html.read_text(encoding="utf-8"), flags=re.S)
+                edited = hashlib.sha256(text.encode("utf-8")).hexdigest() != summary["report_sha256"]
+        except (ValueError, OSError):
             status = "unreadable"
     localized = sorted(str(d.relative_to(run) / "assessment.html") for d in run.glob("06-assessment-*") if (d / "assessment.html").is_file())
     language = "en"
@@ -235,11 +241,15 @@ def inspect(run):
     return {"run_dir": str(run), "workload": run.parent.name, "run_id": run.name, "localized_reports": localized, "specialists": specialists,
             "language": language, "deliverable": deliverable if (run / deliverable).is_file() else None,
             "modified": datetime.fromtimestamp(run.stat().st_mtime, tz=timezone.utc).isoformat(timespec="minutes"),
-            "stages": stages, "next_stage": next_stage, "complete": next_stage is None, "report_status": status}
+            "stages": stages, "next_stage": next_stage, "complete": next_stage is None, "report_status": status,
+            "report_edited": edited}
 
 
 def table(info):
     lines = [f"Run {info['workload']}/{info['run_id']}  (modified {info['modified']})", ""]
+    if info.get("report_edited"):
+        lines += ["  warning  06-assessment/assessment.html differs from what assessment_report.py wrote: render it again "
+                  "(the renderer and its inputs) instead of editing the generated file", ""]
     for s in info["stages"]:
         mark = {"done": "done   ", "partial": "partial", "pending": "pending"}[s["state"]]
         lines.append(f"  {mark}  {s['stage']:28} {s['meaning']}")
