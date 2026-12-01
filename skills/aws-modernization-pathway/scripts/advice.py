@@ -563,7 +563,7 @@ def validate_advice(ctx, sid, advice, price_ids):
 
 
 SENTENCE_END = re.compile(r"(?<=[.!?])\s+(?=[A-Z0-9\"'(\[`])")
-MAX_WORDS = 30  # words in one sentence
+MAX_WORDS = 25  # words in one sentence; about 20 is the aim
 # field: (most sentences, most items for a list field or None)
 BUDGET = {"summary": (3, None), "current_state": (2, 6), "current": (1, None), "change": (2, None), "benefit": (2, None),
           "rollback": (2, None), "before_deciding": (2, 3), "alternatives": (2, 2), "not_now.text": (1, 5), "not_now.why": (2, None),

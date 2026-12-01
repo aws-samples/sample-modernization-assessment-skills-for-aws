@@ -84,8 +84,8 @@ is not worth doing today (the evidence against it, or the evidence still missing
 would change your view. The report shows the three side by side, so a reader sees the reason as clearly as a
 recommendation's value. An empty recommendation list with a clear `not_now` is a valid review.
 
-**Keep it short.** The report is read on screen by people who decide; every extra sentence costs attention. No sentence
-runs past 30 words. Sentence budgets: `summary` 3; each `current_state` item 2 (at most six items); `current` 1;
+**Keep it short.** The report is read on screen by people who decide; every extra sentence costs attention. Write short
+active sentences with one claim each, about 20 words; none runs past 25. Sentence budgets: `summary` 3; each `current_state` item 2 (at most six items); `current` 1;
 `change`, `benefit` and `rollback` 2 each; `before_deciding` at most three items and `alternatives` at most two, 2
 sentences each; a `not_now` item's `text` 1 (16 words or fewer), `why` 2, `revisit` 1; a `handoffs` item 2; a title 14
 words. In `candidates.json`, `problem` 2, `rationale` 3 and at most three `prerequisites` of 2 sentences. The validator
@@ -101,8 +101,19 @@ as something to explore with the owner, never as a promised benefit.
 **Numbers and wording.** No amounts in the text: cite `list_prices` ids from `list_price.py` (your own file, with your
 `--id-prefix`); a price for a size still to be measured is an example (`cost_direction: measure_first`). No delivery
 durations or dates you did not read in the evidence (the effort word is the size). No effect percentages without a
-measurement. No superlatives or promotional words. Suggest rather than order: "would", "could", "worth considering";
-The validator refuses these.
+measurement. No superlatives or promotional words. The validator refuses these.
+
+**Plain wording.** The report's labels carry the frame ("Proposed change", "Why it is worth doing", "Not now"), so the
+sentences under them state the fact without hedging:
+
+- `title` and `change` start with the verb: "Add an Aurora reader in us-east-1a to orders-db.", not "An Aurora reader
+  could be worth considering".
+- `benefit` states the effect of the change: "A zone failure promotes the reader; checkout keeps running."
+- `current` may be a short phrase in the words of the evidence: "One writer in us-east-1b, no reader."
+- `before_deciding` names what to confirm: "Agree RTO and RPO with the owner."
+
+Keep "would" or "could" for a real uncertainty (a size still to be measured, a dependency not yet confirmed), and never
+address the reader with "you must".
 
 **Stay in your lane.** One change has one owner. Ownership when domains meet: where a component runs and scales (EC2, ECS,
 EKS, Lambda, the chatbot host) belongs to `containers`; data stores, their availability, backups, credentials and
