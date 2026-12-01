@@ -51,8 +51,9 @@ The helper does not translate; the agent does, in parallel chunks, and the helpe
    python3 "$TOOLKIT_SKILL/scripts/localize_artifacts.py" check --plan "$LOCALIZATION_WORK/ko.plan.json"
    ```
 
-   Translation needs care with numbers and terms, not deep reasoning, and `check` catches every mechanical slip, so the
-   translators run on the small model of each client at low effort. On a measured run, Opus translators cost about
+   Translation needs care with numbers and terms, not deep reasoning, and `check` refuses changed numbers and
+   identifiers, avoided terms, English labels left in place and verb sentence endings, so the translators run on the
+   small model of each client at low effort. On a measured run, Opus translators cost about
    40% of the whole assessment.
 
    | Client | How to start each translator |
