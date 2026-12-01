@@ -13,6 +13,7 @@ import sys
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import report_kit  # noqa: E402  (shared visual report kit, standard library only)
 import iac_fixes  # noqa: E402
+import k8s_rules  # noqa: E402
 import platform_rules  # noqa: E402
 import software  # noqa: E402
 import workload_rules  # noqa: E402
@@ -142,7 +143,11 @@ def load_run_scope(path, inventory):
         raise ValueError("scope.json belongs to another account")
     context = data.get("context") if isinstance(data.get("context"), dict) else {}
     environment = context.get("environment") if context.get("environment") in ("production", "non-production") else "unknown"
-    return {"workload_name": data.get("workload_name"), "environment": environment}
+    out = {"workload_name": data.get("workload_name"), "environment": environment}
+    kubernetes = data.get("kubernetes_inspection") if isinstance(data.get("kubernetes_inspection"), dict) else {}
+    if kubernetes.get("include_namespaces"):
+        out["kubernetes_namespaces"] = [str(n) for n in kubernetes["include_namespaces"]]
+    return out
 
 
 def names(items, limit=5):
@@ -200,8 +205,9 @@ def apply_environment(checks, run_scope):
             check["severity"], check["severity_basis"] = "MEDIUM", NON_PRODUCTION_BASIS
 
 
-def evaluate(inventory, manifest, calls, root=None, scoped=None, run_scope=None, facts=None):
-    """Baseline checks. `facts`, when a dict, receives the software facts (04-review/software.json)."""
+def evaluate(inventory, manifest, calls, root=None, scoped=None, run_scope=None, facts=None, kubernetes_facts=None):
+    """Baseline checks. `facts`, when a dict, receives the software facts (04-review/software.json); `kubernetes_facts` the
+    Kubernetes facts (04-review/kubernetes.json), only when the snapshot holds a Kubernetes export."""
     checks = []
     governance = {"cloudtrail.trail", "iam.account-summary", "s3.account-public-access-block"}
     resources = [r for r in inventory["resources"] if scoped is None or r["id"] in scoped or r["type"] in governance
@@ -383,9 +389,12 @@ def evaluate(inventory, manifest, calls, root=None, scoped=None, run_scope=None,
                                          context={"environment": (run_scope or {}).get("environment"), "inventory": inventory,
                                                   "truncations": manifest.get("truncations") or []})
     platform_rules.evaluate_platform(emit, resources, records, kept)
-    doc = software.evaluate(emit, resources, records, kept)
+    doc = software.evaluate(emit, resources, records, kept, include_namespaces=k8s_rules.include_namespaces(run_scope))
     if facts is not None:
         facts.update(doc)
+    kube = k8s_rules.evaluate(emit, resources, records, kept, run_scope)
+    if kubernetes_facts is not None and kube:
+        kubernetes_facts.update(kube)
     questions = owner_questions([r for r in resources if r["id"] in kept], run_scope)
     for rule, pillar, url in (
         ("OPS_PROCEDURES", "Operational Excellence", WA+"operational-excellence-pillar/welcome.html"),
@@ -743,8 +752,8 @@ def main():
         run_meta = report_kit.load_run_metadata(args.run_metadata)
         scoped = load_scope(args.scope or args.as_is / "scope-resources.json", inventory)
         run_scope = load_run_scope(args.run_scope or args.as_is.parent / "scope.json", inventory)
-        software_doc = {}
-        baseline = evaluate(inventory, manifest, calls, args.as_is, scoped, run_scope, facts=software_doc)
+        software_doc, kubernetes_doc = {}, {}
+        baseline = evaluate(inventory, manifest, calls, args.as_is, scoped, run_scope, facts=software_doc, kubernetes_facts=kubernetes_doc)
         if args.manual:
             manual = json.loads(args.manual.read_text(encoding="utf-8"))
             manual = manual["checks"] if isinstance(manual, dict) else manual
@@ -772,11 +781,16 @@ def main():
                                      "resources": len(inventory["resources"]),
                                      "inventory_sha256": hashlib.sha256((args.as_is / "inventory.json").read_bytes()).hexdigest()},
                   "checks": checks}
+        if kubernetes_doc:
+            result["kubernetes"] = "kubernetes.json"
         (args.output / "findings.json").write_text(json.dumps(result, ensure_ascii=False, indent=2)+"\n", encoding="utf-8")
         (args.output / "scorecard.json").write_text(json.dumps(scores, ensure_ascii=False, indent=2)+"\n", encoding="utf-8")
         software.link_findings(software_doc, checks)
-        for name, value in (("checks.baseline.json", baseline), ("scorecard.baseline.json", baseline_scores),
-                            ("assessment-basis.json", basis), ("software.json", software_doc)):
+        outputs = [("checks.baseline.json", baseline), ("scorecard.baseline.json", baseline_scores),
+                   ("assessment-basis.json", basis), ("software.json", software_doc)]
+        if kubernetes_doc:
+            outputs.append(("kubernetes.json", k8s_rules.link_findings(kubernetes_doc, checks, software_doc)))
+        for name, value in outputs:
             (args.output / name).write_text(json.dumps(value, ensure_ascii=False, indent=2)+"\n", encoding="utf-8")
         render_report(args.output, inventory, manifest, checks, scores, args.diagram, basis, run_meta)
         print(json.dumps({"status": "generated", "checks": len(checks), "counts": dict(Counter(c["status"] for c in checks)),

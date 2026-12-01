@@ -17,6 +17,12 @@ SNS). Read [pathways](../pathways.md) and [message and event-driven options](../
   base image, the container settings (user, privileged, read-only root, health check, secret names in `environment`) and,
   for EKS, add-on versions against the default for the cluster version, upgrade insights and Fargate profiles. The CPU
   column shows x86 compute that `GRAVITON` already lists; treat it as an input, not a finding of its own.
+- Inside an EKS cluster, only when the run imported a Kubernetes export (start option `k8s`; the brief then has a
+  "Kubernetes workloads" section and `K8S_*` findings, which are yours): replicas and PodDisruptionBudgets, readiness and
+  liveness probes, zone spread against the zones the nodes run in, CPU and memory requests and memory limits, HPAs, the
+  security context (privileged, hostPath, host namespaces, root), image tags and registries, LoadBalancer Services and
+  their scheme, NetworkPolicies, API versions of the manifests, node architectures and how the nodes are managed (node
+  group, Karpenter, Auto Mode, Fargate). The vulnerabilities of the images pods run stay with DevOps.
 - Ingress and service-to-service paths: load balancers, listeners, private endpoints, how clients reach the workload.
 - Compute size and generation: previous-generation types, Graviton candidates, Compute Optimizer findings. Sizes without a
   utilisation measurement are `measure_first`.
@@ -36,6 +42,14 @@ SNS). Read [pathways](../pathways.md) and [message and event-driven options](../
 - Managed services: software a host runs that an AWS managed service can take over (ElastiCache or MemoryDB for a cache,
   Amazon MQ or MSK for a broker, OpenSearch Service for search), and Systems Manager Session Manager instead of a bastion
   host. Say what state the host keeps and what the move needs first; keeping the host is a valid answer when nothing fits.
+- Kubernetes workloads, from the export: requests first, because Karpenter and EKS Auto Mode provision nodes from the sum of
+  requests (`K8S_RESOURCE_REQUESTS` before any node-autoscaling move); two or more replicas with a PodDisruptionBudget and
+  zone topology spread for every workload that serves requests (`K8S_SINGLE_REPLICA`, `K8S_DISRUPTION_BUDGET`,
+  `K8S_ZONE_SPREAD`); readiness probes on served containers (`K8S_HEALTH_PROBES`); an HPA where the load varies, after
+  requests are set (`K8S_AUTOSCALING`); non-root users, no privileged pods or hostPath on application workloads and the
+  baseline or restricted Pod Security Standard (`K8S_*` security findings); multi-architecture images (amd64 and arm64)
+  before moving nodes to Graviton, when the node table shows x86 only; ECR pull-through cache for public images; the
+  replacement API versions before the next control plane upgrade (`K8S_REMOVED_API_VERSION`).
 - Serverless: only for event or request units that fit Lambda's limits; a working container service is not a Lambda
   candidate because Lambda exists. Database connection behaviour (no pooling) counts against it.
 - Code modernization with AWS Transform: only when a `RUNTIME_*` or `AWS_SDK_*` finding (or the software table) names the
@@ -52,12 +66,18 @@ SNS). Read [pathways](../pathways.md) and [message and event-driven options](../
 - Recommend messaging products because the catalog lists them; `messaging_options` stay unselected without an async need.
 - Name a runtime version, an end-of-support date or a dependency that is not in the brief; "not visible" in the software
   table means not known, and the gap goes into `before_deciding`.
+- Claim anything about the inside of a Kubernetes cluster (pods, deployments, requests, probes, security contexts, the images
+  pods run, namespaces) without the brief's "Kubernetes workloads" section. Without it the cluster's API was not read;
+  write the export (`k8s_export.sh`, start option `k8s <path>`) into `before_deciding` when it matters.
 
 ## Starting points (open through the AWS Knowledge MCP before citing)
 
 - https://docs.aws.amazon.com/decision-guides/latest/containers-on-aws-how-to-choose/containers-on-aws-how-to-choose.html
 - https://docs.aws.amazon.com/AmazonECS/latest/bestpracticesguide/intro.html
 - https://docs.aws.amazon.com/eks/latest/best-practices/introduction.html
+- https://docs.aws.amazon.com/eks/latest/best-practices/application.html
+- https://docs.aws.amazon.com/eks/latest/best-practices/pod-security.html
+- https://docs.aws.amazon.com/eks/latest/best-practices/karpenter.html
 - https://docs.aws.amazon.com/eks/latest/userguide/automode.html
 - https://docs.aws.amazon.com/lambda/latest/dg/welcome.html
 - https://docs.aws.amazon.com/systems-manager/latest/userguide/session-manager.html

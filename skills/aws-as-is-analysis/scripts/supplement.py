@@ -676,6 +676,9 @@ class Supplement:
                       self.plan("bedrock", "list-guardrails", locator="guardrails defined in region")]
         # Software evidence: Inspector findings and coverage of instances and functions; images follow the task definitions.
         plans += self.software_plans(typed)
+        # Images the pods of an imported Kubernetes export run (03-kubernetes, written before this helper): each ECR image
+        # of this account and region once, like a task definition image, so the in-use repository reads below skip them.
+        plans += self.kubernetes_image_plans(scoped)
         self.scoped, self.roles_seen = scoped, set()
         self.repo_ids = set(phys("AWS::CodeCommit::Repository"))
         for arn in phys("AWS::IAM::Role"):
@@ -731,6 +734,25 @@ class Supplement:
                 part = functions[k:k + 10]
                 plans.append(self.coverage_plan({"lambdaFunctionName": string_filter(*[n for _, n in part])}, [f["id"] for f, _ in part], "Lambda functions"))
         return plans
+
+    def kubernetes_image_plans(self, scoped):
+        """Findings and scan status of the images in the user workloads of RUN/03-kubernetes, when scope.json records the
+        person's Kubernetes inspection and k8s_import.py wrote that directory. Records name the EKS cluster the export is
+        bound to when it is in scope."""
+        folder = getattr(self.args, "kubernetes", None)
+        if folder is None and self.scope.get("kubernetes_inspection") and getattr(self.args, "scope", None):
+            folder = Path(self.args.scope).resolve().parent / "03-kubernetes"
+        if not folder or not (Path(folder) / "kubernetes-manifest.json").is_file():
+            return []
+        spec = importlib.util.spec_from_file_location("supplement_k8s_import", HERE / "k8s_import.py")
+        k8s = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(k8s)
+        meta, document, _ = k8s.verify_dir(folder, self.inventory)
+        bound = (meta.get("binding") or {}).get("resource_id")
+        ids = [bound] if bound and bound in scoped else []
+        include = (self.scope.get("kubernetes_inspection") or {}).get("include_namespaces") or []
+        self.kubernetes_images = sorted(k8s.user_images(document, include))
+        return [p for image in self.kubernetes_images for p in self.image_plans(image, ids)]
 
     def image_plans(self, image, ids):
         """Findings and scan status of one ECR image a task definition runs: Inspector when it scans ECR, otherwise the
@@ -915,6 +937,8 @@ def main():
     parser.add_argument("--max-findings", type=int, default=50, help="Inspector or ECR scan findings kept per resource (most severe first)")
     parser.add_argument("--max-scan-targets", type=int, default=30, help="instances, functions and images whose findings are read, per kind")
     parser.add_argument("--timeout", type=int, default=60)
+    parser.add_argument("--kubernetes", type=Path, help="RUN/03-kubernetes from k8s_import.py (default: next to scope.json when scope.json "
+                                                          "records kubernetes_inspection): plan the reads for the images its pods run")
     args = parser.parse_args()
     shared = load_collect()
     problem = shared.verify_skill_files() or shared.assessment_gate(args.output)

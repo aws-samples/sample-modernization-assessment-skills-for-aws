@@ -100,7 +100,7 @@ artifacts/<workload>/<UTC run id>/
 | 0 | [moda-skill](skills/moda-skill/SKILL.template.md) + [aws-skills-install](skills/aws-skills-install/SKILL.md) | `/moda-skill` 진입점과 하위 명령, 해시 검증을 거친 클라이언트 설치, MCP 설정 |
 | 1 | [aws-cli-setup](skills/aws-cli-setup/SKILL.md) | 계정과 접근 권한 확인 |
 | 2 | [aws-mcp-setup](skills/aws-mcp-setup/SKILL.md) | AWS Knowledge MCP, 함께 쓰는 스킬, 렌더링 도구, 작성 정보 |
-| 3 | [aws-as-is-analysis](skills/aws-as-is-analysis/SKILL.md) | 태그가 붙은 모든 서비스 탐색(Resource Groups Tagging API), 기본 서비스와 새로 발견한 서비스의 인벤토리, 계정 수준 현황(Security Hub, GuardDuty, Config, Inspector, Access Analyzer, Compute Optimizer, Trusted Advisor, Health, Organizations, 서비스별 Cost Explorer 비용), 원본 근거, 템플릿과 소스 코드, 컨테이너와 이미지 정보(태스크 정의, Inspector 또는 ECR 스캔 결과, EKS 인사이트와 애드온 버전, 의존성 매니페스트), 선택 사항인 SSH/SSM 호스트 점검 |
+| 3 | [aws-as-is-analysis](skills/aws-as-is-analysis/SKILL.md) | 태그가 붙은 모든 서비스 탐색(Resource Groups Tagging API), 기본 서비스와 새로 발견한 서비스의 인벤토리, 계정 수준 현황(Security Hub, GuardDuty, Config, Inspector, Access Analyzer, Compute Optimizer, Trusted Advisor, Health, Organizations, 서비스별 Cost Explorer 비용), 원본 근거, 템플릿과 소스 코드, 컨테이너와 이미지 정보(태스크 정의, Inspector 또는 ECR 스캔 결과, EKS 인사이트와 애드온 버전, 의존성 매니페스트), 선택 사항인 SSH/SSM 호스트 점검, 선택 사항인 Kubernetes 내보내기(`k8s`) |
 | 4 | [aws-architecture-review](skills/aws-architecture-review/SKILL.md) | 6개 영역 점검(엔진·Kubernetes·런타임·OS 지원 종료일, 이전 세대 인스턴스 유형, Classic Load Balancer, 시작 구성, 상용 라이선스, 스택 드리프트 같은 수명 주기 점검과 Flow Logs·CloudFront·ACM 같은 경계 구간 점검, 수정 버전이 있는 취약 패키지·컨테이너 설정·런타임과 AWS SDK 지원 종료 같은 소프트웨어 점검 포함), 등급, AWS 스타일의 현재 구성 다이어그램 |
 | 5 | [aws-modernization-pathway](skills/aws-modernization-pathway/SKILL.md) | 다섯 Specialist SA Agent의 검토와 다이어그램, 일곱 가지 현대화 방향과 두 가지 기반 역량, AI·관측성·메시징 서비스 적합성, 종합 목표 다이어그램, 통합 보고서 |
 
@@ -208,7 +208,9 @@ moda-skill doctor
 - **읽기 전용 가드**는 `aws` 명령이 실행되기 전에 검사해서, describe, list, get 같은 메타데이터 조회가 아니면 실행을
   막습니다. `get-secret-value`나 `s3api get-object`처럼 데이터 내용을 읽는 호출도 막습니다. `bash -c`, `eval`, `xargs`,
   `sudo`, 명령 치환 안에 들어 있는 호출까지 확인하고, AWS를 호출하는 Python·Node.js·PowerShell 인라인 코드는 실행하지
-  않으며, `ssm send-command`는 호스트 점검에 쓰는 `AWS-RunShellScript` 문서일 때만 허용합니다. Kiro에서는 내장 도구인
+  않으며, `ssm send-command`는 호스트 점검에 쓰는 `AWS-RunShellScript` 문서일 때만 허용합니다(평가 중에는
+  `inspect_host.py`만 고정 프로브로 보냅니다). 평가 중에는 에이전트가 직접 실행하는 `kubectl`, `helm`, `eksctl`과
+  `~/.kube` 읽기도 막습니다. Kiro에서는 내장 도구인
   `use_aws`도 같은 기준으로 검사합니다. 가드가 있으면 읽기 전용 원칙이 에이전트에 대한 지시에만 머물지 않고 훅으로
   실제로 지켜집니다.
 - **진행 확인 훅(stop gate)**은 아직 끝나지 않은 단계가 있거나 보고서가 초안 상태이면 에이전트에게 작업을 이어가도록
@@ -259,7 +261,7 @@ moda-skill doctor
 |---|---|
 | `/moda-skill` | 현재 실행 상태와 다음 단계 |
 | `/moda-skill prepare` | 클라이언트 안에서 스킬, MCP 서버, 보조 스킬을 설치하거나 점검 |
-| `/moda-skill start [opts]` | `profile <p> region <r> account <12 digits> workload <n> stack <s> \| tag K=V \| account-wide ssm <i-...> \| no-ssm lang ko\|en use defaults write-ok "<reason>"` |
+| `/moda-skill start [opts]` | `profile <p> region <r> account <12 digits> workload <n> stack <s> \| tag K=V \| account-wide ssm <i-...> \| no-ssm k8s <export.json> \| k8s (with ssm) lang ko\|en use defaults write-ok "<reason>"` |
 | `/moda-skill status` / `resume` | 단계별 진행 상황 확인 / 끝나지 않은 첫 단계부터 이어서 진행 |
 | `/moda-skill report` | 최근 실행의 `06-assessment`를 다시 렌더링 |
 | `/moda-skill doctor` / `version` / `help` | 환경 점검 / 설치 버전 확인 / 이 표 보기 |
@@ -340,6 +342,24 @@ aws --profile assessment sts get-caller-identity     # Arn ends in assumed-role/
 그다음 에이전트에게 `profile assessment`를 사용하라고 알려 주시면 됩니다. 호스트 점검을 하려면 대상 인스턴스에 SSM
 Agent와 `AmazonSSMManagedInstanceCore` 정책이 연결된 인스턴스 프로파일도 있어야 합니다. 특정 인스턴스로만 제한하려면
 `HostInspectionViaSsm`의 `Resource`를 `AWS-RunShellScript` 문서 ARN과 해당 인스턴스 ARN으로 바꿔 주세요.
+
+**Kubernetes 점검(선택 사항).** 위 역할에는 Kubernetes 접근 권한이 없습니다. 툴킷은 EKS 액세스 항목을 만들지 않고 토큰도
+발급하지 않으며(`eks get-token`은 계속 차단), 평가 중에는 에이전트가 직접 실행하는 `kubectl`, `helm`, `eksctl`을 가드가
+거부합니다. 시작 옵션 `k8s`가 없으면 검토는 AWS API로 보이는 EKS 정보만 사용합니다. 옵션을 주면 Kubernetes 객체는 다음
+두 가지 읽기 전용 경로 중 하나로만 들어옵니다.
+
+- `k8s <export.json>`: 본인의 kubectl 권한으로 `sh skills/aws-as-is-analysis/scripts/k8s_export.sh --output moda-k8s-export.json`
+  (또는 `k8s_export.ps1`)을 실행하고 그 파일을 넘겨 주세요. 스크립트가 파일을 쓰기 전에 Python 3로 정리하므로, 파일에는
+  환경변수 값, 명령줄, managedFields가 남지 않습니다. 스크립트는 `kubectl version`, 현재 컨텍스트의 API 서버 URL,
+  그리고 네임스페이스, Deployment, StatefulSet, DaemonSet, ReplicaSet, 파드, Service, Ingress, HPA, PDB, NetworkPolicy,
+  ResourceQuota, LimitRange, ServiceAccount, 노드에 대한 `kubectl get -A -o json`만 실행합니다.
+- `k8s`와 `ssm <instance-id>`를 함께 지정: 같은 고정 내보내기를 SSM Run Command로 해당 호스트에서 실행합니다(예: 프라이빗
+  엔드포인트 클러스터에 접근하는 배스천). 이때 호스트가 가진 Kubernetes 자격 증명으로 읽기 전용 `kubectl get`을 실행한다는
+  점을 범위 확인 단계에서 안내하고 동의를 받은 뒤에만 실행합니다.
+
+Secret과 ConfigMap은 요청하지 않습니다. 저장하기 전에(두 번째 경로에서는 호스트에서) 컨테이너 환경 변수 값,
+`managedFields`, last-applied 주석, 긴 주석, `data` 필드를 모두 지우고, Secret이나 데이터가 든 ConfigMap이 있는 파일은
+거부합니다. 평가가 끝나면 내보낸 파일은 삭제해 주세요.
 
 권한이 없어 거부된 호출이 있어도 평가는 계속됩니다. 수집기는 `access_denied`로 기록하고, 관련 점검은 UNKNOWN으로
 처리되며, 보고서에도 그 사실이 표시됩니다. 다만 STS로 확인한 계정이 지정한 계정과 다르면 평가를 중단합니다. 자격

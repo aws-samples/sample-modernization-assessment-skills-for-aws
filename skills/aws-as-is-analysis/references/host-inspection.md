@@ -45,6 +45,35 @@ python3 "$SKILL_DIR/scripts/inspect_host.py" --transport ssh --host 10.0.1.10 --
 
 Omit AWS options/instance ID for non-EC2 SSH. Never pass key contents. Verify unknown host keys through a trusted independent channel; do not disable checks, accept new keys automatically or blindly trust ssh-keyscan. SSH aliases/config/ProxyCommand are disabled; use the actual address matching EC2 metadata.
 
+## Kubernetes export through host inspection (start options `k8s` and `ssm`)
+
+When the scope records `kubernetes_inspection` with `mode: host` for an instance that host inspection also covers (the
+typical case is a bastion that reaches a private-endpoint EKS cluster), `--kubernetes` sends `_k8s_probe.py` instead of
+the metadata probe, through the same `AWS-RunShellScript` document, compressed the same way. On the host it runs only
+`kubectl version -o json`, `kubectl config view --minify -o jsonpath={.clusters[0].cluster.server}` and
+`kubectl get <kind> -o json` (`-A` for namespaced kinds) for namespaces, deployments, statefulsets, daemonsets,
+replicasets, pods, services, ingresses, horizontalpodautoscalers, poddisruptionbudgets, networkpolicies, resourcequotas,
+limitranges, serviceaccounts and nodes, with the host's existing kubectl access. It never requests Secrets or ConfigMaps.
+The sanitizing rules of the import (data contract, "Optional Kubernetes evidence") run on the host, so environment values,
+managedFields and the last-applied annotation never leave it; the result returns as one compressed envelope and pods of one
+controller are cut to five, then one, when the envelope would pass SSM's inline output limit (a larger cluster needs the
+import mode).
+
+```bash
+python3 "$SKILL_DIR/scripts/inspect_host.py" --transport ssm --kubernetes [--kubeconfig /home/ec2-user/.kube/config] \
+  --profile assessment --expected-account 123456789012 --region ap-northeast-2 --instance-id i-0123456789abcdef0 \
+  --execute --output "$RUN_DIR/03-kubernetes-host/i-0123456789abcdef0"
+python3 "$SKILL_DIR/scripts/k8s_import.py" --scope "$RUN_DIR/scope.json" --as-is "$RUN_DIR/03-as-is" \
+  --from-host "$RUN_DIR/03-kubernetes-host/i-0123456789abcdef0" --output "$RUN_DIR/03-kubernetes"
+```
+
+`--kubernetes` refuses SSH, application roots, and an instance the scope did not confirm for it
+(`kubernetes_host_inspection_not_confirmed_for_this_instance`). SSM runs as root: pass `--kubeconfig` when the kubeconfig
+belongs to another user (HOME is then that user's home, so an exec plugin such as `aws eks get-token` finds its
+configuration); `--kube-context` picks a context other than the current one. `executionTimeout` is 90 seconds. The cluster's
+audit log records the reads under the host's Kubernetes identity. Run it right after `collect.py`, before `supplement.py`,
+so the images the pods run get their Inspector or ECR reads.
+
 ## Limits and failures
 
 Scan at most 500 processes and return 50; return 30 services/containers each, inspect eight app roots, cap each manifest at 64 KiB and JSON at roughly 20 KB. Preserve permission limitations, exited/changed processes, parser gaps and truncation. Missing systemd/Docker access is not proof of absence or safety.

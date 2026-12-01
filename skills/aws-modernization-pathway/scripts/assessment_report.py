@@ -717,7 +717,7 @@ def ref_links(refs, finding_ids):
     for r in refs or []:
         if r in finding_ids:
             out.append(f'<a href="#{kit.esc(r)}">{kit.esc(r)}</a>')
-        elif re.fullmatch(r"[esh]\d{4,}", r):
+        elif re.fullmatch(r"[eshk]\d{4,}", r):
             out.append(f'<a href="#ev-{kit.esc(r)}">{kit.esc(r)}</a>')
         else:
             out.append(f'<code>{kit.esc(r.split(":")[-1].split("/")[-1])}</code>')
@@ -1071,14 +1071,14 @@ def evidence_index(manifest, checks, screener, specialists=None):
     calls = {c["id"]: c for c in manifest.get("calls", [])}
     used = {}
     for c in checks + screener:
-        cited = list(c.get("evidence_ids", []) or []) + re.findall(r"\b([esh]\d{4,})\b", f"{c.get('observation', '')} {c.get('recommendation', '')}")
+        cited = list(c.get("evidence_ids", []) or []) + re.findall(r"\b([eshk]\d{4,})\b", f"{c.get('observation', '')} {c.get('recommendation', '')}")
         for e in dict.fromkeys(cited):  # IDs quoted in the text of a manual check are evidence too
             used.setdefault(e, []).append(c["id"])
     for sp in specialists or []:
         items = [("current", i) for i in sp.get("current_state") or []] + [("rec", r) for r in sp.get("recommendations") or []] + [("later", i) for i in sp.get("not_now") or []]
         for _, item in items:
             for ref in item.get("refs") or []:
-                if re.fullmatch(r"[esh]\d{4,}", ref) and sp["specialist"] not in used.setdefault(ref, []):
+                if re.fullmatch(r"[eshk]\d{4,}", ref) and sp["specialist"] not in used.setdefault(ref, []):
                     used[ref].append(sp["specialist"])
     rows = []
     for eid in sorted(used, key=lambda x: (x[0], int(x[1:]) if x[1:].isdigit() else 0)):
@@ -1090,7 +1090,11 @@ def evidence_index(manifest, checks, screener, specialists=None):
         target = " ".join(str(a) for a in args if not str(a).startswith("--")) or ("account/region" if not args else " ".join(str(a) for a in args))
         if call.get("provenance") and call["provenance"].get("locator"):
             target = (target + " · " if target != "account/region" else "") + str(call["provenance"]["locator"])
-        rows.append({"id": eid, "what": f"aws {call.get('service')} {call.get('operation')}", "target": target[:160],
+        what = f"aws {call.get('service')} {call.get('operation')}"
+        if call.get("service") == "kubernetes":  # the sanitized export, from the person (import) or a host's kubectl (host)
+            what = f"kubectl get (Kubernetes export, {(call.get('kubernetes') or {}).get('source') or (args[:1] or ['import'])[0]})"
+            target = " ".join(str(a) for a in args[1:]) or "cluster"
+        rows.append({"id": eid, "what": what, "target": target[:160],
                      "kind": EVIDENCE_KIND_LABEL.get(call.get("evidence_kind"), str(call.get("evidence_kind"))),
                      "when": str(call.get("collected_at") or "")[:16].replace("T", " "), "status": call.get("status", "-"),
                      "findings": used[eid], "raw": call.get("raw_path") or "-"})
@@ -1761,7 +1765,7 @@ def resource_mix_html(inventory, scope_ids):
 
 
 SOFTWARE_KIND = {"ecs.service": "ECS service", "lambda.function": "Lambda function", "ec2.instance": "EC2 instance",
-                 "eks.cluster": "EKS cluster", "source": "Source repository"}
+                 "eks.cluster": "EKS cluster", "source": "Source repository", "k8s.image": "Kubernetes image"}
 SCAN_SOURCE = {"inspector": "Amazon Inspector", "ecr_basic": "ECR basic scanning", "none": "none", "unknown": "not read"}
 
 
@@ -1840,6 +1844,85 @@ def software_markdown(doc, by_id):
         v = r["vulns"]
         vulns = f"{v['c']}{v['more']} / {v['h']}{v['more']} / {v['m']}{v['more']}, {v['fix']} with a fix" if v else "-"
         out.append(f"| {r['component']} | {runtime} | `{r['image']}` | {r['dependencies']} | {vulns} | {r['scan']} | {', '.join(r['findings']) or '-'} |".replace("\n", " "))
+    return out + [""]
+
+
+def load_kubernetes(run, findings):
+    """04-review/kubernetes.json, which the review writes only when the run imported a Kubernetes export; None otherwise."""
+    name = findings.get("kubernetes")
+    path = run / "04-review" / str(name) if name else None
+    try:
+        return read_json(path) if path and path.is_file() else None
+    except ValueError:
+        return None
+
+
+KUBE_ROWS = 40
+
+
+def kubernetes_rows(doc, by_id):
+    """One row per user workload: replicas, images, requests and limits, probes, HPA/PDB, the source of the export and the
+    open findings that name it (failed first)."""
+    rows = []
+    for export in (doc or {}).get("exports") or []:
+        for w in export.get("workloads") or []:
+            probes = ("readiness and liveness" if not w.get("readiness_missing") and not w.get("liveness_missing") else
+                      "none" if len(w.get("readiness_missing") or []) == w.get("containers") and len(w.get("liveness_missing") or []) == w.get("containers") else
+                      "no readiness" if w.get("readiness_missing") and not w.get("liveness_missing") else
+                      "no liveness" if w.get("liveness_missing") and not w.get("readiness_missing") else "partial")
+            scaling = [f"HPA {w['hpa_min'] or 1}-{w['hpa_max']}" if w.get("hpa") else "", "PDB" if w.get("pdb") else ""]
+            ids = sorted([i for i in w.get("finding_ids") or [] if (by_id.get(i) or {}).get("status") in ("FAIL", "WARN")],
+                         key=lambda i: (by_id[i]["status"] != "FAIL", i))
+            images = [str(i).rsplit("/", 1)[-1] if ".dkr.ecr." in str(i) else str(i) for i in w.get("images") or []]
+            rows.append({"workload": f"{w['namespace']}/{w['name']}", "kind": w["kind"],
+                         "replicas": f"{w.get('ready', 0)}/{w['desired'] if w.get('desired') is not None else '-'}",
+                         "images": images, "requests": w.get("requests") or "-", "limits": w.get("memory_limits") or "-", "probes": probes,
+                         "scaling": " · ".join(x for x in scaling if x) or "-", "source": export.get("source") or "import", "findings": ids[:5],
+                         "short": (w.get("ready") or 0) < (w.get("desired") or 0)})
+    return rows
+
+
+def kubernetes_html(doc, by_id):
+    rows = kubernetes_rows(doc, by_id)
+    if not rows:
+        return ""
+    colour = {"all": kit.STATUS["PASS"][1], "some": kit.STATUS["WARN"][1], "none": kit.STATUS["FAIL"][1]}
+    body = []
+    for r in rows[:KUBE_ROWS]:
+        images = "<br>".join(f"<code>{kit.esc(i)}</code>" for i in r["images"][:2]) + (f'<div class="small">+{len(r["images"]) - 2} more</div>' if len(r["images"]) > 2 else "")
+        links = " ".join(f'<a href="#{kit.esc(i)}">{kit.esc(i)}</a>' for i in r["findings"]) or "-"
+        replicas = kit.chip(r["replicas"], kit.STATUS["WARN"][1]) if r["short"] else kit.esc(r["replicas"])
+        body.append(f'<tr><td>{kit.esc(r["workload"])}</td><td class="small">{kit.esc(r["kind"])}</td><td>{replicas}</td><td class="small">{images or "-"}</td>'
+                    f'<td class="small">requests {kit.chip(r["requests"], colour.get(r["requests"], kit.MUTED))}<br>memory limits {kit.chip(r["limits"], colour.get(r["limits"], kit.MUTED))}</td>'
+                    f'<td class="small">{kit.esc(r["probes"])}</td><td class="small">{kit.esc(r["scaling"])}</td><td class="small">{kit.esc(r["source"])}</td><td class="small">{links}</td></tr>')
+    more = f'<p class="small">{len(rows) - KUBE_ROWS} more workloads are listed in 04-review/kubernetes.json.</p>' if len(rows) > KUBE_ROWS else ""
+    notes = []
+    for export in doc.get("exports") or []:
+        nodes = export.get("nodes") or {}
+        zones = ", ".join(nodes.get("zones") or {}) or "zones not labelled"
+        arch = ", ".join(f"{k} {v}" for k, v in (nodes.get("architectures") or {}).items()) or "-"
+        skipped = ", ".join(export.get("skipped_namespaces") or []) or "none"
+        notes.append(f"{export['cluster']['label']}: Kubernetes {export.get('kube_version') or 'version unknown'}, {nodes.get('count', 0)} nodes in {zones} ({arch}), "
+                     f"exported {str(export.get('exported_at') or 'at an unrecorded time')[:16].replace('T', ' ')}, source {export.get('source')} (evidence {export.get('evidence_id')}); "
+                     f"namespaces not judged: {skipped}" + (f"; not readable: {', '.join(export.get('unreadable'))}" if export.get("unreadable") else "") + ".")
+    return (f'<div class="chart-card" id="kubernetes"><h3>Kubernetes workloads</h3><p class="small">User workloads from the sanitized Kubernetes export '
+            f'(kubectl get, read-only; Secrets, ConfigMap data and environment values were never stored). {kit.esc(" ".join(notes))} '
+            f'Replicas are ready / desired; requests and memory limits count every container (all / some / none).</p>'
+            f'<table class="software-table"><thead><tr><th>Namespace / workload</th><th>Kind</th><th>Replicas</th><th>Images</th><th>Requests / limits</th>'
+            f'<th>Probes</th><th>HPA / PDB</th><th>Source</th><th>Findings</th></tr></thead><tbody>{"".join(body)}</tbody></table>{more}</div>')
+
+
+def kubernetes_markdown(doc, by_id):
+    rows = kubernetes_rows(doc, by_id)
+    if not rows:
+        return []
+    out = ["### Kubernetes workloads", "", "| Namespace / workload | Kind | Replicas (ready / desired) | Images | Requests / memory limits | Probes | HPA / PDB | Source | Findings |",
+           "|---|---|---|---|---|---|---|---|---|"]
+    for r in rows[:KUBE_ROWS]:
+        out.append(f"| {r['workload']} | {r['kind']} | {r['replicas']} | {', '.join(r['images'][:2]) or '-'} | {r['requests']} / {r['limits']} | {r['probes']} | "
+                   f"{r['scaling']} | {r['source']} | {', '.join(r['findings']) or '-'} |".replace("\n", " "))
+    if len(rows) > KUBE_ROWS:
+        out.append(f"\n{len(rows) - KUBE_ROWS} more workloads are listed in 04-review/kubernetes.json.")
     return out + [""]
 
 
@@ -2110,6 +2193,7 @@ def render(args):
             raise ValueError(f"input {key} mismatch between stages")
     checks = findings["checks"]; pathways = pathways_doc["candidates"]
     software_doc = load_software(run, findings)
+    kubernetes_doc = load_kubernetes(run, findings)
     KNOWN_USERS.clear()
     KNOWN_USERS.update(iam_user_names(inventory, findings))
     BENEFITS["result"] = None
@@ -2205,7 +2289,7 @@ def render(args):
         f'<section id="how-produced" class="sub"><h3>How this report was produced</h3><p class="small">{kit.esc(USAGE_SENTENCE)}</p>{kit.usage_block_html(run_meta)}</section>')
     pages["p-asis"] = (
         f'<h2>2 · AS-IS architecture</h2><p class="lead">{kit.esc(scope_text)}</p>{as_is_block}{collection}{resource_mix_html(inventory, scope_ids)}'
-        f'{software_html(software_doc, by_id)}')
+        f'{software_html(software_doc, by_id)}{kubernetes_html(kubernetes_doc, by_id)}')
     pages["p-pillars"] = (
         f'<h2>3 · Recommendations by Well-Architected pillar</h2><p class="lead">{kit.esc(worst_text)} Each pillar shows its grade, the key issues that belong to it '
         f'with the suggestion, and the failed and warned checks that drive the grade. Fix first = a high-severity item; Needs work = failures or several warnings; '
@@ -2267,6 +2351,7 @@ def render(args):
            f"Evidence: {manifest['coverage'].get('ok', 0)} successful read-only queries, collection status {manifest['status']}, {len(inventory['resources'])} resources. "
            "Host internals, database contents, traffic and cost were not collected.", ""]
     md += software_markdown(software_doc, by_id)
+    md += kubernetes_markdown(kubernetes_doc, by_id)
     md += ["## 3. Recommendations by Well-Architected pillar", ""]
     by_pillar = defaultdict(list)
     for n, i in enumerate(issues, 1):

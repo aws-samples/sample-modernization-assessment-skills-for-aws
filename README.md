@@ -113,7 +113,7 @@ translated once at the end into `06-assessment-ko/`, and the English report stay
 | 0 | [moda-skill](skills/moda-skill/SKILL.template.md) + [aws-skills-install](skills/aws-skills-install/SKILL.md) | The `/moda-skill` entry point and its subcommands; installation into the client with hash checks; MCP configuration |
 | 1 | [aws-cli-setup](skills/aws-cli-setup/SKILL.md) | Verified account and access |
 | 2 | [aws-mcp-setup](skills/aws-mcp-setup/SKILL.md) | AWS Knowledge MCP, companion skills, rendering tools, run metadata |
-| 3 | [aws-as-is-analysis](skills/aws-as-is-analysis/SKILL.md) | Discovery of every tagged service (Resource Groups Tagging API), inventory of the default and discovered services, account posture (Security Hub, GuardDuty, Config, Inspector, Access Analyzer, Compute Optimizer, Trusted Advisor, Health, Organizations, Cost Explorer spend by service), raw evidence, templates and source, container and image facts (task definitions, Inspector or ECR scan findings, EKS insights and add-on versions, dependency manifests), optional SSH/SSM host inspection |
+| 3 | [aws-as-is-analysis](skills/aws-as-is-analysis/SKILL.md) | Discovery of every tagged service (Resource Groups Tagging API), inventory of the default and discovered services, account posture (Security Hub, GuardDuty, Config, Inspector, Access Analyzer, Compute Optimizer, Trusted Advisor, Health, Organizations, Cost Explorer spend by service), raw evidence, templates and source, container and image facts (task definitions, Inspector or ECR scan findings, EKS insights and add-on versions, dependency manifests), optional SSH/SSM host inspection, optional Kubernetes export (`k8s`) |
 | 4 | [aws-architecture-review](skills/aws-architecture-review/SKILL.md) | Findings for the six pillars, including lifecycle checks (engine, Kubernetes, runtime and OS support dates, previous-generation instance types, Classic Load Balancers, launch configurations, commercial licenses, stack drift) and edge checks (flow logs, CloudFront, ACM), software checks (vulnerable packages with fixed versions, container settings, runtime and AWS SDK support); grades; current-state diagram in AWS style |
 | 5 | [aws-modernization-pathway](skills/aws-modernization-pathway/SKILL.md) | Five Specialist SA Agent reviews with diagrams, the seven directions and two foundations, fit for AI, observability and messaging services, the combined target diagram, and the unified report |
 
@@ -230,7 +230,9 @@ modified.
   `s3api get-object` are blocked as well. The guard also checks calls inside `bash -c`, `eval`,
   `xargs`, `sudo` and command substitutions, rejects inline Python, Node.js or PowerShell code
   that calls AWS, and allows `ssm send-command` only with the `AWS-RunShellScript` document that
-  host inspection uses. In Kiro it also checks the built-in `use_aws` tool. With the guard in
+  host inspection uses (during a run only `inspect_host.py` sends it, with its fixed probe). During
+  a run it also refuses `kubectl`, `helm` and `eksctl` run by the agent and reads of `~/.kube`.
+  In Kiro it also checks the built-in `use_aws` tool. With the guard in
   place, read-only access is enforced by the hook rather than left to the agent's instructions.
 - A **stop gate** asks the agent to continue while a run still has unfinished stages or a draft
   report. After the turn that finishes a run, it also re-reads the AI tool's usage so the report
@@ -286,7 +288,7 @@ report. The other subcommands:
 |---|---|
 | `/moda-skill` | Shows the current run and the next step |
 | `/moda-skill prepare` | Installs or checks the skills, the MCP server and the companion skills from inside the client |
-| `/moda-skill start [opts]` | `profile <p> region <r> account <12 digits> workload <n> stack <s> \| tag K=V \| account-wide ssm <i-...> \| no-ssm lang ko\|en use defaults write-ok "<reason>"` |
+| `/moda-skill start [opts]` | `profile <p> region <r> account <12 digits> workload <n> stack <s> \| tag K=V \| account-wide ssm <i-...> \| no-ssm k8s <export.json> \| k8s (with ssm) lang ko\|en use defaults write-ok "<reason>"` |
 | `/moda-skill status` / `resume` | Shows progress by stage / continues from the first incomplete stage |
 | `/moda-skill report` | Renders `06-assessment` again for the latest run |
 | `/moda-skill doctor` / `version` / `help` | Runs the checks / shows the installed version / shows this table |
@@ -375,6 +377,24 @@ Then tell the agent to use `profile assessment`. Host inspection also needs the 
 instance profile with `AmazonSSMManagedInstanceCore` on the instances you inspect. To limit it to
 specific instances, set the `Resource` of `HostInspectionViaSsm` to the `AWS-RunShellScript`
 document ARN and those instance ARNs.
+
+**Kubernetes inspection (optional).** The role above gets no Kubernetes access: the toolkit creates no EKS access entry,
+generates no token (`eks get-token` stays blocked) and the guard refuses `kubectl`, `helm` and `eksctl` from the agent
+during a run. Without the start option `k8s` the review sees EKS only through the AWS API. With it, the Kubernetes objects
+come from one of two read-only paths:
+
+- `k8s <export.json>`: you run `sh skills/aws-as-is-analysis/scripts/k8s_export.sh --output moda-k8s-export.json` (or
+  `k8s_export.ps1`) with your own kubectl access and give the file. The script sanitizes with Python 3 before it writes, so
+  the file holds no environment values, command lines or managedFields. It runs `kubectl version`, reads the API server URL of
+  the current context and runs `kubectl get -A -o json` for namespaces, Deployments, StatefulSets, DaemonSets, ReplicaSets,
+  pods, Services, Ingresses, HPAs, PDBs, NetworkPolicies, ResourceQuotas, LimitRanges, ServiceAccounts and nodes.
+- `k8s` together with `ssm <instance-id>`: the same fixed export runs on that host through SSM Run Command with the host's
+  existing kubectl access (for example a bastion that reaches a private-endpoint cluster), after you confirm in the scope
+  interview that the host's Kubernetes credentials are used for read-only `kubectl get`.
+
+Secrets and ConfigMaps are never requested. Before anything is stored (on the host, in the second case) the importer
+removes container environment values, `managedFields`, the last-applied annotation, long annotations and any `data`
+fields, and refuses a file that holds a Secret or a ConfigMap with data. Delete your export file when the assessment is done.
 
 A denied call does not stop the run. The collector records `access_denied`, the related checks
 become UNKNOWN, and the report notes it. An account mismatch is different: the run stops when

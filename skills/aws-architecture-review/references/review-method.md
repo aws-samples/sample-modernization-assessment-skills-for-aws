@@ -50,6 +50,38 @@ these rules carry `subject` (".NET Framework 4.8 in billing-api"), which the nex
 x86 tasks and nodes stay data (`platform.cpu_architecture`) for the containers specialist; `GRAVITON` already lists them,
 so no failing finding is added. Mutable image tags stay with `IMAGE_TAG_TRACEABILITY` and `ECR_TAG_IMMUTABILITY`.
 
+## Kubernetes checks (`k8s_rules.py`)
+
+Only when the snapshot holds a Kubernetes export (evidence `k0001`, service `kubernetes`, imported with the start option
+`k8s`; see the [data contract](../../aws-as-is-analysis/references/data-contract.md#optional-kubernetes-evidence-k8s_importpy)).
+User workloads are Deployments, StatefulSets, DaemonSets and pods without a controller outside kube-system, kube-public,
+kube-node-lease and the add-on namespaces (amazon-cloudwatch, aws-observability, amazon-guardduty,
+amazon-network-flow-monitor, karpenter, cert-manager, gatekeeper-system, kyverno) unless scope.json lists them in
+`kubernetes_inspection.include_namespaces`. Each rule yields one check per cluster (`resource_id` the bound EKS cluster,
+`target` "Kubernetes workloads in <cluster>"), naming the workloads it concerns in the observation; `04-review/kubernetes.json`
+lists per workload the facts and the findings that name it. A kind the export could not read makes the rules that need it
+UNKNOWN. Each check cites `k0001` and an EKS best-practices or Kubernetes documentation page. The images the workloads run
+are software components of kind `k8s.image` (above), so their vulnerabilities and runtimes use the software rules.
+
+| Rule | Pillar | Status and severity |
+|---|---|---|
+| `K8S_SINGLE_REPLICA` | Reliability | WARN MEDIUM: a Deployment or StatefulSet with one replica and no HPA minimum above one; PASS. |
+| `K8S_DISRUPTION_BUDGET` | Reliability | WARN LOW: a multi-replica Deployment or StatefulSet no PodDisruptionBudget selects; PASS; UNKNOWN when PDBs were not readable. |
+| `K8S_HEALTH_PROBES` | Reliability | WARN MEDIUM: a container of a workload behind a Service has no readiness probe; WARN LOW: other containers without readiness or liveness probes; PASS. |
+| `K8S_ZONE_SPREAD` | Reliability | WARN LOW: a multi-replica workload without zone topology spread or zone anti-affinity while the nodes span several zones; PASS; NOT_APPLICABLE when all nodes are in one zone. |
+| `K8S_RESOURCE_REQUESTS` | Cost Optimization (related Performance Efficiency) | WARN MEDIUM: containers without CPU or memory requests, counting limits and LimitRange defaults as the API server applies them; PASS. |
+| `K8S_MEMORY_LIMITS` | Performance Efficiency (related Reliability) | WARN LOW: containers without a memory limit; PASS. |
+| `K8S_AUTOSCALING` | Performance Efficiency (related Cost Optimization) | WARN LOW: a multi-replica Deployment or StatefulSet no HPA targets (an input for the specialist); PASS; UNKNOWN when HPAs were not readable. |
+| `K8S_PRIVILEGED_CONTAINER` | Security | FAIL HIGH: a privileged container or a hostPath volume in a user workload; PASS. |
+| `K8S_HOST_NAMESPACE` | Security | WARN MEDIUM: hostNetwork, hostPID or hostIPC; PASS. |
+| `K8S_PRIVILEGE_ESCALATION` | Security | WARN MEDIUM: allowPrivilegeEscalation set to true; PASS. |
+| `K8S_RUN_AS_NON_ROOT` | Security | WARN MEDIUM: runAsUser 0 or runAsNonRoot false; WARN LOW: neither runAsNonRoot nor a non-zero runAsUser set; PASS. |
+| `K8S_IMAGE_TAG` | Security | WARN LOW: images referenced by `latest` or without a tag or digest; PASS. |
+| `K8S_IMAGE_REGISTRY` | Security | WARN LOW: images from public registries outside Amazon ECR (Docker Hub, Quay, GitHub, registry.k8s.io, ...); ECR Public and private registries pass. |
+| `K8S_LOAD_BALANCER_SCHEME` | Security | WARN MEDIUM: a LoadBalancer Service that is internet-facing (scheme annotation, or the matching load balancer's Scheme in the inventory) or has no internal annotation; PASS when all are internal. |
+| `K8S_NETWORK_POLICY` | Security | WARN LOW: a namespace with user workloads and no NetworkPolicy; PASS; UNKNOWN when NetworkPolicies were not readable. |
+| `K8S_REMOVED_API_VERSION` | Operational Excellence | WARN MEDIUM: objects whose last kubectl apply or served apiVersion is not served in the cluster's next minor version (`kubernetes_removed_apis` in `assets/lifecycle-tables.json`, from the Kubernetes deprecation guide); PASS; NOT_APPLICABLE without apply records. EKS upgrade insights (`EKS_UPGRADE_INSIGHTS`) judge the API calls; this rule judges the manifests. |
+
 Use a host-derived snapshot for [SSH/SSM evidence](../../aws-as-is-analysis/references/host-inspection.md). Deployed package/dependency/path metadata is a clue, not proof of vulnerable versions, compatibility, database schemas or traffic. Preserve host partial coverage and remote-execution side effects.
 
 ## Local scoring

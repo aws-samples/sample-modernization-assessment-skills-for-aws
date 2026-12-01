@@ -66,6 +66,16 @@ INLINE_FLAGS = {"python": {"-c"}, "python3": {"-c"}, "py": {"-c"}, "node": {"-e"
                 "pwsh": {"-c", "-command"}, "powershell": {"-c", "-command"}}
 INTERPRETERS = set(INLINE_FLAGS) | {"pwsh.exe", "powershell.exe", "python.exe", "py.exe"}
 INLINE_AWS = re.compile(r"(?i)\b(boto3|botocore|aws-sdk|awspowershell)\b|@aws-sdk/|AWS\.Tools|\baws\s+[a-z0-9-]+\s+[a-z]+-[a-z-]+|['\"]aws(\.exe)?['\"]")
+# Programs that reach a Kubernetes API with this machine's credentials. During a run the cluster is read only through the
+# export the person runs (k8s_export.sh, start option `k8s <path>`) or through host inspection (`k8s` with `ssm`), and
+# k8s_import.py records it; the agent never runs these itself.
+KUBE_BINARIES = {"kubectl", "kubectl.exe", "helm", "helm.exe", "k9s", "oc", "oc.exe", "eksctl", "eksctl.exe", "kubectx", "kubens"}
+KUBE_EXPORT_SCRIPTS = {"k8s_export.sh", "k8s_export.ps1"}
+KUBE_RUNNERS = {"xargs", "watch", "-exec", "-execdir", "parallel"}
+INLINE_KUBE = re.compile(r"(?i)\bkubectl\b|\bhelm\b|\beksctl\b|kubernetes\.client|from\s+kubernetes\s+import|import\s+kubernetes|@kubernetes/client-node|k8s\.io/client-go")
+KUBE_REASON = ("{0} talks to the Kubernetes API with this machine's credentials; during an assessment the cluster is read only through "
+               "the export the person runs (k8s_export.sh, start option k8s <path>) or through host inspection (k8s with ssm), "
+               "recorded with k8s_import.py")
 GLOBAL_WITH_VALUE = {"--profile", "--region", "--output", "--query", "--endpoint-url", "--cli-connect-timeout", "--cli-read-timeout",
                      "--ca-bundle", "--color", "--cli-binary-format"}
 RECENT_SECONDS = 90 * 60
@@ -225,6 +235,35 @@ def inline_code_reason(tokens):
             code = " ".join(tokens[i + 1:i + 2])
             if INLINE_AWS.search(code):
                 return f"inline {program} code that calls AWS cannot be checked; run the aws CLI or a helper script"
+    return None
+
+
+def kube_reason(tokens, ctx):
+    """During a run: the reason a simple command reaches Kubernetes on its own, else None. kubectl, helm, eksctl and the
+    like are refused as the program (also behind xargs, watch or find -exec); the export script is refused when a shell
+    runs it (reading it is fine); inline code that calls Kubernetes is refused; and ~/.kube, which holds this machine's
+    cluster credentials, is not read."""
+    if not ctx or not tokens:
+        return None
+    names = [os.path.basename(re.sub(r"^[$(`]+", "", t)) for t in tokens]
+    for k, name in enumerate(names):
+        if name in KUBE_BINARIES and (k == 0 or tokens[k - 1] in KUBE_RUNNERS or names[k - 1] in KUBE_RUNNERS):
+            return KUBE_REASON.format(name)
+    program = names[0].lower()
+    if names[0] in KUBE_EXPORT_SCRIPTS or (program.split(".")[0] in SHELLS | {"pwsh", "powershell", "source", "."}
+                                           and any(n in KUBE_EXPORT_SCRIPTS for n in names[1:])):
+        return ("k8s_export is for the person to run with their own kubectl access; the agent asks for the file it writes "
+                "(start option k8s <path>) and records it with k8s_import.py")
+    if program in INTERPRETERS:
+        for i, token in enumerate(tokens[1:], 1):
+            if token.lower() in INLINE_FLAGS.get(program.split(".")[0], set()) and INLINE_KUBE.search(" ".join(tokens[i + 1:i + 2])):
+                return f"inline {program} code that calls Kubernetes cannot be checked; " + KUBE_REASON.format("it").split("; ", 1)[1]
+    home = (Path.home() / ".kube").resolve()
+    for k, token in enumerate(tokens):
+        if ".kube" in token and tokens[k - 1] != "--kubeconfig" and not token.startswith("--kubeconfig="):  # a path on the inspected host
+            target = expand(token, ctx["root"])
+            if target == home or home in target.parents:
+                return "~/.kube holds this machine's Kubernetes credentials; the assessment does not read it"
     return None
 
 
@@ -513,6 +552,7 @@ def guard(event, project_root=None, pinned=False):
         return 0
     command = command_text(event)
     if not command or not re.search(r"(?i)aws|boto|encodedcommand|-enc\b|\bpwsh\b|\bpowershell\b|\.kiro|\.claude|\.agents|\.codex|"
+                                    r"kubectl|helm|k9s|eksctl|kubectx|kubens|\boc\b|k8s_export|kubernetes|\.kube|"
                                     + re.escape(APPROVED_FILE) + "|access-check|scope\\.json|moda-skill", command):
         return 0
     for tokens, assignments in segments_with_env(command):
@@ -528,7 +568,7 @@ def guard(event, project_root=None, pinned=False):
                 blocked.append("~/.aws/credentials and the credential caches hold secrets; the assessment never reads them")
         if not tokens:
             continue
-        reason = inline_code_reason(tokens)
+        reason = inline_code_reason(tokens) or kube_reason(tokens, ctx)
         if reason:
             blocked.append(reason)
             continue

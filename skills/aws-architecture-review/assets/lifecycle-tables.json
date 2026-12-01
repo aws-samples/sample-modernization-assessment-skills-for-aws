@@ -103,5 +103,28 @@
     },
     "current": {"java-v2": "AWS SDK for Java 2.x", "javascript-v3": "AWS SDK for JavaScript v3", "go-v2": "AWS SDK for Go v2",
                 "dotnet-v4": "AWS SDK for .NET 4.x", "python-boto3": "AWS SDK for Python (Boto3)"}
+  },
+  "kubernetes_removed_apis": {
+    "checked_on": "2026-12-01",
+    "source": "https://kubernetes.io/docs/reference/using-api/deprecation-guide/",
+    "note": "API versions of the kinds the Kubernetes export reads that the API server stops serving in removed_in. The deprecation guide lists no removal for these kinds after 1.26 (its last listed removal, flowcontrol v1beta3 in 1.32, concerns kinds the export does not read). Re-check on every release.",
+    "apis": [
+      {"api": "extensions/v1beta1", "kind": "Deployment", "removed_in": "1.16", "replacement": "apps/v1"},
+      {"api": "extensions/v1beta1", "kind": "DaemonSet", "removed_in": "1.16", "replacement": "apps/v1"},
+      {"api": "extensions/v1beta1", "kind": "ReplicaSet", "removed_in": "1.16", "replacement": "apps/v1"},
+      {"api": "apps/v1beta1", "kind": "Deployment", "removed_in": "1.16", "replacement": "apps/v1"},
+      {"api": "apps/v1beta1", "kind": "StatefulSet", "removed_in": "1.16", "replacement": "apps/v1"},
+      {"api": "apps/v1beta1", "kind": "ReplicaSet", "removed_in": "1.16", "replacement": "apps/v1"},
+      {"api": "apps/v1beta2", "kind": "Deployment", "removed_in": "1.16", "replacement": "apps/v1"},
+      {"api": "apps/v1beta2", "kind": "StatefulSet", "removed_in": "1.16", "replacement": "apps/v1"},
+      {"api": "apps/v1beta2", "kind": "ReplicaSet", "removed_in": "1.16", "replacement": "apps/v1"},
+      {"api": "apps/v1beta2", "kind": "DaemonSet", "removed_in": "1.16", "replacement": "apps/v1"},
+      {"api": "extensions/v1beta1", "kind": "NetworkPolicy", "removed_in": "1.16", "replacement": "networking.k8s.io/v1"},
+      {"api": "extensions/v1beta1", "kind": "Ingress", "removed_in": "1.22", "replacement": "networking.k8s.io/v1"},
+      {"api": "networking.k8s.io/v1beta1", "kind": "Ingress", "removed_in": "1.22", "replacement": "networking.k8s.io/v1"},
+      {"api": "policy/v1beta1", "kind": "PodDisruptionBudget", "removed_in": "1.25", "replacement": "policy/v1"},
+      {"api": "autoscaling/v2beta1", "kind": "HorizontalPodAutoscaler", "removed_in": "1.25", "replacement": "autoscaling/v2"},
+      {"api": "autoscaling/v2beta2", "kind": "HorizontalPodAutoscaler", "removed_in": "1.26", "replacement": "autoscaling/v2"}
+    ]
   }
 }

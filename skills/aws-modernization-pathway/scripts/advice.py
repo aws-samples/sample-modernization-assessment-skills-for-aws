@@ -36,7 +36,7 @@ import report_kit as kit  # noqa: E402
 SPECIALISTS = {
     "containers": {"role": "Container & Serverless Specialist SA Agent", "pathways": ("container", "serverless", "managed-services", "cloud-native"),
                    "types": ("ecs.", "eks.", "ec2.instance", "autoscaling.", "elbv2.", "lambda.", "apigateway", "sqs.", "sns.", "events.", "stepfunctions.", "ecr.", "cloudfront.", "ssm."),
-                   "rules": r"^(ECS_|EKS_|EC2_|ASG|ELB_|ALB_|LAMBDA|SQS|SNS|CONTAINER_|GRAVITON|COMPUTE_OPTIMIZER_FINDING|CUSTOMER_INGRESS|SUS_|PERF_|RUNTIME_|AWS_SDK_)"},
+                   "rules": r"^(ECS_|EKS_|K8S_|EC2_|ASG|ELB_|ALB_|LAMBDA|SQS|SNS|CONTAINER_|GRAVITON|COMPUTE_OPTIMIZER_FINDING|CUSTOMER_INGRESS|SUS_|PERF_|RUNTIME_|AWS_SDK_)"},
     "database": {"role": "Database Specialist SA Agent", "pathways": ("managed-database", "open-source"),
                  "types": ("rds.", "elasticache.", "dynamodb.", "secretsmanager.", "backup."),
                  "rules": r"^(RDS_|AURORA_|ELASTICACHE_|CACHE_|DB_|DYNAMODB|BACKUP_|SECRET_|STACK_DATA_|REL_RESTORE|DATA_SG_|SCOPE_DYNAMODB|COMMERCIAL_LICENSE)"},
@@ -326,6 +326,56 @@ def software_section(ctx, sid):
             + (("\n" + "\n".join(extra[:60]) + "\n") if extra else ""))
 
 
+def kubernetes_section(ctx, sid):
+    """The Kubernetes facts of the run (04-review/kubernetes.json) for the containers brief, and a one-line handoff note for
+    the DevOps brief. Empty when the run imported no Kubernetes export; the containers guide then says that nothing about the
+    inside of a cluster is known."""
+    if sid not in ("containers", "devops"):
+        return ""
+    name = (ctx.findings or {}).get("kubernetes") if isinstance(getattr(ctx, "findings", None), dict) else None
+    path = ctx.run / "04-review" / str(name) if name else None
+    if not path or not path.is_file():
+        return ""
+    doc = read_json(path)
+    if sid == "devops":
+        return ("\n## Kubernetes workloads\n\nThe run imported a Kubernetes export (04-review/kubernetes.json). The `K8S_*` findings belong to the "
+                "containers specialist; the vulnerabilities of the images pods run stay yours (rows of kind k8s.image in the software table).\n")
+
+    def cell(text):
+        return str(text).replace("|", "/").replace("\n", " ")
+    parts = ["\n## Kubernetes workloads (04-review/kubernetes.json)\n",
+             "You own the `K8S_*` findings: they come from the sanitized `kubectl get` export the run imported, and only from it. Claim nothing "
+             "about the inside of the cluster (pods, requests, probes, security contexts, images) that is not in this section or those findings. "
+             "The vulnerabilities of the images stay with the DevOps specialist.\n"]
+    for export in doc.get("exports") or []:
+        nodes = export.get("nodes") or {}
+        parts.append(f"- {cell(export['cluster']['label'])}: Kubernetes {export.get('kube_version') or '?'}, export {export.get('source')} "
+                     f"({export.get('evidence_id')}), {nodes.get('count', 0)} nodes in {', '.join(nodes.get('zones') or {}) or '?'}; "
+                     f"architectures {json.dumps(nodes.get('architectures') or {})}; instance types {json.dumps(nodes.get('instance_types') or {})}; "
+                     f"capacity {json.dumps(nodes.get('capacity_types') or {})}; managed by {json.dumps(nodes.get('managed_by') or {})}; "
+                     f"namespaces not judged: {', '.join(export.get('skipped_namespaces') or []) or 'none'}"
+                     + (f"; not readable: {', '.join(export.get('unreadable'))}" if export.get("unreadable") else "") + ".")
+        parts.append("\n| Workload | Kind | Ready/desired | Images | Requests | Memory limits | Probes missing | HPA | PDB | Zone spread | Root / privileged | Service account (IRSA) | Findings |\n"
+                     "|---|---|---|---|---|---|---|---|---|---|---|---|---|")
+        for w in (export.get("workloads") or [])[:60]:
+            security = ", ".join(x for x in ([f"root {','.join(w['root_explicit'])}"] if w.get("root_explicit") else []) +
+                                 ([f"user unset {','.join(w['root_unset'])}"] if w.get("root_unset") else []) +
+                                 ([f"privileged {','.join(w['privileged'])}"] if w.get("privileged") else []) +
+                                 ([f"hostPath {','.join(str(p) for p in w['host_path'])}"] if w.get("host_path") else []) +
+                                 ([", ".join(w["host_namespaces"])] if w.get("host_namespaces") else [])) or "-"
+            missing = ", ".join(x for x in ([f"readiness {','.join(w['readiness_missing'])}"] if w.get("readiness_missing") else []) +
+                                ([f"liveness {','.join(w['liveness_missing'])}"] if w.get("liveness_missing") else [])) or "-"
+            parts.append(f"| {cell(w['namespace'] + '/' + w['name'])} | {w['kind']} | {w.get('ready', 0)}/{w.get('desired')} | {cell(', '.join(w.get('images') or []))} | "
+                         f"{w.get('requests')} | {w.get('memory_limits')} | {cell(missing)} | {cell(w.get('hpa') or '-')} | {cell(w.get('pdb') or '-')} | "
+                         f"{'yes' if w.get('zone_spread') else 'no'} | {cell(security)} | {cell(w.get('service_account'))} ({'yes' if w.get('irsa') else 'no'}) | "
+                         f"{', '.join(w.get('finding_ids') or []) or '-'} |")
+        for b in export.get("load_balancer_services") or []:
+            parts.append(f"- LoadBalancer Service {cell(b['namespace'] + '/' + b['name'])}: {b['scheme']} ({b['basis']})")
+        for i in export.get("ingresses") or []:
+            parts.append(f"- Ingress {cell(i['namespace'] + '/' + i['name'])}: class {i.get('class') or '-'}, scheme {i.get('scheme') or 'not annotated'}")
+    return "\n".join(parts) + "\n"
+
+
 def embedded(path, heading_level="##"):
     """A reference file's body for the brief, with its headings demoted one level so the brief keeps one outline."""
     text = Path(path).read_text(encoding="utf-8")
@@ -416,7 +466,7 @@ they report, reply with the validator's output.
 Passed checks in your domain ({len(passed)}): {', '.join(f'{rule} × {n}' for rule, n in sorted(__import__('collections').Counter(c['rule_id'] for c in passed).items())) or 'none'}.
 Cite a passed check when something is already in good shape.
 
-{software_section(ctx, sid)}
+{software_section(ctx, sid)}{kubernetes_section(ctx, sid)}
 ## Dates the business cannot move ({len(dated)})
 
 | Date | Finding | Rule | Resource | Observation |

@@ -39,6 +39,11 @@ Rules (static and deterministic; dates come from assets/lifecycle-tables.json an
   AWS_SDK_END_OF_SUPPORT      Security   FAIL: an AWS SDK major version past end of support (Java 1.x, JavaScript v2,
                                          Go v1, .NET 3.x, Boto 2); WARN within 365 days; PASS for a current major version.
 
+With a Kubernetes export in the snapshot (k8s_rules.py, evidence k0001) each image the user workloads run is a component of
+kind `k8s.image` (target "Kubernetes image <repository:tag>"): its runtime from the image name, its Inspector or ECR scan
+records (supplement.py plans them from the export) and the workloads that run it. These findings name no AWS resource, so
+they link to the image row and not to the EKS cluster row.
+
 x86 tasks and nodes stay data (platform.cpu_architecture) for the containers specialist; the existing GRAVITON rule
 already lists them as a LOW sustainability item, so no second rule judges them. Images deployed by a mutable tag are
 judged by the existing IMAGE_TAG_TRACEABILITY and ECR_TAG_IMMUTABILITY rules.
@@ -49,6 +54,8 @@ import importlib.util
 import json
 from pathlib import Path
 import re
+
+import k8s_rules
 
 HERE = Path(__file__).resolve().parent
 TABLES = json.loads((HERE.parent / "assets/lifecycle-tables.json").read_text(encoding="utf-8"))
@@ -416,32 +423,106 @@ def scan_state(index, comp, kind, inspector, resource_ids, images=()):
         return
     if kind == "ecr":
         scans = [s for s in index.image_scans if any(s[1] == path and ((tag and s[2] == tag) or (digest and s[3] == digest)) for _, path, tag, digest in images)]
-        done = [s for s in scans if s[4] is not None and (s[4].get("imageScanStatus") or {}).get("status") in ("COMPLETE", "ACTIVE")]
-        if done:
-            counts = Counter()
-            items, ids, truncated = [], [], False
-            for call, _, _, _, data in done:
-                counts.update({str(k).upper(): int(v) for k, v in (data.get("findingSeverityCounts") or {}).items() if isinstance(v, int)})
-                items += data.get("findings") or []
-                ids.append(call["id"])
-                truncated = truncated or bool(data.get("truncated"))
-            summary = vulnerability_summary(items, "ecr_basic", ids, truncated)
-            summary.update({k.lower(): counts.get(k, 0) for k in ("CRITICAL", "HIGH", "MEDIUM", "LOW")}, total=sum(counts.values()))
-            comp["vulnerabilities"] = summary
-            comp["scan"] = {"source": "ecr_basic", "status": "COMPLETE", "last_scanned": str(done[0][4].get("imageScanCompletedAt") or "")[:10] or None,
-                            "evidence_ids": ids}
-            return
-        if scans:
-            first = scans[0]
-            status = (first[4].get("imageScanStatus") or {}).get("status") if first[4] else first[0].get("error_code") or first[0].get("status")
-            comp["scan"] = {"source": "none", "status": "NOT_SCANNED", "reason": status, "evidence_ids": [s[0]["id"] for s in scans],
-                            "judged": first[0].get("status") in ("ok", "not_found")}
+        if ecr_basic_state(comp, scans):
             return
     if inspector["known"] and not on:
         comp["scan"] = {"source": "none", "status": "SCAN_TYPE_OFF", "evidence_ids": inspector["evidence_ids"],
                         "reason": f"Inspector {kind.upper() if kind != 'lambda' else 'Lambda'} scanning is not enabled"}
     elif not inspector["known"] and inspector["evidence_ids"] is not None and kind != "ecr":
         comp["scan"] = {"source": "unknown", "status": "UNREAD", "reason": "Inspector account status was not read", "evidence_ids": []}
+
+
+def ecr_basic_state(comp, scans):
+    """Vulnerability facts from ECR basic scan records of the component's images; False when there are none."""
+    done = [s for s in scans if s[4] is not None and (s[4].get("imageScanStatus") or {}).get("status") in ("COMPLETE", "ACTIVE")]
+    if done:
+        counts = Counter()
+        items, ids, truncated = [], [], False
+        for call, _, _, _, data in done:
+            counts.update({str(k).upper(): int(v) for k, v in (data.get("findingSeverityCounts") or {}).items() if isinstance(v, int)})
+            items += data.get("findings") or []
+            ids.append(call["id"])
+            truncated = truncated or bool(data.get("truncated"))
+        summary = vulnerability_summary(items, "ecr_basic", ids, truncated)
+        summary.update({k.lower(): counts.get(k, 0) for k in ("CRITICAL", "HIGH", "MEDIUM", "LOW")}, total=sum(counts.values()))
+        comp["vulnerabilities"] = summary
+        comp["scan"] = {"source": "ecr_basic", "status": "COMPLETE", "last_scanned": str(done[0][4].get("imageScanCompletedAt") or "")[:10] or None,
+                        "evidence_ids": ids}
+        return True
+    if scans:
+        first = scans[0]
+        status = (first[4].get("imageScanStatus") or {}).get("status") if first[4] else first[0].get("error_code") or first[0].get("status")
+        comp["scan"] = {"source": "none", "status": "NOT_SCANNED", "reason": status, "evidence_ids": [s[0]["id"] for s in scans],
+                        "judged": first[0].get("status") in ("ok", "not_found")}
+        return True
+    return False
+
+
+def filter_value(index, call, key):
+    try:
+        criteria = json.loads(index.evidence.arg(call, "--filter-criteria") or "{}")
+    except ValueError:
+        return None
+    items = criteria.get(key) if isinstance(criteria, dict) else None
+    return items[0].get("value") if isinstance(items, list) and items and isinstance(items[0], dict) else None
+
+
+def image_records(index, refs, records):
+    """The Inspector records among `records` ((call, data) pairs or calls) that supplement.py planned for one of these
+    images: same repository and the same digest, or the same tag (latest when none) when the image names no digest."""
+    out = []
+    for item in records:
+        call = item[0] if isinstance(item, tuple) else item
+        repo = filter_value(index, call, "ecrImageRepositoryName") or filter_value(index, call, "ecrRepositoryName")
+        tag, digest = filter_value(index, call, "ecrImageTags"), filter_value(index, call, "ecrImageHash")
+        for _, path, want_tag, want_digest in refs:
+            if repo == path and ((want_digest and (digest == want_digest or (digest is None and tag is None)))
+                                 or (not want_digest and digest is None and tag == (want_tag or "latest"))):
+                out.append(item)
+                break
+    return out
+
+
+def image_scan_state(index, comp, inspector, refs):
+    """Vulnerability facts and scan coverage of Kubernetes images, from the records planned for exactly these images."""
+    finding_records = image_records(index, refs, index.findings)
+    coverage_records = image_records(index, refs, index.coverage)
+    if finding_records or coverage_records:
+        seen, findings, truncated = set(), [], False
+        for _, data in finding_records:
+            truncated = truncated or bool(data.get("truncated"))
+            for f in data.get("findings") or []:
+                if f.get("status", "ACTIVE") == "ACTIVE" and f.get("findingArn") not in seen:
+                    seen.add(f.get("findingArn"))
+                    findings.append(f)
+        covered = [x for _, data in coverage_records for x in data.get("coveredResources") or []]
+        active = [c for c in covered if (c.get("scanStatus") or {}).get("statusCode") == "ACTIVE"]
+        inactive = [c for c in covered if (c.get("scanStatus") or {}).get("statusCode") not in (None, "ACTIVE")]
+        if active:
+            state = {"source": "inspector", "status": "ACTIVE", "last_scanned": max((str(c.get("lastScannedAt") or "") for c in active), default="")[:10] or None}
+        elif inactive:
+            state = {"source": "none", "status": "INACTIVE", "reason": (inactive[0].get("scanStatus") or {}).get("reason")}
+        elif coverage_records:
+            state = {"source": "none", "status": "NOT_COVERED"}
+        else:
+            state = {"source": "inspector", "status": "FINDINGS_ONLY"}
+        state["evidence_ids"] = sorted({c["id"] for c, _ in finding_records + coverage_records})
+        comp["scan"] = state
+        if finding_records and state["source"] != "none" or findings:
+            comp["vulnerabilities"] = vulnerability_summary(findings, "inspector", [c["id"] for c, _ in finding_records], truncated)
+        return
+    tried = [c for c in image_records(index, refs, index.attempted("inspector2", "list-findings") + index.attempted("inspector2", "list-coverage"))
+             if c.get("status") != "ok"]
+    if tried:
+        comp["scan"] = {"source": "unknown", "status": "UNREAD", "reason": tried[0].get("error_code") or tried[0].get("status"),
+                        "evidence_ids": [c["id"] for c in tried]}
+        return
+    scans = [s for s in index.image_scans if any(s[1] == path and ((digest and s[3] == digest) or (not digest and s[2] == (tag or "latest")))
+                                                for _, path, tag, digest in refs)]
+    if ecr_basic_state(comp, scans):
+        return
+    if inspector["known"] and "ecr" not in inspector["enabled"]:
+        comp["scan"] = {"source": "none", "status": "SCAN_TYPE_OFF", "evidence_ids": inspector["evidence_ids"], "reason": "Inspector ECR scanning is not enabled"}
 
 
 def inspector_status(resources):
@@ -456,9 +537,11 @@ def inspector_status(resources):
     return {"enabled": set(), "known": False, "evidence_ids": None}
 
 
-def components(resources, evidence, scoped, now=None):
+def components(resources, evidence, scoped, now=None, include_namespaces=()):
     """The software facts of every workload component in scope (written to 04-review/software.json)."""
     now = now or today()
+    kube = k8s_rules.exports(evidence, scoped)
+    kube_clusters = {bound for _, _, bound in kube if bound}
     index = Index(resources, evidence, scoped)
     inspector = inspector_status(resources)
     typed = lambda kind: [r for r in resources if r["type"] == kind and r["id"] in scoped]  # noqa: E731
@@ -589,8 +672,29 @@ def components(resources, evidence, scoped, now=None):
         if node_ids or attempted_for(index, "inspector2", "list-findings", [eks["id"]]):
             scan_state(index, comp, "ec2" if node_ids else "ecr", inspector, node_ids + [eks["id"]])
             if node_ids and (comp.get("scan") or {}).get("status") == "SCAN_TYPE_OFF":
-                comp["scan"]["reason"] += f" for its {len(node_ids)} node instance(s), and the images its pods run are not listed without the Kubernetes API"
+                comp["scan"]["reason"] += f" for its {len(node_ids)} node instance(s)" + (
+                    "" if eks["id"] in kube_clusters else ", and the images its pods run are not listed without the Kubernetes API")
         out.append(comp)
+
+    for call, document, bound in kube:
+        for image, users in sorted(k8s_rules.importer().user_images(document, include_namespaces).items()):
+            ref = image_reference(image)
+            label = image_label(ref)
+            comp = new_component("k8s.image", label, None, target=f"Kubernetes image {label}")
+            comp["evidence_ids"] = [call["id"]]
+            comp.update(images=[label], source_images=[image], workloads=users, cluster_resource_id=bound)
+            rt = probe().image_runtime(image)
+            if rt:
+                comp["runtimes"].append(dict(rt, where=f"image of {plain(users, 3)}", evidence_id=call["id"], origin="configuration"))
+            repo, basis = link_source(index, [ref])
+            if repo and repo not in linked:
+                linked.add(repo)
+                src = index.sources[repo]
+                comp["source"] = {"repository": repo, "revision": src["revision"], "link": basis, "dockerfile_users": src["users"]}
+                add_manifests(comp, src["manifests"], f"{repo}@{str(src['revision'])[:8]}")
+            if ".dkr.ecr." in ref[0] and index.software_collected:
+                image_scan_state(index, comp, inspector, [ref])
+            out.append(comp)
 
     repo_resources = {r["name"]: r for r in typed("codecommit.repository")}
     for repo, src in sorted(index.sources.items()):
@@ -621,15 +725,15 @@ def components(resources, evidence, scoped, now=None):
 
 
 # ---- rules --------------------------------------------------------------------------------------------------------
-def evaluate(emit, resources, evidence, scoped, now=None):
+def evaluate(emit, resources, evidence, scoped, now=None, include_namespaces=()):
     """Judge the software facts; returns the facts document (components) for software.json."""
     now = now or today()
-    doc = components(resources, evidence, scoped, now)
+    doc = components(resources, evidence, scoped, now, include_namespaces)
     by_id = {r["id"]: r for r in resources}
     for comp in doc["components"]:
         resource = by_id.get(comp["resource_id"])
         label = {"ecs.service": "ECS service", "lambda.function": "Lambda function", "ec2.instance": "EC2 instance",
-                 "eks.cluster": "EKS cluster", "source": "Source repository"}[comp["kind"]] + f" {comp['name']}"
+                 "eks.cluster": "EKS cluster", "source": "Source repository", "k8s.image": "Kubernetes image"}[comp["kind"]] + f" {comp['name']}"
         target = comp.get("target")
         judge_vulnerabilities(emit, comp, resource, label, target)
         judge_containers(emit, comp, resource, label, target)

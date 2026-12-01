@@ -124,7 +124,10 @@ framework and AWS SDK versions (`RUNTIME_*`, `AWS_SDK_*`), container settings (`
 `ECS_READONLY_ROOT_FILESYSTEM`) and EKS add-ons and insights belong to `containers`, which owns AWS Transform as a next step;
 package vulnerabilities and scan coverage (`PACKAGE_VULNERABILITIES`, `VULNERABILITY_SCAN_COVERAGE`, `INSPECTOR_ENABLED`) belong
 to `devops`, because the fix is a rebuilt artifact and a scan gate, and Amazon Inspector is its next step. Both briefs carry the
-software table from `04-review/software.json`; versions, dates and CVE counts come only from it or from the findings. When
+software table from `04-review/software.json`; versions, dates and CVE counts come only from it or from the findings. Kubernetes
+workload findings (`K8S_*`, security context included) belong to `containers`, from the brief's "Kubernetes workloads"
+section, which exists only when the run imported a Kubernetes export; the vulnerabilities of the images pods run stay with
+`devops`. When
 your advice depends on another domain, add a `handoffs` item (`{"to": "<id>", "text": "..."}`) instead of writing their
 recommendation.
 
