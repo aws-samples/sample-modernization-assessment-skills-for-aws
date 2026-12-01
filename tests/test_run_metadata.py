@@ -117,6 +117,8 @@ class ClientImportTests(unittest.TestCase):
             lines = [{"type": "user", "uuid": "u1", "timestamp": "2026-10-20T07:00:00Z", "message": {"content": "secret prompt text"}},
                      {"type": "assistant", "uuid": "a1", "timestamp": "2026-10-20T07:00:05Z", "message": {"id": "m1", "model": "model-a", "usage": usage}},
                      {"type": "assistant", "uuid": "a1", "timestamp": "2026-10-20T07:00:05Z", "message": {"id": "m1", "model": "model-a", "usage": usage}},
+                     # the same response's next content block: a new record uuid, the same message id and usage
+                     {"type": "assistant", "uuid": "a1b", "timestamp": "2026-10-20T07:00:06Z", "message": {"id": "m1", "model": "model-a", "usage": usage}},
                      {"type": "assistant", "uuid": "a2", "timestamp": "2026-10-20T07:30:00Z", "message": {"id": "m2", "model": "model-a", "usage": {"input_tokens": 1, "output_tokens": 2}}},
                      {"type": "assistant", "uuid": "a3", "timestamp": "2026-10-20T09:00:00Z", "message": {"id": "m3", "model": "model-b", "usage": usage}}]
             transcript = root / "t.jsonl"

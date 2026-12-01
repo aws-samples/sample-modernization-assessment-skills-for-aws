@@ -212,7 +212,7 @@ def claude_usage(path, since, until, seen):
             continue
         message = record.get("message") or {}
         usage = message.get("usage")
-        key = record.get("uuid") or message.get("id")
+        key = message.get("id") or record.get("uuid")  # one API response is written as one record per content block, each with the same usage
         if not isinstance(usage, dict) or not key or key in seen or not in_window(record.get("timestamp"), since, until):
             continue
         seen.add(key)
@@ -236,7 +236,7 @@ def cmd_import_claude_transcript(args):
     """Sum per-assistant-message `message.usage` from a Claude Code session transcript (JSONL) and from the transcripts
     of the sub-agents that session started (the `subagents/` folder beside it).
 
-    Deduplicates by message uuid (streamed snapshots repeat), counts uncached input, cache creation and
+    Deduplicates by API message id (Claude Code writes one record per content block, each repeating the response's usage), counts uncached input, cache creation and
     cache reads separately and reports their sum as input_tokens. Inference time is not in the transcript.
     """
     seen = set()

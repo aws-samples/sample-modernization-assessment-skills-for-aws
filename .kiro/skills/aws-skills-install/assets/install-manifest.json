@@ -127,10 +127,10 @@
     {
       "name": "aws-mcp-setup",
       "source": "skills/aws-mcp-setup",
-      "digest": "d9e2c95f726f67113dcca653a04dcc8453c9e99868b66d40e0fd64c37993d9da",
+      "digest": "0121c3d3f4cb8ddb29825a21f35e79c0e2f7396cbd158633a4b1e76a23ff8727",
       "stamp": {
         "package": "moda-skills",
-        "sha256": "d9e2c95f726f67113dcca653a04dcc8453c9e99868b66d40e0fd64c37993d9da"
+        "sha256": "0121c3d3f4cb8ddb29825a21f35e79c0e2f7396cbd158633a4b1e76a23ff8727"
       },
       "files": [
         {
@@ -185,8 +185,8 @@
         },
         {
           "path": "scripts/run_metadata.py",
-          "bytes": 32028,
-          "sha256": "b8e573ada55867c406e6bf0f6a0f3f24ecd9f8322a33aa94f07b15e3856346a8"
+          "bytes": 32178,
+          "sha256": "ecd28f04b7d3e0d295f5349896c7f39236ce89bca4ef8f229a59e83bfba372d6"
         },
         {
           "path": "scripts/setup_toolkit.py",
