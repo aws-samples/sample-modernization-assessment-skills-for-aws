@@ -30,8 +30,9 @@ HARNESSES = {
     "claude": {"dir": ".claude/skills", "invoke": "/", "product": "Claude Code",
                "translator": 'the Agent tool with `model: "haiku"` and `effort: "low"`'},
     "codex": {"dir": ".agents/skills", "invoke": "$", "product": "Codex CLI",
-              "translator": '`spawn_agent` with `model` set to the Luna model in its list of model overrides (the newest id containing '
-                            '`luna`; omit `model` when none is listed) and `reasoning_effort: "low"`'},
+              "translator": '`spawn_agent` with `model` set to the Terra model in its list of model overrides (the newest id containing '
+                            '`terra`, a mid-size model: Luna produced word-by-word substitutions in a measured run; omit `model` when none is '
+                            'listed) and `reasoning_effort: "low"`'},
     "kiro": {"dir": ".kiro/skills", "invoke": "/", "product": "Kiro CLI",
              "translator": 'the sub-agent `moda-translator` (`.kiro/agents/moda-translator.json`, a small model that `moda-skill config` '
                            'installs); when it is missing or does not start, the default sub-agent'},
@@ -177,7 +178,7 @@ def wire_agents(harness, scope, project_root, update=False, dry_run=False):
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(content, encoding="utf-8")
     return {"action": action, "path": str(path), "model": json.loads(content)["model"],
-            "note": "the report translation runs on this agent; edit its model (for example gpt-5.6-luna) to use another small model"}
+            "note": "the report translation runs on this agent; edit its model to use another one"}
 
 
 def config(args):

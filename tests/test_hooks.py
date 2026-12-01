@@ -279,9 +279,9 @@ class HookWiring(unittest.TestCase):
             for harness in ("claude", "codex"):
                 self.assertIsNone(config(harness), "Claude Code and Codex set the model on the sub-agent call")
         # Each client's entry skill names how to start a translator on a small model at low effort.
-        for harness, words in (("claude", 'model: "haiku"'), ("codex", "luna"), ("kiro", "moda-translator")):
+        for harness, words in (("claude", 'model: "haiku"'), ("codex", "terra"), ("kiro", "moda-translator")):
             rendered = run_python(str(CLI), "render", "--harness", harness, capture_output=True, text=True).stdout
-            self.assertIn("small model at low effort", rendered)
+            self.assertIn("at low effort", rendered)
             self.assertIn(words, rendered)
 
     def test_config_hooks_writes_each_client_and_keeps_foreign_hooks(self):

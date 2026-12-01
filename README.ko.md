@@ -198,10 +198,11 @@ ConfigMap이 모두 여기에 해당합니다.
 effort를 읽어 권장 사항을 한 줄로 알려 줍니다. 보고서에는 사용한 모델이 기록되고, 소형 모델을 쓴 경우 그 사실이
 표시됩니다. 모델 등급은 [models.json](skills/moda-skill/assets/models.json)에 정의되어 있습니다.
 
-보고서 번역은 일부러 소형 모델로 실행합니다. Claude Code에서는 Haiku, Codex에서는 Luna를 낮은 effort로 쓰고, Kiro
-CLI에서는 `moda-translator` 에이전트(`claude-haiku-5.5`)를 씁니다. 번역에는 깊은 추론보다 숫자와 용어를 정확히 지키는
-일이 중요합니다. 번역 검사기는 숫자나 식별자가 바뀐 번역, 피해야 할 용어, 영어로 남은 라벨, 서술형 문장 끝을 거부합니다. 사용 환경에서 소형 모델을 쓸 수 없으면 에이전트가 한 단계
-큰 모델로 다시 시도합니다. Amazon Bedrock으로 Claude Code를 쓴다면, 설정에서 Haiku에 매핑한
+보고서 번역은 일부러 더 작은 모델을 낮은 effort로 실행합니다. Claude Code에서는 Haiku, Codex에서는 Terra를 쓰고,
+Kiro CLI에서는 `moda-translator` 에이전트(`claude-haiku-5.5`)를 씁니다. 번역에는 깊은 추론보다 숫자와 용어를 정확히
+지키는 일이 중요합니다. 번역 검사기는 숫자나 식별자가 바뀐 번역, 피해야 할 용어, 영어로 남은 라벨, 서술형 문장 끝,
+그리고 여전히 영어처럼 읽히는 문장을 거부합니다. 마지막 항목은 단어 단위 치환의 흔적으로, 측정한 Codex 실행에서 Luna가
+이런 결과를 냈습니다. 지정한 모델을 쓸 수 없으면 에이전트가 한 단계 큰 모델로 다시 시도합니다. Amazon Bedrock으로 Claude Code를 쓴다면, 설정에서 Haiku에 매핑한
 모델(`ANTHROPIC_DEFAULT_HAIKU_MODEL`)이 계정에서 활성화되어 있는지 확인해 주세요.
 
 ## 권한

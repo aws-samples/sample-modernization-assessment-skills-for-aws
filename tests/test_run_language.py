@@ -106,6 +106,19 @@ class RunLanguageTests(unittest.TestCase):
             self.assertEqual(locale.reuse(shifted, earlier), 1)
             self.assertEqual(shifted["units"]["a"]["target"], "\uc2e4\ud589 \uc2dc\uac04 24\uc2dc\uac04 3\ubd84")
 
+    def test_word_by_word_substitution_and_translated_identifiers_are_refused(self):
+        bad = "Other \uc6cc\ud06c\ub85c\ub4dcs\uc5d0\uc11c the \uacc4\uc815 were \ud3c9\uac00 \uc804."
+        self.assertIn("glued", locale.english_prose(bad))
+        mixed = "Consider enabling image scan coverage \ubc0f immutable release tags after confirming the current build for each repository."
+        self.assertIn("function words", locale.english_prose(mixed).replace("English left in the sentence", "function words"))
+        good = "us-east-1a\uc5d0 Aurora \ub9ac\ub354 \ucd94\uac00 \uad8c\uc7a5. `aws eks list-insights` \uacb0\uacfc \ud655\uc778 \ud544\uc694."
+        self.assertIsNone(locale.english_prose(good))
+        source = "ECR scan on push: repository/cdk-hnb659fds-container-assets-111122223333-us-east-1"
+        self.assertFalse(locale.protected_match(source, "ECR \ud478\uc2dc \uc2a4\uce94: \ub9ac\ud3ec\uc9c0\ud1a0\ub9ac/cdk-hnb659fds-container-assets-111122223333-us-east-1"),
+                         "a resource path keeps its prefix")
+        self.assertTrue(locale.protected_match(source, "ECR \ud478\uc2dc \uc2a4\uce94: repository/cdk-hnb659fds-container-assets-111122223333-us-east-1"))
+        self.assertTrue(locale.protected_match("read/write and/or", "\uc77d\uae30/\uc4f0\uae30 \ub610\ub294"), "plain word pairs are not identifiers")
+
     def test_a_translated_report_redraws_its_diagrams_from_translated_labels(self):
         aws = load("aws_diagram_for_language", "skills/aws-architecture-review/scripts/aws_diagram.py")
         graph = {"title": "Data tier", "groups": [{"id": "vpc", "label": "VPC shop", "kind": "vpc", "parent": None, "resource_ids": []}],
@@ -131,6 +144,8 @@ class RunLanguageTests(unittest.TestCase):
                     text = u["source"]
                     for term, rendering in terms:
                         text = text.replace(term, rendering)
+                    # a stand-in translation: the English function words go, so the checker sees a translated sentence
+                    text = " ".join(locale.ENGLISH_FUNCTION_WORDS.sub(" ", text).split())
                     u["target"] = "\ubc88\uc5ed " + text if locale.NEEDS_WORDS.search(u["source"]) else None
                     u["preserve"] = u["target"] is None
             locale.apply(plan, Path(tmp) / "06-assessment-ko")
