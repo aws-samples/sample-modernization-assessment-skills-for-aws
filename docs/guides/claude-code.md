@@ -70,10 +70,12 @@ command, start `claude` without the flag and expect to confirm many read command
 
 ## 3. Set the model and effort
 
-Choose Opus with `/model`. The assessment is tested at effort `high` or above; set it with
+Choose a Claude model at Sonnet level or above with `/model`; the method was tested with Opus.
+The recommended effort is `high` or above; set it with
 `/effort high` (or `xhigh`) in the session, `--effort high` at start, or `effortLevel` in
 `~/.claude/settings.json`. The model check reads the effort of the session's latest request from
-the transcript, so it reports what Claude Code actually sent.
+the transcript, so it reports what Claude Code actually sent. It only recommends and never stops
+the run.
 
 ## 4. Start the assessment
 
@@ -156,6 +158,5 @@ CloudTrail showed no `CreateTags` or `GetSecretValue` call afterwards.
 |---|---|
 | `/moda-skill start` says the stage skills are missing | Run `moda-skill config --harness claude` in this folder, restart Claude Code and start again. |
 | `/hooks` shows no `[Project]` entries | The folder is not trusted, or `config` ran without `--hooks`. Run `moda-skill config --harness claude --hooks` and restart Claude Code. |
-| The model check stops the run | Switch to Opus or raise the effort and start again, or reply that you want to continue anyway. |
 | Diagrams are left as SVG without PNG | Playwright is not installed in the project folder. Install it as in "Before you start" and ask the agent to export the PNG files again. |
 | The guard stops checking after you moved the project folder | The hook commands contain the folder's absolute path. Run `moda-skill config --harness claude --hooks` in the new location and restart the client. |

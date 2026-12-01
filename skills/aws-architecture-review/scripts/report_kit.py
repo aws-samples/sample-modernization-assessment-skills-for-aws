@@ -641,27 +641,25 @@ def run_metadata_rows(meta):
         if subagents:
             detail.append(f"{subagents} sub-agent session(s) with {fmt_int(sub_requests)} requests included")
         rows.insert(len(rows) - 1, ("Token composition", " · ".join(detail)))
-    tier = model_tier(models)
-    if tier in {"reduced", "unsuitable"}:
-        rows.append(("Model guidance", f"{models} is below the recommended tier for this assessment ({MODEL_RECOMMENDED}); "
-                                        "key issues and recommendations are shallower than the method is designed for. Re-run with the recommended model before delivery."))
+    if model_tier(models) == "small":
+        rows.append(("Model guidance", f"{models} is a small model. The recommendation is a mid-level or larger model (Claude Sonnet or Opus, "
+                                        "or a mid-level or larger GPT model); key issues and recommendations may be shallower than the method is designed for."))
     return rows
 
 
 # Keep in step with skills/moda-skill/assets/models.json; checked in order, so a size marker wins over a family marker.
-MODEL_TIERS = {"unsuitable": ("haiku", "nova-lite", "nova-micro", "mini", "flash"), "reduced": ("sonnet", "fable"), "frontier": ("opus", "gpt-6")}
-MODEL_RECOMMENDED = "claude-opus-5.5"
+MODEL_TIERS = {"small": ("haiku", "mini", "nano", "luna", "flash", "nova-lite", "nova-micro"), "mid_or_above": ("opus", "sonnet", "fable", "claude", "gpt")}
 
 
 def model_tier(model_id):
-    """unsuitable, reduced, frontier or unknown; a marker matches a whole id segment (`mini` is not in `gemini`).
+    """small, mid_or_above or unknown; a marker matches a whole id segment (`mini` is not in `gemini`).
     A comma-separated list (every model a run used, side models included) takes the strongest tier in it."""
     def one(text):
         for tier, families in MODEL_TIERS.items():
             if any(re.search(r"(?<![a-z0-9])" + re.escape(f) + r"(?![a-z0-9])", text) for f in families):
                 return tier
         return "unknown"
-    rank = ("frontier", "unknown", "reduced", "unsuitable")
+    rank = ("mid_or_above", "unknown", "small")
     tiers = [one(part.strip().lower()) for part in (model_id or "").split(",") if part.strip()] or ["unknown"]
     return min(tiers, key=rank.index)
 

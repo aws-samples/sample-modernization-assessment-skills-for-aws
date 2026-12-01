@@ -4,7 +4,7 @@
   moda.py status [--project-root DIR] [--run-dir DIR] [--json]
   moda.py version
   moda.py preflight [--skills-dir DIR] [--client kiro|claude|codex] [--json]   # exit 4 when stage skills are missing
-  moda.py model-check --client kiro|claude|codex [--model ID --effort LEVEL] [--json]   # exit 3 below the tested level
+  moda.py model-check --client kiro|claude|codex [--model ID --effort LEVEL] [--json]   # advisory, always exit 0
 
 A run is `artifacts/<workload>/<run id>/`. Stage completion is read from the artifacts each stage writes, so
 the entry skill never keeps state of its own.
@@ -28,12 +28,12 @@ STAGES = (
 MODELS = json.loads((Path(__file__).resolve().parents[1] / "assets/models.json").read_text(encoding="utf-8")) if (Path(__file__).resolve().parents[1] / "assets/models.json").is_file() else {"recommended": [], "tiers": {}}
 
 
-TIER_ORDER = ("unsuitable", "reduced", "frontier")  # a size marker (haiku, mini, flash) wins over a family marker
+TIER_ORDER = ("small", "mid_or_above")  # a size marker (haiku, mini, luna) wins over a family marker (claude, gpt)
 
 
 def model_tier(model_id):
-    """Classify a model id: unsuitable, reduced, frontier or unknown. A marker matches a whole id segment, so
-    `mini` matches `gpt-5.4-mini` but not `gemini`, and `gpt-6` matches `openai.gpt-6-astra`."""
+    """Classify a model id: small, mid_or_above or unknown. A marker matches a whole id segment, so `mini` matches
+    `gpt-5.4-mini` but not `gemini` or `minimax`, and `gpt` matches `openai.gpt-6-astra`."""
     text = (model_id or "").lower()
     tiers = MODELS.get("tiers", {})
     for tier in [t for t in TIER_ORDER if t in tiers] + [t for t in tiers if t not in TIER_ORDER]:
@@ -44,9 +44,9 @@ def model_tier(model_id):
 
 CLIENTS = {"kiro": "kiro-cli", "kiro-cli": "kiro-cli", "claude": "claude-code", "claude-code": "claude-code", "codex": "codex"}
 HOW_TO = {
-    "kiro-cli": {"model": "/model", "effort": "/model, then Tab to the effort setting (or `kiro-cli chat --effort high`)"},
-    "claude-code": {"model": "/model", "effort": "/effort high (or `claude --effort high`)"},
-    "codex": {"model": "/model", "effort": "/model and pick the reasoning level (or `codex -c model_reasoning_effort=high`)"},
+    "kiro-cli": {"model": "/model", "effort": "/model, then Tab to the effort setting"},
+    "claude-code": {"model": "/model", "effort": "/effort high"},
+    "codex": {"model": "/model", "effort": "/model"},
 }
 
 
@@ -140,31 +140,33 @@ def kiro_session_model(project_root, home=None):
 
 
 def model_check(model_id, effort, client, source="session record"):
-    """Is the model and effort at the tested level? Only a known weaker tier or a low effort stops the run: a model
-    the guidance does not list yet continues with a note, because a new model id is not evidence of a weaker model."""
+    """Advisory: compare the session's model and effort with the recommendation for this client and say so in one
+    line. It never stops a run; `ok` only says whether the session meets the recommendation."""
     client = CLIENTS.get(client, client)
     tier = model_tier(model_id)
     spec = MODELS.get("tiers", {}).get(tier, {})
-    tested = MODELS.get("recommended_by_client", {}).get(client) or MODELS.get("recommended", [])
-    recommended = ", ".join(tested) or "the newest frontier model your client offers"
+    advice = MODELS.get("clients", {}).get(client) or {}
+    recommend = advice.get("recommend") or "a mid-level or larger model"
+    tested = advice.get("tested") or ", ".join(MODELS.get("recommended", []))
     how = HOW_TO.get(client, HOW_TO["kiro-cli"])
+    low_effort = bool(effort) and str(effort).lower() not in {"high", "xhigh", "max"}
     result = {"client": client, "model": model_id, "effort": effort, "source": source if model_id else None, "tier": tier,
-              "recommended": tested, "effect": spec.get("effect"), "ok": tier in {"frontier", "unknown"}}
+              "recommend": recommend, "tested": tested, "effect": spec.get("effect"), "ok": tier == "mid_or_above" and not low_effort}
     if model_id is None:
-        result["message"] = f"Model not found in the session records; check it with {how['model']}. Tested configuration: {recommended} at effort high."
-    elif tier == "frontier":
-        result["message"] = f"{model_id}: recommended tier."
-    elif tier == "unknown":
-        result["message"] = (f"{model_id} is not in the model guidance yet, so the run continues and the report records the model. "
-                             f"Tested configuration on this client: {recommended}.")
+        message = f"Model not found in the session records (check it with {how['model']}). Recommended: {recommend}."
+    elif tier == "mid_or_above":
+        message = f"{model_id}: meets the recommendation."
+    elif tier == "small":
+        message = f"{model_id} is a small model: {spec.get('effect')}. Recommended: {recommend}; switch with {how['model']} if you want a fuller report."
     else:
-        result["message"] = (f"{model_id} is a {tier}-tier model for this assessment: {spec.get('effect')}. "
-                             f"Recommended: {recommended}. Switch with {how['model']} and start again, or continue knowing the report will be weaker.")
-    if effort and str(effort).lower() not in {"high", "xhigh", "max"}:
-        result["message"] += f" Effort is '{effort}'; set it to high or xhigh with {how['effort']} and start again."
-        result["ok"] = False
+        message = f"{model_id} is not in the model guidance. Recommended: {recommend}."
+    if low_effort:
+        message += f" Effort is '{effort}'; high or xhigh is recommended, set with {how['effort']}."
+    if tested and (tier != "mid_or_above" or low_effort):
+        message += f" Tested with {tested} at effort high."
     if model_id and source != "session record":
-        result["message"] += " (Model and effort as reported by the agent; no session record was found.)"
+        message += " (Model and effort as reported by the agent; no session record was found.)"
+    result["message"] = message + " The run continues."
     return result
 
 
@@ -266,7 +268,7 @@ def main():
     pf.add_argument("--skills-dir", type=Path)
     pf.add_argument("--client", default="kiro")
     pf.add_argument("--json", action="store_true")
-    mc = sub.add_parser("model-check", help="is the session model suitable for the assessment?")
+    mc = sub.add_parser("model-check", help="advisory: does the session model and effort meet the recommendation?")
     mc.add_argument("--model", help="fallback model id, used only when the client's session records have none")
     mc.add_argument("--effort", help="fallback effort, used only when the session records have none")
     mc.add_argument("--client", default="kiro-cli", help="kiro, claude or codex")
@@ -283,7 +285,7 @@ def main():
             effort = args.effort
         result = model_check(model, effort, client, source)
         print(json.dumps(result, ensure_ascii=False) if args.json else result["message"])
-        return 0 if result["ok"] else 3
+        return 0  # advisory: the model check never stops a run
     if args.command == "preflight":
         result = preflight(args.skills_dir, args.client)
         print(json.dumps(result, ensure_ascii=False) if args.json else result["message"])

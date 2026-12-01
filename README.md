@@ -309,20 +309,22 @@ profile that refreshes its own credentials, see [docs/CLOUDSHELL.md](docs/CLOUDS
 
 ### Recommended model
 
-The assessment was designed and tested with the newest frontier model, currently
-**Claude Opus 5.5** (`claude-opus-5.5`), at effort `high` or above. With Sonnet-class models the
-key issues and recommendations are noticeably shallower.
-Haiku-class models skip steps and are suitable only for checking that the tooling runs.
-`/moda-skill start` checks the session's model and effort first and stops with a short message
-when they are below the recommended level; `/moda-skill doctor` reports the same check. The
-report's provenance section records the model, and a report made with a weaker model says so.
-Choose the model with `/model` (Kiro, Claude Code) or `-m` (Codex). In Kiro CLI, also check the
-effort set for the model in `~/.kiro/settings/cli.json`
-(`chat.modelDefaults.<model>.output_config.effort`). The model tiers are listed in
-[skills/moda-skill/assets/models.json](skills/moda-skill/assets/models.json). Codex was tested with
-`openai.gpt-6-astra` at effort high, which the guidance lists in the recommended tier. The check
-reads the model and effort from the client's own session records, not from what the agent reports.
-A model the guidance does not list yet is noted and the run continues.
+Use a mid-level or larger model at effort `high` or above. This is a recommendation, not a gate.
+
+| Client | Recommended | Tested with |
+|---|---|---|
+| Claude Code | A Claude model at Sonnet level or above (Sonnet, Opus) | `claude-opus-5-5` |
+| Codex | A mid-level or larger GPT model (not mini, nano or luna) | `openai.gpt-6-astra` |
+| Kiro CLI | Either of the above | `claude-opus-5.5` |
+
+Small models (Haiku, mini, nano, luna) tend to skip steps and give shallower key issues and
+recommendations; use them to check that the tooling runs. The largest model of a family gives the
+deepest analysis. `/moda-skill start` reads the session's model and effort from the client's own
+session records and prints the recommendation in one line, then continues; `/moda-skill doctor`
+shows the same line. The report's provenance section records the model, and a report made with a
+small model says so. Choose the model with `/model` and set the effort with `/model` (Kiro CLI and
+Codex) or `/effort` (Claude Code). The tiers are listed in
+[skills/moda-skill/assets/models.json](skills/moda-skill/assets/models.json).
 
 ### Useful follow-up prompts
 

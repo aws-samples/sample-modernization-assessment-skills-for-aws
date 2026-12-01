@@ -281,15 +281,20 @@ Codex에서는 `$` 접두사를 씁니다(`$moda-skill start ...`). "prepare mod
 
 ### 권장 모델
 
-이 평가는 최신 프런티어 모델인 **Claude Opus 5.5**(`claude-opus-5.5`)를 effort `high` 이상으로 사용하는 것을 기준으로
-설계하고 테스트했습니다. Sonnet 계열 모델을 쓰면 핵심 문제와 권고의 깊이가 눈에 띄게 얕아집니다. Haiku 계열 모델은 단계를 건너뛰는 경우가 있어 도구 동작을 확인하는 정도로만 쓰시길 권합니다.
-`/moda-skill start`는 시작 전에 세션의 모델과 effort를 확인하고, 권장 수준보다 낮으면 짧게 안내한 뒤 멈춥니다.
-`/moda-skill doctor`에서도 같은 내용을 확인할 수 있습니다. 보고서의 작성 정보에는 사용한 모델이 기록되고, 권장 수준보다
-낮은 모델로 만든 보고서에는 그 사실이 표시됩니다. 모델은 `/model`(Kiro, Claude Code)이나 `-m`(Codex)으로 선택합니다.
-Kiro CLI에서는 `~/.kiro/settings/cli.json`에 설정된 모델별 effort(`chat.modelDefaults.<model>.output_config.effort`)도
-확인해 주세요. 모델 등급은 [skills/moda-skill/assets/models.json](skills/moda-skill/assets/models.json)에 정의되어 있습니다.
-Codex는 `openai.gpt-6-astra`(effort high)로 테스트했고, 모델 기준에서도 권장 등급으로 분류됩니다. 모델과 effort는
-에이전트가 말하는 값이 아니라 각 도구의 세션 기록에서 읽습니다. 모델 기준에 아직 없는 모델이면 안내만 하고 평가를 계속합니다.
+중간 수준 이상의 모델을 effort `high` 이상으로 쓰시길 권합니다. 권장 사항이며, 이 조건 때문에 평가가 멈추지는 않습니다.
+
+| 도구 | 권장 | 테스트한 모델 |
+|---|---|---|
+| Claude Code | Sonnet 이상의 Claude 모델(Sonnet, Opus) | `claude-opus-5-5` |
+| Codex | 중간 수준 이상의 GPT 모델(mini, nano, luna 제외) | `openai.gpt-6-astra` |
+| Kiro CLI | 위 두 가지 중 하나 | `claude-opus-5.5` |
+
+소형 모델(Haiku, mini, nano, luna)은 단계를 건너뛰거나 핵심 문제와 권고가 얕아지는 경우가 있어 도구 동작을 확인하는
+정도로 쓰시길 권합니다. 같은 계열에서는 가장 큰 모델이 가장 깊이 분석합니다. `/moda-skill start`는 각 도구의 세션 기록에서
+모델과 effort를 읽어 권장 사항을 한 줄로 알려 준 뒤 그대로 진행합니다. `/moda-skill doctor`에서도 같은 내용을 볼 수 있습니다.
+보고서의 작성 정보에는 사용한 모델이 기록되고, 소형 모델로 만든 보고서에는 그 사실이 표시됩니다. 모델은 `/model`로, effort는
+`/model`(Kiro CLI, Codex)이나 `/effort`(Claude Code)로 설정합니다. 모델 등급은
+[skills/moda-skill/assets/models.json](skills/moda-skill/assets/models.json)에 정의되어 있습니다.
 
 ### 평가 후 활용할 만한 요청
 

@@ -79,14 +79,12 @@ codex -m openai.gpt-6-astra -c model_reasoning_effort=high -a never -s danger-fu
 
 ## 3. 모델 확인
 
-`$moda-skill start`는 Codex 세션 기록(`~/.codex/sessions/<날짜>/rollout-*.jsonl`)에서 모델과
-effort를 읽습니다. 그래서 에이전트가 스스로 말하는 값에 의존하지 않습니다. 테스트한 구성인
-`gpt-6-astra`, effort `high`는 그대로 통과합니다. `moda-skill/assets/models.json`에 아직 없는 모델이면
-한 줄로 안내하고 평가를 계속합니다.
+Codex에는 Claude 모델이 없으므로 중간 수준 이상의 GPT 모델(mini, nano, luna 제외)을 effort `high` 이상으로
+쓰시길 권합니다. 테스트는 위 명령처럼 `openai.gpt-6-astra`, effort `high`로 했습니다.
 
-평가가 멈추는 경우는 성능이 낮다고 알려진 모델(예: `mini` 모델)이거나 effort가 `high`보다 낮을 때뿐입니다.
-`/model`로 바꾼 뒤 다시 시작하거나, 현재 설정으로 계속하겠다고 답해 주세요. 이 결정은 실행 기록의 노트에
-남습니다.
+`$moda-skill start`는 Codex 세션 기록(`~/.codex/sessions/<날짜>/rollout-*.jsonl`)에서 모델과 effort를
+읽습니다. 그래서 에이전트가 스스로 말하는 값에 의존하지 않습니다. 권장 사항을 한 줄로 알려 준 뒤 그대로
+진행하며, 평가를 멈추지는 않습니다.
 
 ## 4. 평가 시작
 

@@ -78,14 +78,13 @@ About the options in the command:
 
 ## 3. The model check
 
+Codex has no Claude models, so the recommendation is a mid-level or larger GPT model (not a mini,
+nano or luna model) at effort `high` or above. The method was tested with `openai.gpt-6-astra` at
+`high`, as in the command above.
+
 `$moda-skill start` reads the model and effort from the Codex session record
 (`~/.codex/sessions/<date>/rollout-*.jsonl`), so the check does not depend on what the agent says
-about itself. `gpt-6-astra` at effort `high` is the tested configuration and passes. A model that
-`moda-skill/assets/models.json` does not list yet is noted in one line and the run continues.
-
-The run stops only for a known weaker model (for example a `mini` model) or an effort below
-`high`. Change it with `/model` and start again, or reply that you want to continue anyway; the
-decision is recorded in the run's notes.
+about itself. It prints the recommendation in one line and continues; it never stops the run.
 
 ## 4. Start the assessment
 

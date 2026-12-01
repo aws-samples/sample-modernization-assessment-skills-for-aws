@@ -542,31 +542,31 @@ class UsageAutoImport(unittest.TestCase):
 
 
 class ModelGuidance(unittest.TestCase):
-    def test_tiers_and_exit_codes(self):
+    def test_tiers_and_advice(self):
         moda = load("rq_moda", "skills/moda-skill/scripts/moda.py")
-        self.assertEqual(moda.model_tier("claude-opus-5.5"), "frontier")
-        self.assertEqual(moda.model_tier("claude-sonnet-4.6"), "reduced")
-        self.assertEqual(moda.model_tier("claude-haiku-4.5"), "unsuitable")
-        self.assertEqual(moda.model_tier("something-new"), "unknown")
-        self.assertEqual(moda.model_tier("openai.gpt-6-astra"), "frontier")
-        self.assertEqual(moda.model_tier("gpt-6-mini"), "unsuitable", "a size marker wins over a family marker")
-        self.assertEqual(moda.model_tier("gemini-3-pro"), "unknown", "markers match whole id segments: mini is not in gemini")
-        self.assertTrue(moda.model_check("claude-opus-5.5", "high", "kiro-cli")["ok"])
-        low = moda.model_check("claude-sonnet-4.6", "high", "kiro-cli")
-        self.assertFalse(low["ok"]); self.assertIn("claude-opus-5.5", low["message"]); self.assertIn("shallower", low["message"])
-        effort = moda.model_check("claude-opus-5.5", "medium", "kiro-cli")
-        self.assertFalse(effort["ok"]); self.assertIn("Effort is 'medium'", effort["message"])
-        self.assertIn("/effort high", moda.model_check("claude-opus-5-5", "low", "claude")["message"], "the effort hint names the client's own command")
-        new = moda.model_check("brand-new-model", "high", "codex")
-        self.assertTrue(new["ok"], "a model the guidance does not list yet is not a reason to stop")
-        self.assertIn("not in the model guidance yet", new["message"]); self.assertIn("gpt-6-astra", new["message"])
-        self.assertTrue(moda.model_check("openai.gpt-6-astra", "high", "codex")["ok"])
+        for model in ("claude-opus-5.5", "claude-sonnet-5.5", "claude-fable-5.1", "openai.gpt-6-astra", "gpt-5.6-terra", "gpt-5.6-sol", "gpt-5.5"):
+            self.assertEqual(moda.model_tier(model), "mid_or_above", model)
+        for model in ("claude-haiku-5.5", "gpt-5.4-mini", "gpt-5.6-luna", "gpt-6-nano"):
+            self.assertEqual(moda.model_tier(model), "small", model)
+        for model in ("something-new", "gemini-3-pro", "minimax-m2.5", "auto"):
+            self.assertEqual(moda.model_tier(model), "unknown", f"{model}: markers match whole id segments")
+        ok = moda.model_check("claude-sonnet-5.5", "high", "claude")
+        self.assertTrue(ok["ok"]); self.assertIn("meets the recommendation", ok["message"])
+        codex = moda.model_check("openai.gpt-6-astra", "high", "codex")
+        self.assertTrue(codex["ok"]); self.assertIn("GPT model", moda.model_check("claude-haiku-5.5", "high", "codex")["message"])
+        small = moda.model_check("gpt-5.4-mini", "high", "codex")
+        self.assertFalse(small["ok"]); self.assertIn("small model", small["message"]); self.assertIn("gpt-6-astra", small["message"])
+        effort = moda.model_check("claude-opus-5-5", "medium", "claude")
+        self.assertFalse(effort["ok"]); self.assertIn("Effort is 'medium'", effort["message"]); self.assertIn("/effort high", effort["message"])
+        for result in (ok, codex, small, effort, moda.model_check("brand-new-model", "low", "kiro"), moda.model_check(None, None, "codex")):
+            self.assertTrue(result["message"].endswith("The run continues."), "the check is advisory")
         kit = load("rq_kit2", "skills/aws-modernization-pathway/scripts/report_kit.py")
-        self.assertEqual(kit.model_tier("claude-sonnet-4.6"), "reduced")
-        self.assertEqual(kit.model_tier("claude-opus-5-5, claude-haiku-4-5"), "frontier", "a side model does not lower the run's tier")
-        self.assertEqual(kit.MODEL_RECOMMENDED, moda.MODELS["recommended"][0], "report_kit and models.json agree on the recommended model")
+        self.assertEqual(kit.model_tier("claude-sonnet-5.5"), "mid_or_above")
+        self.assertEqual(kit.model_tier("claude-opus-5-5, claude-haiku-4-5"), "mid_or_above", "a side model does not lower the run's tier")
+        self.assertEqual(kit.model_tier("claude-haiku-4-5"), "small")
         self.assertEqual({t: set(f) for t, f in kit.MODEL_TIERS.items()}, {t: set(v["match"]) for t, v in moda.MODELS["tiers"].items()},
                          "report_kit and models.json agree on the tiers")
+        self.assertEqual(set(moda.MODELS["clients"]), {"kiro-cli", "claude-code", "codex"})
 
     def test_model_and_effort_come_from_the_session_records(self):
         moda = load("rq_moda_sessions", "skills/moda-skill/scripts/moda.py")
@@ -608,10 +608,10 @@ class ModelGuidance(unittest.TestCase):
                                   capture_output=True, text=True, env=env)
             self.assertEqual(recorded.returncode, 0, recorded.stdout + recorded.stderr)
             self.assertEqual(json.loads(recorded.stdout)["source"], "session record", "the record wins over what the agent reports")
-            reported = run_python(script, "model-check", "--client", "codex", "--model", "claude-sonnet-4.6", "--project-root", str(Path(tmp) / "elsewhere-too"),
+            reported = run_python(script, "model-check", "--client", "codex", "--model", "gpt-5.4-mini", "--effort", "low", "--project-root", str(Path(tmp) / "elsewhere-too"),
                                   capture_output=True, text=True, env=env)
-            self.assertEqual(reported.returncode, 3)
-            self.assertIn("as reported by the agent", reported.stdout)
+            self.assertEqual(reported.returncode, 0, "advisory: even a small model at low effort does not stop the run")
+            self.assertIn("as reported by the agent", reported.stdout); self.assertIn("small model", reported.stdout)
 
 
 class LocalizationLabels(unittest.TestCase):

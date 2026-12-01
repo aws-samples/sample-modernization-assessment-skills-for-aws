@@ -69,8 +69,9 @@ kiro-cli chat
 
 ## 3. 모델과 effort 설정
 
-상태 표시줄에 `claude-opus-5.5 · medium`처럼 모델과 effort가 나옵니다. 이 평가는 effort `high`
-이상에서 테스트했습니다.
+상태 표시줄에 `claude-opus-5.5 · medium`처럼 모델과 effort가 나옵니다. 권장 구성은 Sonnet 이상의
+Claude 모델이나 중간 수준 이상의 GPT 모델을 effort `high` 이상으로 쓰는 것입니다. 아래 절차는 테스트한
+구성인 `claude-opus-5.5`, effort `high`로 맞추는 방법입니다.
 
 1. `/model`을 실행하고 `claude-opus-5.5`를 선택한 상태로 둡니다.
 2. Tab으로 "Settings for selected model" 영역으로 이동하면 커서가 `effort`에 있습니다.
@@ -172,6 +173,5 @@ kiro-cli chat
 |---|---|
 | 셸 명령이 "Command timed out after 120000ms"로 끝남 | 명령이 셸 도구의 제한 시간(테스트 환경에서 120초)을 넘었습니다. 리소스가 많은 계정에서는 범위 탐색이 이 시간을 넘기곤 했는데, 지금은 호출을 병렬로 실행해 리전 하나에 약 20초, 기본 리전 전체에 약 45초가 걸렸습니다. `start`에서 리전을 지정하면 더 짧아집니다. |
 | `/moda-skill start`가 단계 스킬이 없다고 안내함 | 이 폴더에서 `moda-skill config --harness kiro`를 실행하고 Kiro를 다시 시작한 뒤 시도해 주세요. `~/.kiro/skills`의 스킬을 복사해 쓰지 마세요. |
-| 모델 확인 단계에서 멈춤 | 3단계처럼 모델이나 effort를 바꾸고 다시 시작하거나, 현재 설정으로 계속하겠다고 답합니다. |
 | `/config hooks`에 moda-skill 훅이 없음 | 폴더를 신뢰하지 않았거나 `config`를 `--hooks` 없이 실행한 경우입니다. `moda-skill config --harness kiro --hooks`를 실행하고 Kiro를 다시 시작해 주세요. |
 | 프로젝트 폴더를 옮긴 뒤 가드가 동작하지 않음 | 훅 명령에 폴더의 절대 경로가 들어 있습니다. 새 위치에서 `moda-skill config --harness kiro --hooks`를 실행하고 클라이언트를 다시 시작해 주세요. |

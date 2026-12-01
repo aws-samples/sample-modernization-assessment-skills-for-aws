@@ -68,10 +68,10 @@ claude --dangerously-skip-permissions --effort xhigh
 
 ## 3. 모델과 effort 설정
 
-`/model`로 Opus를 선택합니다. 이 평가는 effort `high` 이상에서 테스트했습니다. 세션 안에서
+`/model`로 Sonnet 이상의 Claude 모델을 선택합니다. 테스트는 Opus로 했습니다. 권장 effort는 `high` 이상이며, 세션 안에서
 `/effort high`(또는 `xhigh`)를 입력하거나, 시작할 때 `--effort high`를 지정하거나,
 `~/.claude/settings.json`의 `effortLevel`로 설정합니다. 모델 확인은 대화 기록에서 세션의 마지막 요청에 쓰인
-effort를 읽으므로, Claude Code가 실제로 보낸 값을 알려 줍니다.
+effort를 읽으므로, Claude Code가 실제로 보낸 값을 알려 줍니다. 권장 사항만 알려 주고 평가를 멈추지는 않습니다.
 
 ## 4. 평가 시작
 
@@ -155,6 +155,5 @@ something."이나 에이전트가 따로 묻는 메시지에 이유를 직접 �
 |---|---|
 | `/moda-skill start`가 단계 스킬이 없다고 안내함 | 이 폴더에서 `moda-skill config --harness claude`를 실행하고 Claude Code를 다시 시작한 뒤 시도해 주세요. |
 | `/hooks`에 `[Project]` 항목이 없음 | 폴더를 신뢰하지 않았거나 `config`를 `--hooks` 없이 실행한 경우입니다. `moda-skill config --harness claude --hooks`를 실행하고 Claude Code를 다시 시작해 주세요. |
-| 모델 확인 단계에서 멈춤 | Opus로 바꾸거나 effort를 높여 다시 시작하거나, 현재 설정으로 계속하겠다고 답합니다. |
 | 다이어그램이 PNG 없이 SVG로만 남음 | 프로젝트 폴더에 Playwright가 없습니다. "시작하기 전에"의 방법으로 설치한 뒤 에이전트에게 PNG를 다시 내보내 달라고 요청해 주세요. |
 | 프로젝트 폴더를 옮긴 뒤 가드가 동작하지 않음 | 훅 명령에 폴더의 절대 경로가 들어 있습니다. 새 위치에서 `moda-skill config --harness claude --hooks`를 실행하고 클라이언트를 다시 시작해 주세요. |
