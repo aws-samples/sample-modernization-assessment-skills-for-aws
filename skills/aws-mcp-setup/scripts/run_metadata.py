@@ -203,8 +203,21 @@ def read_jsonl(path):
             continue  # client logs can contain partial trailing lines
 
 
-def claude_usage(path, since, until, seen):
-    """Token totals, request count and models from one Claude Code transcript, deduplicated across files by message id."""
+def add_model_usage(by_model, model, input_tokens, output_tokens, requests=1):
+    """Add one response (or a block of them) to the per-model totals; "" holds what no model can be named for."""
+    row = by_model.setdefault(str(model or ""), {"input_tokens": 0, "output_tokens": 0, "requests": 0})
+    row["input_tokens"] += int(input_tokens); row["output_tokens"] += int(output_tokens); row["requests"] += int(requests)
+
+
+def merge_model_usage(into, other):
+    for model, row in other.items():
+        add_model_usage(into, model, row["input_tokens"], row["output_tokens"], row["requests"])
+    return into
+
+
+def claude_usage(path, since, until, seen, by_model=None):
+    """Token totals, request count and models from one Claude Code transcript, deduplicated across files by message id.
+    `by_model` (when given) collects input (uncached, cache creation and cache reads) and output tokens per model."""
     totals = {"input_tokens": 0, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0, "output_tokens": 0}
     requests, models = 0, set()
     for record in read_jsonl(path):
@@ -219,10 +232,15 @@ def claude_usage(path, since, until, seen):
         requests += 1
         if message.get("model"):
             models.add(str(message["model"]))
+        counted = {}
         for field in totals:
             value = usage.get(field)
             if isinstance(value, (int, float)) and not isinstance(value, bool) and value >= 0:
                 totals[field] += int(value)
+                counted[field] = int(value)
+        if by_model is not None:
+            add_model_usage(by_model, message.get("model"), sum(counted.get(k, 0) for k in ("input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens")),
+                            counted.get("output_tokens", 0))
     return totals, requests, models
 
 
@@ -239,12 +257,12 @@ def cmd_import_claude_transcript(args):
     Deduplicates by API message id (Claude Code writes one record per content block, each repeating the response's usage), counts uncached input, cache creation and
     cache reads separately and reports their sum as input_tokens. Inference time is not in the transcript.
     """
-    seen = set()
-    totals, requests, models = claude_usage(args.transcript, args.since, args.until, seen)
+    seen, by_model = set(), {}
+    totals, requests, models = claude_usage(args.transcript, args.since, args.until, seen, by_model)
     sub_files = claude_subagent_transcripts(args.transcript)
     sub_requests, sub_totals = 0, {k: 0 for k in totals}
     for path in sub_files:
-        t, r, m = claude_usage(path, args.since, args.until, seen)
+        t, r, m = claude_usage(path, args.since, args.until, seen, by_model)
         sub_requests += r; models |= m
         for k in totals:
             totals[k] += t[k]; sub_totals[k] += t[k]
@@ -263,7 +281,7 @@ def cmd_import_claude_transcript(args):
                                           "cache_read_input": totals["cache_read_input_tokens"], "models": sorted(models),
                                           "subagents": len(sub_files), "subagent_requests": sub_requests,
                                           "subagent_input_tokens": sum(sub_totals[k] for k in ("input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens")),
-                                          "subagent_output_tokens": sub_totals["output_tokens"]}})
+                                          "subagent_output_tokens": sub_totals["output_tokens"], "by_model": by_model}})
     data.setdefault("notes", []).append("Claude Code transcripts carry token usage but no per-request latency; record inference time from /cost (Total duration (API)) with add --inference-seconds if needed.")
     save(args.file, data)
     return {"status": "imported", "requests": requests, "subagents": len(sub_files), "subagent_requests": sub_requests, "models": sorted(models), **totals}
@@ -310,21 +328,26 @@ def codex_subagent_rollouts(rollout):
     return found
 
 
-def codex_usage(path, since, until, seen):
+def codex_usage(path, since, until, seen, by_model=None):
     """Per-request token usage from one Codex rollout. Prefers `token_usage_record` rows (one per model response, with a
-    response id); falls back to the delta of cumulative `token_count` snapshots for rollouts that lack them."""
+    response id); falls back to the delta of cumulative `token_count` snapshots for rollouts that lack them. `by_model`
+    (when given) collects input and output tokens per model: a response belongs to the model of the turn it answers
+    (the latest `turn_context`); snapshot deltas only when the rollout used one model."""
     totals = {k: 0 for k in CODEX_FIELDS}
     requests, models = 0, set()
     records_seen = False
     before, last, previous = None, None, None
     snapshot_requests = 0
+    current, mine = None, {}
     for record in read_jsonl(path):
         if not isinstance(record, dict):
             continue
         payload = record.get("payload") or {}
         stamp = record.get("timestamp")
-        if record.get("type") == "turn_context" and payload.get("model") and in_window(stamp, since, until):
-            models.add(str(payload["model"]))
+        if record.get("type") == "turn_context" and payload.get("model"):
+            current = str(payload["model"])
+            if in_window(stamp, since, until):
+                models.add(current)
         if record.get("type") == "token_usage_record" or payload.get("type") == "token_usage_record":
             usage = payload.get("usage") if isinstance(payload.get("usage"), dict) else None
             key = payload.get("response_id") or f"{path.name}:{stamp}"
@@ -333,10 +356,13 @@ def codex_usage(path, since, until, seen):
             records_seen = True
             seen.add(key)
             requests += 1
+            counted = {}
             for field in CODEX_FIELDS:
                 value = usage.get(field)
                 if isinstance(value, (int, float)) and not isinstance(value, bool) and value >= 0:
                     totals[field] += int(value)
+                    counted[field] = int(value)
+            add_model_usage(mine, payload.get("model") or current, counted.get("input_tokens", 0), counted.get("output_tokens", 0))
             continue
         if record.get("type") != "event_msg" or payload.get("type") != "token_count":
             continue
@@ -354,6 +380,8 @@ def codex_usage(path, since, until, seen):
             snapshot_requests += 1
             previous = snap
     if records_seen:
+        if by_model is not None:
+            merge_model_usage(by_model, mine)
         return totals, requests, models, "records"
     if last is None:
         return totals, 0, models, "none"
@@ -363,6 +391,8 @@ def codex_usage(path, since, until, seen):
         if end < start:
             raise ValueError(f"cumulative {field} decreased inside the window; the rollout may span a session reset")
         totals[field] = int(end - start)
+    if by_model is not None:
+        add_model_usage(by_model, next(iter(models)) if len(models) == 1 else "", totals["input_tokens"], totals["output_tokens"], snapshot_requests)
     return totals, snapshot_requests, models, "snapshots"
 
 
@@ -371,13 +401,13 @@ def cmd_import_codex_rollout(args):
 
     Each rollout's `token_usage_record` rows (one per model response) are summed; rollouts without them fall back to the
     delta of the cumulative `token_count` snapshots. Sub-agent rollouts are found by their parent thread id."""
-    seen = set()
+    seen, by_model = set(), {}
     main_path = Path(args.rollout)
-    totals, requests, models, method = codex_usage(main_path, args.since, args.until, seen)
+    totals, requests, models, method = codex_usage(main_path, args.since, args.until, seen, by_model)
     sub_files = [] if args.no_subagents else codex_subagent_rollouts(main_path)
     sub_requests, sub_totals = 0, {k: 0 for k in CODEX_FIELDS}
     for path in sub_files:
-        t, r, m, _ = codex_usage(path, args.since, args.until, seen)
+        t, r, m, _ = codex_usage(path, args.since, args.until, seen, by_model)
         sub_requests += r; models |= m
         for k in CODEX_FIELDS:
             totals[k] += t[k]; sub_totals[k] += t[k]
@@ -395,7 +425,8 @@ def cmd_import_codex_rollout(args):
                                           "uncached_input": max(0, totals["input_tokens"] - totals["cached_input_tokens"]),
                                           "reasoning_output": totals["reasoning_output_tokens"], "models": sorted(models), "method": method,
                                           "subagents": len(sub_files), "subagent_requests": sub_requests,
-                                          "subagent_input_tokens": sub_totals["input_tokens"], "subagent_output_tokens": sub_totals["output_tokens"]}})
+                                          "subagent_input_tokens": sub_totals["input_tokens"], "subagent_output_tokens": sub_totals["output_tokens"],
+                                          "by_model": by_model}})
     data.setdefault("notes", []).append("Codex rollouts carry per-response token usage but no latency; record inference time from /status with add --inference-seconds if needed.")
     save(args.file, data)
     return {"status": "imported", "requests": requests, "subagents": len(sub_files), "subagent_requests": sub_requests, "method": method,

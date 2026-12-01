@@ -196,6 +196,52 @@ class ClientImportTests(unittest.TestCase):
             only = json.loads(run("import-codex-rollout", "--file", str(meta), "--rollout", str(main), "--label", "m", "--no-subagents").stdout)
             self.assertEqual((only["requests"], only["subagents"]), (2, 0))
 
+    def test_tokens_are_split_by_model_and_shown_in_the_report(self):
+        """Field request: the report's usage block shows input and output tokens per model, so a run that used a main
+        model and a smaller sub-agent model can be read model by model. Claude Code names the model on every response;
+        a Codex response belongs to the model of the turn it answers."""
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            lines = [{"type": "assistant", "uuid": "a1", "timestamp": "2026-10-20T07:00:05Z", "message": {"id": "m1", "model": "model-big",
+                                                                                                         "usage": {"input_tokens": 100, "cache_read_input_tokens": 900, "output_tokens": 40}}},
+                     {"type": "assistant", "uuid": "a2", "timestamp": "2026-10-20T07:01:05Z", "message": {"id": "m2", "model": "model-small",
+                                                                                                         "usage": {"input_tokens": 10, "output_tokens": 5}}},
+                     {"type": "assistant", "uuid": "a3", "timestamp": "2026-10-20T07:02:05Z", "message": {"id": "m3", "model": "model-big",
+                                                                                                         "usage": {"input_tokens": 50, "output_tokens": 20}}}]
+            transcript = root / "t.jsonl"
+            transcript.write_text("\n".join(json.dumps(x) for x in lines) + "\n")
+            meta = root / "m.json"
+            run("init", "--output", str(meta), "--client", "claude-code")
+            self.assertEqual(run("import-claude-transcript", "--file", str(meta), "--transcript", str(transcript), "--label", "s").returncode, 0)
+            loaded = kit.load_run_metadata(meta)
+            self.assertEqual(loaded["by_model"], [("model-big", 1050, 60, 2), ("model-small", 10, 5, 1)])
+            html = kit.usage_block_html(loaded)
+            self.assertIn("Tokens by model", html)
+            self.assertRegex(html, r"<td>model-big</td><td[^>]*>1,050</td><td[^>]*>60</td><td[^>]*>2</td>")
+            self.assertIn("  - model-small: Input tokens 10 · Output tokens 5 · Requests 1", kit.usage_block_markdown(loaded))
+            self.assertIn("model-big: input 1,050 · output 60 · 2 requests; model-small: input 10 · output 5 · 1 requests", kit.run_metadata_html(loaded))
+            ko = kit.usage_block_html(loaded, lambda text: {"Tokens by model": "\ubaa8\ub378\ubcc4 \ud1a0\ud070"}.get(text, text))
+            self.assertIn("\ubaa8\ub378\ubcc4 \ud1a0\ud070", ko, "the heading follows the report's language")
+            # Codex: the turn_context before a response names its model
+            day = root / "sessions/2026/10/20"; day.mkdir(parents=True)
+            usage = lambda rid, inp, out: {"timestamp": "2026-10-20T07:05:00Z", "type": "token_usage_record", "payload": {"response_id": rid, "usage": {"input_tokens": inp, "output_tokens": out}}}  # noqa: E731
+            rollout = day / "rollout-2026-10-20T07-00-00-main.jsonl"
+            rollout.write_text("\n".join(json.dumps(x) for x in [
+                {"timestamp": "2026-10-20T07:00:00Z", "type": "session_meta", "payload": {"id": "main"}},
+                {"timestamp": "2026-10-20T07:00:01Z", "type": "turn_context", "payload": {"model": "model-c"}}, usage("r1", 1000, 10), usage("r2", 2000, 20),
+                {"timestamp": "2026-10-20T07:06:00Z", "type": "turn_context", "payload": {"model": "model-d"}}, usage("r3", 300, 3)]) + "\n")
+            codex = root / "c.json"
+            run("init", "--output", str(codex), "--client", "codex")
+            self.assertEqual(run("import-codex-rollout", "--file", str(codex), "--rollout", str(rollout), "--label", "s").returncode, 0)
+            self.assertEqual(kit.load_run_metadata(codex)["by_model"], [("model-c", 3000, 30, 2), ("model-d", 300, 3, 1)])
+            # an entry recorded by hand (no split) counts under its own model; a malformed split is ignored
+            hand = root / "h.json"
+            run("init", "--output", str(hand), "--model", "model-x")
+            run("add", "--file", str(hand), "--label", "s4", "--input-tokens", "700", "--output-tokens", "70", "--requests", "7")
+            data = json.loads(hand.read_text()); data["entries"][0]["breakdown"] = {"by_model": {"model-y": {"input_tokens": "lots"}}}
+            hand.write_text(json.dumps(data))
+            self.assertEqual(kit.load_run_metadata(hand)["by_model"], [("model-x", 700, 70, 7)])
+
     def test_codex_rollout_uses_cumulative_delta(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)

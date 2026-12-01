@@ -563,6 +563,7 @@ def load_run_metadata(path):
         item = {"label": entry["label"], "source": entry.get("source") or "declared", "recorded_at": entry.get("recorded_at"),
                 "model_id": entry.get("model_id") or model,
                 "breakdown": {str(k): v for k, v in (breakdown or {}).items() if isinstance(v, (int, float, str, list)) and not isinstance(v, bool)}}
+        item["by_model"] = _model_rows((breakdown or {}).get("by_model"))
         for extra in item["breakdown"].get("models", []) if isinstance(item["breakdown"].get("models"), list) else []:
             if isinstance(extra, str):
                 models.add(extra)
@@ -586,11 +587,38 @@ def load_run_metadata(path):
     total_tokens = (None if totals["input_tokens"] is None and totals["output_tokens"] is None
                     else (totals["input_tokens"] or 0) + (totals["output_tokens"] or 0))
     return {"schema_version": RUN_METADATA_SCHEMA, "agent_client": client, "model_id": model,
-            "models_seen": sorted(models), "entries": clean,
+            "models_seen": sorted(models), "entries": clean, "by_model": tokens_by_model(clean),
             "totals": dict(totals, total_tokens=total_tokens),
             "partial_fields": sorted(f for f in RUN_METADATA_FIELDS if 0 < missing[f] < len(entries)),
             "notes": [n for n in data.get("notes", []) if isinstance(n, str)],
             "source_path": str(path)}
+
+
+def _model_rows(value):
+    """{model: {input_tokens, output_tokens, requests}} from an entry's `breakdown.by_model` as the importer wrote it
+    ("" for usage no model could be named for); anything else is dropped."""
+    out = {}
+    for name, row in (value.items() if isinstance(value, dict) else ()):
+        if not isinstance(row, dict) or len(str(name)) > 128:
+            continue
+        clean = {f: row.get(f) for f in ("input_tokens", "output_tokens", "requests")}
+        if all(isinstance(v, int) and not isinstance(v, bool) and v >= 0 for v in clean.values()):
+            out[str(name)] = clean
+    return out
+
+
+def tokens_by_model(entries):
+    """[(model, input tokens, output tokens, requests)] over every entry, most tokens first: an entry's own per-model
+    split when its importer recorded one, else the whole entry under its model ("" when none is named)."""
+    rows = {}
+    for e in entries:
+        split = e.get("by_model") or ({(e.get("model_id") or ""): {"input_tokens": e.get("input_tokens") or 0, "output_tokens": e.get("output_tokens") or 0,
+                                                                  "requests": e.get("requests") or 0}}
+                                      if e.get("input_tokens") is not None or e.get("output_tokens") is not None else {})
+        for name, row in split.items():
+            total = rows.setdefault(name, [0, 0, 0])
+            total[0] += row["input_tokens"]; total[1] += row["output_tokens"]; total[2] += row["requests"]
+    return sorted(((m, *v) for m, v in rows.items() if v[0] or v[1]), key=lambda r: (-(r[1] + r[2]), r[0]))
 
 
 def fmt_seconds(value):
@@ -641,6 +669,10 @@ def run_metadata_rows(meta):
         if subagents:
             detail.append(f"{subagents} sub-agent session(s) with {fmt_int(sub_requests)} requests included")
         rows.insert(len(rows) - 1, ("Token composition", " · ".join(detail)))
+    by_model = meta.get("by_model") or []
+    if by_model:
+        rows.insert(len(rows) - 1, ("Tokens by model", "; ".join(f"{m or 'model not recorded'}: input {fmt_int(i)} · output {fmt_int(o)} · {fmt_int(r)} requests"
+                                                                  for m, i, o, r in by_model)))
     if model_tier(models) == "small":
         rows.append(("Model guidance", f"{models} is a small model. The recommendation is a mid-level or larger model (Claude Sonnet or Opus, "
                                         "or a mid-level or larger GPT model); key issues and recommendations may be shallower than the method is designed for."))
@@ -695,7 +727,8 @@ CLIENT_NAMES = {"kiro-cli": "Kiro CLI", "kiro": "Kiro CLI", "claude-code": "Clau
 # Every word the usage block shows. A localized report refreshes the block after the final turn with these words from
 # its glossary, so the refreshed block is in the report's language too.
 USAGE_WORDS = ("AI tool", "Model", "Input tokens", "of which cached", "Output tokens", "Kiro credits", "Model requests", "Turn time",
-               "Sub-agents", "Recorded", "not recorded", "Usage of the AI assistant", "Kiro CLI records credits, not tokens.")
+               "Sub-agents", "Recorded", "not recorded", "Usage of the AI assistant", "Kiro CLI records credits, not tokens.",
+               "Tokens by model", "Requests", "model not recorded")
 
 
 def usage_facts(meta):
@@ -749,6 +782,13 @@ def usage_block_html(meta, say=lambda text: text):
                                               for l, v in facts) + "</div>"
         if any(l == "Kiro credits" for l, _ in facts) and not any(l == "Input tokens" for l, _ in facts):
             body += f'<p class="small">{esc(say("Kiro CLI records credits, not tokens."))}</p>'
+        rows = (meta or {}).get("by_model") or []
+        if rows:
+            body += (f'<table class="usage-by-model"><caption class="small" style="text-align:left">{esc(say("Tokens by model"))}</caption><thead><tr>'
+                     f'<th>{esc(say("Model"))}</th><th style="text-align:right">{esc(say("Input tokens"))}</th><th style="text-align:right">{esc(say("Output tokens"))}</th>'
+                     f'<th style="text-align:right">{esc(say("Requests"))}</th></tr></thead><tbody>'
+                     + "".join(f'<tr><td>{esc(m or say("model not recorded"))}</td><td style="text-align:right">{fmt_int(i)}</td><td style="text-align:right">{fmt_int(o)}</td>'
+                               f'<td style="text-align:right">{fmt_int(r)}</td></tr>' for m, i, o, r in rows) + "</tbody></table>")
     return f'<!--moda-usage-->{body}<!--/moda-usage-->'
 
 
@@ -758,6 +798,11 @@ def usage_block_markdown(meta, say=lambda text: text):
     lines = [f"- {say(l)}: {usage_value(l, v, say)}" for l, v in facts] or [f"- {say('Usage of the AI assistant')}: {say('not recorded')}"]
     if any(l == "Kiro credits" for l, _ in facts) and not any(l == "Input tokens" for l, _ in facts):
         lines.append(f"- {say('Kiro CLI records credits, not tokens.')}")
+    rows = (meta or {}).get("by_model") or [] if facts else []
+    if rows:
+        lines.append(f"- {say('Tokens by model')}:")
+        lines += [f"  - {m or say('model not recorded')}: {say('Input tokens')} {fmt_int(i)} · {say('Output tokens')} {fmt_int(o)} · {say('Requests')} {fmt_int(r)}"
+                  for m, i, o, r in rows]
     return "<!--moda-usage-->\n" + "\n".join(lines) + "\n<!--/moda-usage-->"
 
 
