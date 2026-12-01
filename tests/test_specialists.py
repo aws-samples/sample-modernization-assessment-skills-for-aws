@@ -56,7 +56,7 @@ def good_advice(sid="database", pathway="managed-database"):
                                  "benefit": "A writer failure promotes the reader instead of stopping the service.", "refs": ["f0001"], "effort": "days", "cost_direction": "up",
                                  "list_prices": [{"id": "db-p001", "sign": "+"}], "before_deciding": ["Agree RTO and RPO."],
                                  "alternatives": ["A smaller reader class when cost decides it."], "rollback": "Delete the reader."}],
-            "not_now": [{"text": "No evidence supports another engine.", "refs": [CLUSTER]}],
+            "not_now": [{"text": "Move to another engine.", "why": "No evidence supports another engine.", "refs": [CLUSTER]}],
             "handoffs": [{"to": "devops", "text": "Replica lag alarms belong to the alarm set."}],
             "diagram": {"svg": "diagram.aws.svg", "caption": "Data tier with the proposed reader."},
             "references": [{"title": "Aurora high availability", "url": "https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/Concepts.AuroraHighAvailability.html"}]}
@@ -208,12 +208,41 @@ class SpecialistReviewTests(unittest.TestCase):
             self.assertIn("Give the order database a failover target", " ".join(r[2] for r in rows))
             table = report.pathway_table([dict(c, problem="p", rationale="r") for c in recommend.bootstrap()], specialists)
             self.assertIn("Database Specialist SA Agent", table)
+            # Why each recommendation is worth doing sits next to the change; a 'not now' option shows why not.
+            html = report.specialist_html(specialists[0], {"managed-database": "conditional"}, ctx.finding_ids, run, by_id)
+            self.assertIn('<div class="rec-value"><span class="rec-label">Why it is worth doing</span><p>A writer failure promotes the reader instead of stopping the service.</p></div>', html)
+            self.assertIn('<span class="nn-what">Move to another engine.</span><div class="nn-line"><b>Why not now</b> No evidence supports another engine.</div>', html)
+            legacy = dict(specialists[0], not_now=[{"text": "No evidence supports another engine.", "refs": []}])
+            self.assertIn("No evidence supports another engine.", report.specialist_html(legacy, {}, ctx.finding_ids, run), "a review written before `why` still renders")
+            pathways = [dict(c, status="conditional", problem="p", rationale="Raise availability first.", prerequisites=["Agree RTO and RPO."]) if c["pathway"] == "managed-database"
+                        else dict(c, status="not_recommended", problem="No commercial engine is in scope.", rationale="r", prerequisites=["A licensed engine in scope."]) if c["pathway"] == "open-source"
+                        else dict(c, problem="p", rationale="r") for c in recommend.bootstrap()]
+            table = report.pathway_table(pathways, specialists)
+            self.assertIn("<b>Why it is worth doing</b><ul class=\"plain\"><li>A writer failure promotes the reader instead of stopping the service. <a href=\"#rec-database-1\">", table)
+            self.assertIn("<b>Conditions</b> Agree RTO and RPO.", table)
+            self.assertIn("<b>Why not now</b> No commercial engine is in scope.", table)
+            self.assertIn("<b>Would change with</b> A licensed engine in scope.", table)
             # Invented references in the merged file stop the report like an invented key-issue reference does.
             doc = json.loads((run / "05-modernization/specialist-advice.json").read_text())
             doc["specialists"][0]["recommendations"][0]["refs"] = ["f4242"]
             (run / "05-modernization/specialist-advice.json").write_text(json.dumps(doc))
             with self.assertRaises(ValueError):
                 report.load_specialists(run, ctx.findings["checks"], [], ctx.manifest, ctx.inventory, prices)
+
+    def test_new_reviews_say_why_not_and_stay_within_the_length_budgets(self):
+        long_sentence = " ".join(["word"] * 31) + "."
+        adv = good_advice()
+        self.assertEqual(advice.authoring_errors(adv), [])
+        adv["not_now"] = [{"text": "Move to another engine.", "refs": [CLUSTER]}]
+        adv["recommendations"][0]["change"] = "Add a reader. Set DeletionProtection. Add a snapshot policy."
+        adv["recommendations"][0]["benefit"] = long_sentence
+        errors = advice.authoring_errors(adv)
+        self.assertTrue(any(e.startswith("not_now[0].why is required") for e in errors), errors)
+        self.assertTrue(any(e.startswith("recommendations[0].change: 3 sentences; keep it to 2") for e in errors), errors)
+        self.assertTrue(any(e.startswith("recommendations[0].benefit: a sentence of 31 words") for e in errors), errors)
+        self.assertEqual(advice.sentences("Add a reader in us-east-1a (e.g. db.r6g.large). Keep v1.35."), ["Add a reader in us-east-1a (e.g. db.r6g.large).", "Keep v1.35."])
+        fragment = [dict(c, problem="One. Two. Three.") for c in recommend.bootstrap() if c["pathway"] == "managed-database"]
+        self.assertTrue(any("problem: 3 sentences" in e for e in advice.candidate_length_errors(fragment)))
 
     def test_list_price_id_prefix_is_checked_before_any_call(self):
         # People are not named in Korean text either: the report masks "IAM <user> name" and every user name the evidence holds.

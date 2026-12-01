@@ -73,8 +73,23 @@ coverage and history, dates, the account bill; never write `evidence` yourself) 
 `alternatives`, `rollback`). Cite the findings and resources the change touches in `refs`: the evidence rows are
 computed from them, so a recommendation that cites one finding shows one finding's worth of evidence.
 
-**Not now.** `not_now` lists what you considered and would not recommend for this workload today, with the reason and what
-would change your view. An empty recommendation list with a clear `not_now` is a valid review.
+**Why it is worth doing.** `benefit` is the reason a reader would agree to the change: what the customer gains in their
+terms (an outage that no longer stops the service, a smaller security exposure, a lower bill, faster or safer releases,
+less hand work), tied to the problem in `current`. The report shows its first sentence next to the change, so put the gain
+there; a restatement of the change is not a benefit.
+
+**Not now.** `not_now` lists up to five options you considered and would not recommend for this workload today. Each item
+names the option in `text` (a short line, such as "Rewrite catalog-api and order-api for Lambda"), says in `why` why it
+is not worth doing today (the evidence against it, or the evidence still missing), and, when you can, in `revisit` what
+would change your view. The report shows the three side by side, so a reader sees the reason as clearly as a
+recommendation's value. An empty recommendation list with a clear `not_now` is a valid review.
+
+**Keep it short.** The report is read on screen by people who decide; every extra sentence costs attention. No sentence
+runs past 30 words. Sentence budgets: `summary` 3; each `current_state` item 2 (at most six items); `current` 1;
+`change`, `benefit` and `rollback` 2 each; `before_deciding` at most three items and `alternatives` at most two, 2
+sentences each; a `not_now` item's `text` 1 (16 words or fewer), `why` 2, `revisit` 1; a `handoffs` item 2; a title 14
+words. In `candidates.json`, `problem` 2, `rationale` 3 and at most three `prerequisites` of 2 sentences. The validator
+counts them; cut, do not merge sentences with semicolons.
 
 **Unknown demand.** When the evidence cannot show a need (analytics demand, an AI use case, asynchronous steps), mark the
 pathway `not_assessed`, and write what it would take to decide: the prerequisite and the two or three questions whose answers
@@ -113,7 +128,7 @@ never change the account.
 {
   "schema_version": "1.0",
   "specialist": "database",
-  "summary": "Two to four sentences: what you see and what you would raise first.",
+  "summary": "Two or three short sentences: what you see and what you would raise first.",
   "current_state": [{"text": "Aurora cluster ... has one writer in us-east-1b and no reader.", "refs": ["f0064", "e0026"]}],
   "recommendations": [{
     "title": "Give the order database a failover target and a deletion guard",
@@ -128,7 +143,9 @@ never change the account.
     "alternatives": ["A smaller reader class or Aurora Serverless v2 reader when cost decides it."],
     "rollback": "Delete the reader; restore the previous template values."
   }],
-  "not_now": [{"text": "No evidence supports moving to another engine such as DynamoDB.", "refs": ["e0026"]}],
+  "not_now": [{"text": "Move the order data to another engine such as DynamoDB.",
+               "why": "The order queries are relational and the evidence shows no access pattern Aurora cannot serve.",
+               "revisit": "A measured key-value access pattern that outgrows the cluster.", "refs": ["e0026"]}],
   "handoffs": [{"to": "devops", "text": "Alarms on replica lag and failover events belong to the alarm set."}],
   "diagram": {"svg": "diagram.aws.svg", "caption": "Data tier today and with the proposed reader, backup plan and proxy."},
   "references": [{"title": "Amazon Aurora high availability", "url": "https://docs.aws.amazon.com/AmazonRDS/latest/AuroraUserGuide/Concepts.AuroraHighAvailability.html"}]

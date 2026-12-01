@@ -89,14 +89,19 @@ fallback. Structural validation does not prove linguistic accuracy or meaning.
 ## Glossary and style rules
 
 `assets/glossary.<lang>.json` (currently `ko`) carries preferred renderings for recurring report
-labels, phrases to avoid with the reason, and style rules. `prepare` attaches the glossary to the
-plan and pre-fills units whose source is an exact glossary term; `apply` rejects a target that
-contains an avoid-phrase (bullet separators are tolerated in short labels such as chips and
-legends). Add run-specific terms under `glossary_extra` in the plan rather than editing the bundled
+labels, phrases to avoid with the reason, sentence endings to avoid (`target_patterns`, regular
+expressions) and style rules. `prepare` attaches the glossary to the plan and pre-fills units whose
+source is an exact glossary term; `apply` rejects a target that contains an avoid-phrase (bullet
+separators are tolerated in short labels such as chips and legends) or matches a target pattern. Add run-specific terms under `glossary_extra` in the plan rather than editing the bundled
 file during an assessment; propose durable additions through the repository.
 
 Korean style rules the agent applies when translating narrative:
 
+- End sentences in the noun form of a bulleted Korean report (the nominal endings the glossary's style rules list),
+  not in the polite or plain verb endings. The glossary's `target_patterns` reject those endings, so `check` lists
+  every unit that still has one.
+- Keep sentences short: one claim each, about 50 characters; render hedges such as "would" or "worth considering"
+  with the short suggestion ending the glossary gives instead of a long polite phrase.
 - One claim per sentence; do not string nouns together with `·` or `+` in body text.
 - Explain, do not transliterate, English idioms (dialect, immutable artifact, local score).
 - Introduce a technical term once with a short parenthetical, then reuse the Korean term.

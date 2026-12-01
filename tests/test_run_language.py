@@ -79,7 +79,7 @@ class RunLanguageTests(unittest.TestCase):
             self.assertEqual(result["units"], 2, "the glossary label is pre-filled and the identifier-only unit is kept")
             self.assertTrue((folder / "BRIEF.md").is_file()); self.assertTrue((folder / "glossary.json").is_file())
             src = json.loads((folder / "chunk-00.src.json").read_text())
-            targets = {k: ("\ud074\ub7ec\uc2a4\ud130\uc5d0 \ub77c\uc774\ud130 1\uac1c\uac00 \uc788\uace0 \ub9ac\ub354\ub294 \uc5c6\uc2b5\ub2c8\ub2e4." if "writer" in v else "f0001\uc5d0\uc11c 3\uac1c \ubb38\uc81c") for k, v in src.items()}
+            targets = {k: ("\ud074\ub7ec\uc2a4\ud130\uc5d0 \ub77c\uc774\ud130 1\uac1c, \ub9ac\ub354 \uc5c6\uc74c." if "writer" in v else "f0001\uc5d0\uc11c 3\uac1c \ubb38\uc81c") for k, v in src.items()}
             (folder / "chunk-00.ko.json").write_text(json.dumps(targets, ensure_ascii=False))
             merged = locale.merge(plan, folder)
             self.assertEqual((merged["merged"], merged["missing"]), (2, []))
@@ -88,6 +88,13 @@ class RunLanguageTests(unittest.TestCase):
             self.assertIn("missing {'2': 1}, added {'3': 1}", problems[0]["error"])
             key = problems[0]["unit"]
             plan["units"][key]["target"] = "f0001\uc5d0\uc11c 2\uac1c \ubb38\uc81c"
+            self.assertEqual(locale.check(plan), [])
+            # Korean sentences end in the noun form: a polite or plain verb ending is refused, the noun form passes.
+            writer = next(k for k, u in plan["units"].items() if "writer" in u["source"])
+            for ending in ("\ud074\ub7ec\uc2a4\ud130\uc5d0 \ub77c\uc774\ud130 1\uac1c\uac00 \uc788\uace0 \ub9ac\ub354\ub294 \uc5c6\uc2b5\ub2c8\ub2e4.", "\ud074\ub7ec\uc2a4\ud130\uc5d0 \ub77c\uc774\ud130 1\uac1c\uac00 \uc788\uace0 \ub9ac\ub354\ub294 \uc5c6\ub2e4."):
+                plan["units"][writer]["target"] = ending
+                self.assertIn("style rules", locale.check(plan)[0]["error"])
+            plan["units"][writer]["target"] = "\ud074\ub7ec\uc2a4\ud130\uc5d0 \ub77c\uc774\ud130 1\uac1c, \ub9ac\ub354 \uc5c6\uc74c."
             self.assertEqual(locale.check(plan), [])
             out = locale.apply(plan, Path(tmp) / "06-assessment-ko")
             self.assertEqual(out["output_language"], "ko")

@@ -312,7 +312,7 @@ def brief_text(ctx, sid):
     skeleton = {"schema_version": "1.0", "specialist": sid, "summary": "", "current_state": [{"text": "", "refs": []}],
                 "recommendations": [{"title": "", "pathway": spec["pathways"][0], "current": "", "change": "", "benefit": "", "refs": [], "kind": "move", "effort": "days", "cost_direction": "neutral",
                                      "list_prices": [], "before_deciding": [], "alternatives": [], "rollback": ""}],
-                "not_now": [], "handoffs": [], "diagram": {"svg": "diagram.aws.svg", "caption": ""}, "references": []}
+                "not_now": [{"text": "", "why": "", "revisit": "", "refs": []}], "handoffs": [], "diagram": {"svg": "diagram.aws.svg", "caption": ""}, "references": []}
     scope_lines = [f"- Environment: **{context.get('environment', 'unknown')}**; operator: **{context.get('operator', 'unknown')}**; support plan: **{context.get('support_plan', 'unknown')}**; "
                    f"compliance: **{', '.join(context.get('compliance') or ['unknown'])}**. Known values are settled: do not ask for them again and do not hedge on them."]
     if ctx.scope.get("notes"):
@@ -453,6 +453,9 @@ def texts(advice):
                 yield f"recommendations[{i}].{key}[{j}]", value
     for i, item in enumerate(advice.get("not_now") or []):
         yield f"not_now[{i}]", item.get("text", "")
+        for key in ("why", "revisit"):
+            if item.get(key):
+                yield f"not_now[{i}].{key}", item[key]
     for i, item in enumerate(advice.get("handoffs") or []):
         yield f"handoffs[{i}]", item.get("text", "")
     yield "diagram.caption", (advice.get("diagram") or {}).get("caption", "")
@@ -540,6 +543,8 @@ def validate_advice(ctx, sid, advice, price_ids):
     for i, item in enumerate(advice.get("not_now") or []):
         if not isinstance(item, dict) or not nonempty(item.get("text")):
             errors.append(f"not_now[{i}] needs text")
+        elif any(item.get(k) is not None and not isinstance(item.get(k), str) for k in ("why", "revisit")):
+            errors.append(f"not_now[{i}].why and .revisit must be strings")
         for ref in (item or {}).get("refs") or []:
             if not ctx.known(ref):
                 errors.append(f"not_now[{i}] cites unknown {ref!r}")
@@ -554,6 +559,95 @@ def validate_advice(ctx, sid, advice, price_ids):
     errors += wording_errors(advice)
     errors += people_errors(advice, getattr(ctx, "user_names", set()))
     errors += kit.english_errors(list(texts(advice)) + [("diagram.caption", (advice.get("diagram") or {}).get("caption", ""))])
+    return errors
+
+
+SENTENCE_END = re.compile(r"(?<=[.!?])\s+(?=[A-Z0-9\"'(\[`])")
+MAX_WORDS = 30  # words in one sentence
+# field: (most sentences, most items for a list field or None)
+BUDGET = {"summary": (3, None), "current_state": (2, 6), "current": (1, None), "change": (2, None), "benefit": (2, None),
+          "rollback": (2, None), "before_deciding": (2, 3), "alternatives": (2, 2), "not_now.text": (1, 5), "not_now.why": (2, None),
+          "not_now.revisit": (1, None), "handoffs": (2, None), "problem": (2, None), "rationale": (3, None), "prerequisites": (2, 3)}
+
+
+def sentences(text):
+    return [t for t in SENTENCE_END.split(" ".join(str(text or "").split())) if t]
+
+
+def length_errors(where, text, field):
+    """Keep the report short: a field has a sentence budget and no sentence runs past MAX_WORDS words."""
+    most = BUDGET[field][0]
+    parts = sentences(text)
+    errors = []
+    if len(parts) > most:
+        errors.append(f"{where}: {len(parts)} sentences; keep it to {most} (the first sentence carries the point, cut the rest)")
+    for part in parts:
+        words = len(part.split())
+        if words > MAX_WORDS:
+            errors.append(f"{where}: a sentence of {words} words; split it or cut it to {MAX_WORDS} or fewer: {part[:60]!r}")
+            break
+    return errors
+
+
+def authoring_errors(advice):
+    """Rules for advice being written now: every 'not now' item says why and the text stays within its budgets. The
+    report does not re-apply them, so a review written before these rules still renders."""
+    errors = []
+    errors += length_errors("summary", advice.get("summary", ""), "summary")
+    state = advice.get("current_state") or []
+    if len(state) > BUDGET["current_state"][1]:
+        errors.append(f"current_state has {len(state)} items; keep the {BUDGET['current_state'][1]} that shape your advice")
+    for i, item in enumerate(state):
+        errors += length_errors(f"current_state[{i}]", (item or {}).get("text", ""), "current_state")
+    for i, rec in enumerate(advice.get("recommendations") or []):
+        if not isinstance(rec, dict):
+            continue
+        if len(str(rec.get("title") or "").split()) > 14:
+            errors.append(f"recommendations[{i}].title: keep it to 14 words or fewer")
+        for key in ("current", "change", "benefit", "rollback"):
+            if rec.get(key):
+                errors += length_errors(f"recommendations[{i}].{key}", rec[key], key)
+        for key in ("before_deciding", "alternatives"):
+            items = [x for x in rec.get(key) or [] if nonempty(x)]
+            if len(items) > BUDGET[key][1]:
+                errors.append(f"recommendations[{i}].{key} has {len(items)} items; keep the {BUDGET[key][1]} that decide it")
+            for j, value in enumerate(items):
+                errors += length_errors(f"recommendations[{i}].{key}[{j}]", value, key)
+    later = advice.get("not_now") or []
+    if len(later) > BUDGET["not_now.text"][1]:
+        errors.append(f"not_now has {len(later)} items; keep the {BUDGET['not_now.text'][1]} a reader would ask about")
+    for i, item in enumerate(later):
+        if not isinstance(item, dict):
+            continue
+        if not nonempty(item.get("why")):
+            errors.append(f"not_now[{i}].why is required: why you would not recommend it for this workload today")
+        if item.get("revisit") is not None and not isinstance(item.get("revisit"), str):
+            errors.append(f"not_now[{i}].revisit must be one sentence (a string) when given")
+        errors += length_errors(f"not_now[{i}].text", item.get("text", ""), "not_now.text")
+        if len(str(item.get("text") or "").split()) > 16:
+            errors.append(f"not_now[{i}].text: name the option in 16 words or fewer; the reason goes in why")
+        for key in ("why", "revisit"):
+            if nonempty(item.get(key)):
+                errors += length_errors(f"not_now[{i}].{key}", item[key], f"not_now.{key}")
+    for i, item in enumerate(advice.get("handoffs") or []):
+        errors += length_errors(f"handoffs[{i}]", (item or {}).get("text", ""), "handoffs")
+    return errors
+
+
+def candidate_length_errors(fragment):
+    errors = []
+    for c in fragment if isinstance(fragment, list) else []:
+        if not isinstance(c, dict):
+            continue
+        where = f"candidates.json[{c.get('pathway', '?')}]"
+        for key in ("problem", "rationale"):
+            if c.get(key):
+                errors += length_errors(f"{where}.{key}", c[key], key)
+        items = [x for x in c.get("prerequisites") or [] if nonempty(x)]
+        if len(items) > BUDGET["prerequisites"][1]:
+            errors.append(f"{where}.prerequisites has {len(items)} items; keep the {BUDGET['prerequisites'][1]} that decide it")
+        for j, value in enumerate(items):
+            errors += length_errors(f"{where}.prerequisites[{j}]", value, "prerequisites")
     return errors
 
 
@@ -649,8 +743,11 @@ def validate(ctx, sid):
     local_prices = folder / "list-prices.json"
     price_ids = set(ctx.price_ids) | ({p["id"] for p in read_json(local_prices).get("prices", [])} if local_prices.is_file() else set())
     errors += validate_advice(ctx, sid, advice, price_ids)
+    errors += authoring_errors(advice)
     if (folder / "candidates.json").is_file():
-        errors += validate_candidates(ctx, sid, read_json(folder / "candidates.json"))
+        fragment = read_json(folder / "candidates.json")
+        errors += validate_candidates(ctx, sid, fragment)
+        errors += candidate_length_errors(fragment)
     else:
         errors.append("candidates.json not written")
     if (folder / "diagram-graph.json").is_file():

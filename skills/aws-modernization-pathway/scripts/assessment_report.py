@@ -619,6 +619,44 @@ def reason_text(c):
     return c["problem"] if c["status"] == "not_recommended" else c["rationale"]
 
 
+VALUE_LABEL = "Why it is worth doing"
+WHY_NOT_LABEL = "Why not now"
+REVISIT_LABEL = "Would change with"
+CONDITIONS_LABEL = "Conditions"
+WHY_LABEL = "Why"
+
+
+def recs_by_pathway(specialists):
+    """{pathway: [(specialist, number, recommendation)]} in the specialists' order."""
+    out = {}
+    for sp in specialists or []:
+        for n, rec in enumerate(sp.get("recommendations") or [], 1):
+            out.setdefault(rec.get("pathway"), []).append((sp, n, rec))
+    return out
+
+
+def direction_reason_html(c, recs=None):
+    """The reason cell of a direction: for a recommended one, why and what its recommendations give (linked); for one not
+    recommended now or not assessed, why not and what would change it. Each part is labelled, so a reader sees the reason
+    as plainly as the verdict."""
+    recs = recs or []
+    def line(label, text, cls="small"):
+        return f'<div class="{cls} dir-line"><b>{kit.esc(label)}</b> {text}</div>'
+    if c["status"] in {"candidate", "conditional"}:
+        out = line(WHY_LABEL, kit.esc(first_sentence(c["rationale"])), "dir-why")
+        values = "".join(f'<li>{kit.esc(split_lead(rec["benefit"])[0])} <a href="#rec-{kit.esc(sp["specialist"])}-{n}">→</a></li>' for sp, n, rec in recs[:2] if rec.get("benefit"))
+        if values:
+            out += f'<div class="small dir-line dir-value"><b>{kit.esc(VALUE_LABEL)}</b><ul class="plain">{values}</ul></div>'
+        if c["status"] == "conditional" and c.get("prerequisites"):
+            out += line(CONDITIONS_LABEL, kit.esc(join_sentences(c["prerequisites"][:2])))
+        return out
+    why = c.get("problem") or c.get("rationale") or "-"
+    out = line(WHY_NOT_LABEL, kit.esc(why), "dir-why")
+    if c.get("prerequisites"):
+        out += line(REVISIT_LABEL, kit.esc(join_sentences(c["prerequisites"][:2])))
+    return out
+
+
 def pathway_cards(pathways):
     """Cards for the directions worth acting on; directions that are not recommended or not assessed yet collapse into one
     short table (what it would take, when the evidence allows saying), so the reader does not page through 'nothing to do'.
@@ -640,15 +678,13 @@ def pathway_cards(pathways):
     if rest:
         def row(c):
             return (f'<tr id="dir-{kit.esc(c["pathway"])}"><td><b>{kit.esc(PATHWAYS[c["pathway"]])}</b></td><td>{kit.pathway_chip(c["status"])}</td>'
-                    f'<td>{kit.esc(reason_text(c))}'
-                    + (f'<div class="small"><b>Before deciding:</b> {kit.esc(join_sentences(c["prerequisites"]))}</div>' if c["status"] == "not_assessed" and c.get("prerequisites") else "")
-                    + '</td></tr>')
+                    f'<td>{direction_reason_html(c)}</td></tr>')
         moves = "".join(row(c) for c in rest if c["pathway"] not in FOUNDATIONS)
         base = "".join(row(c) for c in rest if c["pathway"] in FOUNDATIONS)
         rows = moves + (f'<tr class="group-row"><td colspan="3">{kit.esc(FOUNDATIONS_LABEL)}</td></tr>{base}' if base else "")
         table = (f'<h3>Not recommended now or not assessed yet ({len(rest)})</h3><p class="small"><b>Not recommended</b> = the evidence argues against it for this workload today; '
                  f'<b>Not assessed</b> = the evidence needed to judge it is missing, and the row says what would decide it.</p>'
-                 f'<table><thead><tr><th>Direction</th><th>Status</th><th>Reason</th></tr></thead><tbody>{rows}</tbody></table>')
+                 f'<table><thead><tr><th>Direction</th><th>Status</th><th>Why not now, and what would change it</th></tr></thead><tbody>{rows}</tbody></table>')
     return (('<div class="grid g3">' + "".join(out) + "</div>" + legend) if out else '<p class="small">No direction is recommended yet.</p>') + table
 
 
@@ -702,6 +738,18 @@ def lead_and_rest_html(text):
     return kit.esc(first) + (f'<span class="cont"> {kit.esc(rest)}</span>' if rest else "")
 
 
+def not_now_html(item, finding_ids):
+    """One option set aside: what it is, why not now and what would change it. A review written before `why` existed
+    keeps the single-paragraph form."""
+    if not item.get("why"):
+        return point_html(item, finding_ids)
+    refs = ref_links(item.get("refs"), finding_ids)
+    revisit = (f'<div class="nn-line"><b>{kit.esc(REVISIT_LABEL)}</b> {kit.esc(item["revisit"])}</div>' if item.get("revisit") else "")
+    return (f'<li><span class="nn-what">{kit.esc(item.get("text", ""))}</span>'
+            f'<div class="nn-line"><b>{kit.esc(WHY_NOT_LABEL)}</b> {kit.esc(item["why"])}</div>{revisit}'
+            + (f' <span class="small">{refs}</span>' if refs else "") + '</li>')
+
+
 def point_html(item, finding_ids):
     """One observation of a specialist (what we see now, not now): the first sentence, the rest and the references folded."""
     first, rest = split_lead(item.get("text", ""))
@@ -716,7 +764,7 @@ def specialist_html(s, statuses, finding_ids, run, by_id=None):
     by_id = by_id or {}
     chips = "".join(kit.pathway_chip(statuses[p]) for p in s.get("pathways", []) if p in statuses)
     state = "".join(point_html(i, finding_ids) for i in s.get("current_state") or [])
-    later = "".join(point_html(i, finding_ids) for i in s.get("not_now") or []) or '<li class="small">nothing set aside</li>'
+    later = "".join(not_now_html(i, finding_ids) for i in s.get("not_now") or []) or '<li class="small">nothing set aside</li>'
     recs = [rec_fields_html(n, r, s, by_id, finding_ids) for n, r in enumerate(s.get("recommendations") or [], 1)]
     import advice  # noqa: E402  (same folder)
     handoffs = "".join(f'<li><b>{kit.esc(advice.SPECIALISTS.get(h["to"], {}).get("role", h["to"]))}</b> · {kit.esc(h["text"])}</li>' for h in s.get("handoffs") or [])
@@ -746,18 +794,19 @@ def direction_owner(pathway, specialists):
 
 
 def pathway_table(pathways, specialists):
+    by_pathway = recs_by_pathway(specialists)
     def row(c):
         role, reviewed = direction_owner(c["pathway"], specialists)
         who = kit.esc(role) + ("" if reviewed else f'<div class="dir-nr">{kit.esc(NOT_REVIEWED_LABEL)}</div>')
         return (f'<tr id="dir-{kit.esc(c["pathway"])}"><td><b>{kit.esc(PATHWAYS[c["pathway"]])}</b></td><td>{kit.pathway_chip(c["status"])}</td><td class="small">{who}</td>'
-                f'<td>{kit.esc(reason_text(c))}</td></tr>')
+                f'<td>{direction_reason_html(c, by_pathway.get(c["pathway"]))}</td></tr>')
     listed = recommend.ordered(pathways)
     rows = ("".join(row(c) for c in listed if c["pathway"] not in FOUNDATIONS)
             + f'<tr class="group-row"><td colspan="4">{kit.esc(FOUNDATIONS_LABEL)}</td></tr>' + "".join(row(c) for c in listed if c["pathway"] in FOUNDATIONS))
-    return ('<table><thead><tr><th>Direction</th><th>Status</th><th>Reviewed by</th><th>Reason</th></tr></thead>'
-            f'<tbody>{rows}</tbody></table><p class="small"><b>Recommended</b> = the evidence supports it now; <b>Recommended when conditions are met</b> = '
-            'worth doing once the conditions hold; <b>Not recommended</b> = the evidence argues against it today; <b>Not assessed</b> = the evidence needed to judge '
-            'it is missing. The order of work is left to the conversation with the workload owner.</p>')
+    return ('<table><thead><tr><th>Direction</th><th>Status</th><th>Reviewed by</th><th>Why, or why not now</th></tr></thead>'
+            f'<tbody>{rows}</tbody></table><p class="small"><b>Recommended</b> = the evidence supports it now. <b>Recommended when conditions are met</b> = '
+            'worth doing once the conditions hold. <b>Not recommended</b> = the evidence argues against it today. <b>Not assessed</b> = the evidence to judge '
+            'it is missing. The order of work is for the conversation with the workload owner.</p>')
 
 
 NOT_REVIEWED_LABEL = "not reviewed in this run"
@@ -770,7 +819,8 @@ def specialist_markdown(s, statuses, by_id=None):
     for n, r in enumerate(s.get("recommendations") or [], 1):
         lines += rec_fields_markdown(n, r, s, by_id)
     if s.get("not_now"):
-        lines += ["**Not now**", ""] + [f"- {i['text']}" for i in s["not_now"]] + [""]
+        lines += ["**Not now**", ""] + [f"- {i['text']}" + (f" {WHY_NOT_LABEL}: {i['why']}" if i.get("why") else "")
+                                         + (f" {REVISIT_LABEL}: {i['revisit']}" if i.get("revisit") else "") for i in s["not_now"]] + [""]
     if (s.get("diagram") or {}).get("svg"):
         lines += [f"Diagram: {s['diagram'].get('caption', '')} (`05-modernization/{s['diagram']['svg']}`)", ""]
     return lines
@@ -1577,6 +1627,7 @@ def rec_fields_html(n, rec, specialist, by_id, finding_ids):
             f'<div class="rec-flow"><div class="rec-now"><span class="rec-label">Now</span><p>{kit.esc(split_lead(current)[0])}</p></div>'
             f'<div class="rec-arrow" aria-hidden="true">→</div>'
             f'<div class="rec-to"><span class="rec-label">Proposed change</span><p>{kit.esc(split_lead(rec["change"])[0])}</p></div></div>'
+            + f'<div class="rec-value"><span class="rec-label">{kit.esc(VALUE_LABEL)}</span><p>{kit.esc(split_lead(rec["benefit"])[0])}</p></div>'
             + (f'<ul class="rec-figs">{figures}</ul>' if figures else "")
             + f'<details class="rec-more"><summary>Full detail: current state, proposal, quantitative evidence, prerequisites</summary><table class="fields">'
             f'<tr><th>Current state</th><td>{lead_and_rest_html(current)}</td></tr>'
@@ -1588,7 +1639,7 @@ def rec_fields_html(n, rec, specialist, by_id, finding_ids):
 
 def rec_fields_markdown(n, rec, specialist, by_id):
     lines = [f"**{n}. {rec['title']}** ({EFFORT[rec['effort']][0]} · {COST_DIRECTION[rec['cost_direction']][0]})", "",
-             f"- Current state: {rec_current(rec, specialist, by_id)}", f"- Proposal: {rec['change']} What it gives: {rec['benefit']}"]
+             f"- Current state: {rec_current(rec, specialist, by_id)}", f"- Proposal: {rec['change']}", f"- {VALUE_LABEL}: {rec['benefit']}"]
     evidence = rec_evidence_rows(rec)
     if evidence:
         lines += ["- Quantitative evidence:", "", "  | Metric | Value | Source |", "  |---|---|---|"]
@@ -1876,6 +1927,7 @@ def top_recommendations_html(specialists, statuses, by_id):
                      f'<div class="rec-flow"><div class="rec-now"><span class="rec-label">Now</span><p>{kit.esc(split_lead(rec_current(rec, sp, by_id))[0])}</p></div>'
                      f'<div class="rec-arrow" aria-hidden="true">→</div>'
                      f'<div class="rec-to"><span class="rec-label">Proposed change</span><p>{kit.esc(split_lead(rec["change"])[0])}</p></div></div>'
+                     + f'<div class="rec-value"><span class="rec-label">{kit.esc(VALUE_LABEL)}</span><p>{kit.esc(split_lead(rec["benefit"])[0])}</p></div>'
                      + (f'<p class="small toprec-ev">{line}</p>' if line else "")
                      + f'<p class="small toprec-foot">{kit.esc(sp["role"])} · <a href="#rec-{kit.esc(sp["specialist"])}-{n}">Details →</a></p></article>')
     body = "".join(cards) or f'<p class="small">{kit.esc("The Specialist SA Agents recommended no change for now; the reasons are in section 4.")}</p>'
@@ -1904,7 +1956,8 @@ def modernization_summary_markdown(pathways, specialists, statuses, by_id):
     for k, (sp, n, rec) in enumerate(top_recommendations(specialists, statuses), 1):
         tags = [PATHWAYS.get(rec.get("pathway"), rec.get("pathway")), EFFORT[rec["effort"]][0], COST_DIRECTION[rec["cost_direction"]][0]]
         md += [f"{k}. **{rec['title']}** ({' · '.join(tags)}) - {sp['role']}",
-               f"   - Now: {split_lead(rec_current(rec, sp, by_id))[0]}", f"   - Proposed change: {split_lead(rec['change'])[0]}"]
+               f"   - Now: {split_lead(rec_current(rec, sp, by_id))[0]}", f"   - Proposed change: {split_lead(rec['change'])[0]}",
+               f"   - {VALUE_LABEL}: {split_lead(rec['benefit'])[0]}"]
         line = "; ".join(f"{m}: {v}" for m, v in rec_count_line(rec))
         if line:
             md.append(f"   - {line}")
@@ -2079,10 +2132,9 @@ def render(args):
         f'<b>3 · Later</b> = after that. A suggestion, not a deadline.</p>')
     if specialists:
         pages["p-modern"] = (
-            f'<h2>4 · Modernization recommendations</h2><p class="lead">{len(specialists)} Specialist SA Agents, AI agents that each take the role of an AWS specialist '
-            f'solutions architect, reviewed the evidence in their area. Each recommendation shows what is there now, what is proposed and its first figures; '
-            f'the same four fields for every recommendation open under Full detail: current state, proposal, quantitative evidence (counts, dates, pipeline history and the '
-            f'account bill computed from the evidence, list prices from the AWS Price List API, and the one figure only the owner can provide) and prerequisites.</p>'
+            f'<h2>4 · Modernization recommendations</h2><p class="lead">{len(specialists)} Specialist SA Agents (AI agents in the role of AWS specialist solutions '
+            f'architects) reviewed the evidence of their area. Each recommendation shows the current state, the change and why it is worth doing. '
+            f'Full detail adds the quantitative evidence and the prerequisites.</p>'
             f'{specialist_overview_html(specialists, statuses)}<div id="directions"></div>'
             + "".join(specialist_html(sp, statuses, finding_ids, run, by_id) for sp in specialists)
             + f'<h3>Combined target architecture</h3>{to_be_block}<h3>Seven directions and the foundations</h3>{pathway_table(pathways, specialists)}')

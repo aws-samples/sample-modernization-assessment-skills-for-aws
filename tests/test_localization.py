@@ -11,7 +11,7 @@ locale = load("locale_artifacts", "skills/aws-mcp-setup/scripts/localize_artifac
 kit = load("report_kit_locale", "skills/aws-modernization-pathway/scripts/report_kit.py")
 KO = {
     "Assessment": "\ud3c9\uac00",
-    "Found 2 issues": "2\uac1c \ubb38\uc81c\ub97c \ud655\uc778\ud588\uc2b5\ub2c8\ub2e4",
+    "Found 2 issues": "2\uac1c \ubb38\uc81c \ud655\uc778\ud568",
     "Details": "\uc138\ubd80\uc0ac\ud56d",
     "Architecture": "\uc544\ud0a4\ud14d\ucc98",
     "Service": "\uc11c\ube44\uc2a4",
@@ -19,7 +19,7 @@ KO = {
     "Pillar": "\uc601\uc5ed",
     "Score": "\uc810\uc218",
     "Security": "\ubcf4\uc548",
-    "Review encryption": "\uc554\ud638\ud654 \uac80\ud1a0\ub97c \uad8c\uc7a5\ud569\ub2c8\ub2e4",
+    "Review encryption": "\uc554\ud638\ud654 \uac80\ud1a0 \uad8c\uc7a5",
 }
 
 
@@ -203,10 +203,10 @@ class LocalizationTests(unittest.TestCase):
             self.assertEqual(key_unit["target"],"핵심 문제")
             self.assertTrue(key_unit.get("from_glossary"))
             sentence=next(u for u in plan["units"].values() if u["source"].startswith("The app uses"))
-            sentence["target"]="앱이 MySQL 방언을 사용합니다."
+            sentence["target"]="앱이 MySQL 방언 사용."
             with self.assertRaises(ValueError):
                 locale.apply(plan,Path(temporary)/"out-bad")
-            sentence["target"]="앱이 MySQL 호환 SQL을 사용합니다."
+            sentence["target"]="앱이 MySQL 호환 SQL 사용."
             locale.apply(plan,Path(temporary)/"out")
             self.assertIn("핵심 문제",(Path(temporary)/"out"/"report.md").read_text())
 
@@ -224,7 +224,7 @@ class LocalizationTests(unittest.TestCase):
             self.assertEqual(pod["target"],"Pod Identity(파드에 IAM 역할을 주는 EKS 기능)")
             with self.assertRaises(ValueError):
                 locale.apply(plan,Path(temporary)/"out-bad")
-            korean["preserve"]=False; korean["target"]="경보라고 고쳐 쓴 문장입니다."
+            korean["preserve"]=False; korean["target"]="경보라고 고쳐 쓴 문장."
             locale.apply(plan,Path(temporary)/"out")
             self.assertIn("Pod Identity(파드에",(Path(temporary)/"out"/"report.md").read_text())
         self.assertEqual(locale.glossary_violations("**1. 경보가 사람에게 닿게 하고 기본 경보를 갖추기** (며칠 작업 · 비용 증가)",{" · ":"x"},False),[])
