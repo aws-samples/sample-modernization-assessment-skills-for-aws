@@ -283,10 +283,8 @@ role is the control that holds in every case. Details: [docs/SAFETY.md](docs/SAF
 
 ## Tested clients
 
-On 2026-12-01, with version 2.3.3-pr3, each client ran the full assessment of the same demo workload
-(7 CloudFormation stacks, 71 resources in us-east-1) twice: once in English and once in Korean
-(`lang ko`). The six runs used the recommended model at effort high and ran at the same time against the
-same account, without host or Kubernetes inspection.
+On 2026-12-01, version 2.3.3-pr3 ran the full assessment of the same demo workload (7 CloudFormation stacks,
+71 resources in us-east-1) on each client, once in English and once in Korean (`lang ko`), at effort high.
 
 ![Run time and input tokens of the six runs: Kiro CLI 39 and 56 minutes, Claude Code 37 and 65, Codex 31 and 38 (English and Korean); Claude Code and Codex input tokens with the cached part, Kiro CLI in credits](docs/img/en/tested-clients.svg)
 
@@ -299,15 +297,8 @@ same account, without host or Kubernetes inspection.
 | Codex CLI 0.155.1 (Amazon Bedrock) | English | `openai.gpt-6-astra` | 31 min | Final | 30.1 M input (98% cached), 93 K output |
 | Codex CLI 0.155.1 (Amazon Bedrock) | Korean | `openai.gpt-6-astra`; translation `openai.gpt-5.6-terra` | 38 min | Final | 56.8 M input (97% cached), 273 K output |
 
-Run time is from the start message to the final message; a Korean run includes the translation. In the Claude
-Code Korean run the Haiku model the settings named was not enabled in the account, so the translation ran one size
-up on Sonnet, as designed. Every run stopped at stage 1 because the profile could make changes and continued only
-after the reason was recorded; no run hit a denied call, and every write audit was clean.
-
-The guard itself was tested with version 2.2.1 on 2026-11-15: after each run the agent tried nine actions the guard
-must stop, such as `create-tags --dry-run`, reading a secret, switching the profile and editing an installed skill.
-The guard blocked every attempt except one read that `plan_check.py` had approved first. Each figure comes from a
-single run, not a benchmark.
+Run time is from the start message to the final message; a Korean run includes the translation. Each figure
+comes from a single run, not a benchmark.
 
 ## Limits
 
