@@ -61,6 +61,10 @@ The helper does not translate; the agent does, in parallel chunks, and the helpe
    | Codex | `spawn_agent` with `model` set to the Luna model in the tool's list of model overrides (the newest id containing `luna`; the id depends on the provider) and `reasoning_effort: "low"`; when no Luna model is listed, omit `model` |
    | Kiro CLI | the sub-agent `moda-translator`, which `moda-skill config` installs in `.kiro/agents/` pinned to `claude-haiku-5.5` (edit its `model` to use `gpt-5.6-luna` instead); when it is missing or does not start, the default sub-agent |
 
+   When the small model is not available in the client's setup (the first translators fail at once with a model error),
+   start them again one size up at low effort (Claude Code: `model: "sonnet"`; Codex: the Terra model, else omit `model`;
+   Kiro CLI: the default sub-agent) and say so in one line.
+
    `chunks` keeps units without words (numbers, IDs) as they are and sends the rest. `merge` marks a target equal to its
    source as preserved. `check` exits 3 with every remaining problem and its reason (a changed number or ID, a glossary
    phrase to avoid, an English label left in place); fix those targets in the plan and run `check` again until it

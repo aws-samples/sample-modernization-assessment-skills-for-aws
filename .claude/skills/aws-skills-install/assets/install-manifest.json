@@ -127,10 +127,10 @@
     {
       "name": "aws-mcp-setup",
       "source": "skills/aws-mcp-setup",
-      "digest": "6ba540336ca2d18c6c69496baabfd19eeb18838f29a72ea2c7e722a15effef03",
+      "digest": "387455825919b0c5f3adf9d3baa6a52fd966f4ba8c5d6fa7296e4871d8c09a47",
       "stamp": {
         "package": "moda-skills",
-        "sha256": "6ba540336ca2d18c6c69496baabfd19eeb18838f29a72ea2c7e722a15effef03"
+        "sha256": "387455825919b0c5f3adf9d3baa6a52fd966f4ba8c5d6fa7296e4871d8c09a47"
       },
       "files": [
         {
@@ -165,8 +165,8 @@
         },
         {
           "path": "references/output-language.md",
-          "bytes": 10057,
-          "sha256": "3bb7c2e77ba96a28ca81c62afaf310b13166b0fc466ea276baa1c267168a92db"
+          "bytes": 10360,
+          "sha256": "74b9ab6b72445066144c237e87d96f7e0258ca8e1b71414dc8fb33dc2621ce67"
         },
         {
           "path": "references/run-metadata.md",
@@ -541,10 +541,10 @@
     {
       "name": "moda-skill",
       "source": "skills/moda-skill",
-      "digest": "a7e6b56d2a26315d573ab95f009269a9ad96a69e5e7a9f25500f4f27293a727f",
+      "digest": "753a47fa41d54d6fdd845b03e9411372c1ba919228a4d251f44413fac26d8036",
       "stamp": {
         "package": "moda-skills",
-        "sha256": "a7e6b56d2a26315d573ab95f009269a9ad96a69e5e7a9f25500f4f27293a727f"
+        "sha256": "753a47fa41d54d6fdd845b03e9411372c1ba919228a4d251f44413fac26d8036"
       },
       "files": [
         {
@@ -554,8 +554,8 @@
         },
         {
           "path": "SKILL.template.md",
-          "bytes": 11205,
-          "sha256": "2c3ee301b58ff8176d483f496719fc2e357aa6f95903f35074fa0d7fb1f37588"
+          "bytes": 11336,
+          "sha256": "d0eba8a7df4126e025413320232d6ab690c2a3bf2af590ed0e26a5360922772e"
         },
         {
           "path": "agents/openai.yaml",
