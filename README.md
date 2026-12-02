@@ -211,8 +211,9 @@ session's model and effort from the client's own records and prints the recommen
 line; the report records the model and says so when a small one was used. The tiers are in
 [models.json](skills/moda-skill/assets/models.json).
 
-The report translation runs on a smaller model at low effort by design: Haiku on Claude Code, Terra
-on Codex, and the `moda-translator` agent (`claude-haiku-5.5`) on Kiro CLI. Translation needs care
+The report translation runs at low effort by design. Claude Code uses Haiku and Kiro CLI the
+`moda-translator` agent (`claude-haiku-5.5`). Codex uses the session's own model, because it hands a
+sub-agent its task in a form only the parent's model can read. Translation needs care
 with numbers and terms rather than deep reasoning. The translation checker refuses a changed number or
 identifier, an avoided term, an English label left in place, a verb sentence ending, and a sentence
 that still reads as English (the trace of word-by-word substitution, which Luna produced in a

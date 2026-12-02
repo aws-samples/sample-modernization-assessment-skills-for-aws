@@ -279,10 +279,16 @@ class HookWiring(unittest.TestCase):
             for harness in ("claude", "codex"):
                 self.assertIsNone(config(harness), "Claude Code and Codex set the model on the sub-agent call")
         # Each client's entry skill names how to start a translator on a small model at low effort.
-        for harness, words in (("claude", 'model: "haiku"'), ("codex", "terra"), ("kiro", "moda-translator")):
+        for harness, words in (("claude", 'model: "haiku"'), ("codex", 'without `model` and with `reasoning_effort: "low"`'), ("kiro", "moda-translator")):
             rendered = run_python(str(CLI), "render", "--harness", harness, capture_output=True, text=True).stdout
             self.assertIn("at low effort", rendered)
             self.assertIn(words, rendered)
+            # Field cases (2.3.5-pr3): Kiro saved run notes to its own memory, and a final message counted 18 open
+            # questions where the report listed 11.
+            self.assertIn("Keep nothing from a run in the client's own memory", rendered)
+            self.assertIn("take every count from `06-assessment/assessment-summary.json` `counts`", rendered)
+        codex = run_python(str(CLI), "render", "--harness", "codex", capture_output=True, text=True).stdout
+        self.assertNotIn("Terra model", codex, "a Terra sub-agent cannot read the task Codex hands it")
 
     def test_config_hooks_writes_each_client_and_keeps_foreign_hooks(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -318,6 +324,24 @@ class HookWiring(unittest.TestCase):
             codex = json.loads((project / ".codex/hooks.json").read_text())
             self.assertIn("Stop", codex["hooks"])
             self.assertIn(f"{root}/.agents/skills/moda-skill/scripts/hook.py", codex["hooks"]["PreToolUse"][0]["hooks"][0]["command"])
+            # Field case (2.3.5-pr3): on a loaded host the guard reached a 20 s limit and the client ran the tool unchecked.
+            # The guard answers in about 0.1 s; the limits leave room for a busy machine.
+            self.assertEqual({h["timeout"] for h in guards}, {60})
+            self.assertEqual(next(h for h in kiro["hooks"] if h["trigger"] == "Stop")["timeout"], 90)
+            ours = [h for g in claude["hooks"]["PreToolUse"] + codex["hooks"]["PreToolUse"] for h in g["hooks"] if "moda-skill" in h["command"]]
+            self.assertEqual({h["timeout"] for h in ours}, {60})
+            self.assertEqual({h["timeout"] for c in (claude, codex) for g in c["hooks"]["Stop"] for h in g["hooks"] if "moda-skill" in h["command"]}, {90})
+
+    def test_guard_answers_unrelated_calls_without_reading_the_run_folder(self):
+        from unittest.mock import patch
+        with patch.object(hook, "run_context", side_effect=AssertionError("read the run folder")):
+            for event in ({"tool_input": {"command": "ls -la && python3 build.py"}}, {"tool_input": {"command": "grep -n x file.txt"}}, {}):
+                self.assertEqual(hook.guard(event, "/nonexistent", pinned=True), 0)
+        with patch.object(hook, "run_context", return_value=None) as ctx:
+            self.assertEqual(hook.guard({"tool_input": {"command": "aws s3 ls"}}, "/nonexistent", pinned=True), 0)
+            self.assertEqual(hook.guard({"tool_input": {"file_path": "notes.md", "content": "x"}}, "/nonexistent", pinned=True), 0)
+            self.assertEqual(ctx.call_count, 2, "AWS commands and file edits are still checked against the run")
+        self.assertNotIn("hashlib", hook.__dict__, "hashlib is loaded only when a plan is checked")
 
     def test_guard_keeps_the_projects_run_after_a_cd(self):
         """The hook command names the project with --root, so the run-mode checks hold in a subfolder too."""

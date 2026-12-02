@@ -167,7 +167,9 @@ def cmd_import_kiro_session(args):
         summary = summarize_kiro_session(folder, args.since, args.until)
         if not summary["turns"]:
             continue
-        entry = {"label": f"{args.label} ({info.get('title') or folder.name})"[:120], "model_id": summary["models"][0] if len(summary["models"]) == 1 else None,
+        # The session folder names the entry; Kiro's session title is written from the conversation and can carry the
+        # person's name, so it stays out of the run record.
+        entry = {"label": f"{args.label} ({folder.name})"[:120], "model_id": summary["models"][0] if len(summary["models"]) == 1 else None,
                  "source": f"kiro-cli session {folder.name}", "recorded_at": now(), "inference_seconds": summary["elapsed_seconds"],
                  "input_tokens": None, "output_tokens": None, "requests": summary["requests"],
                  "breakdown": {"credits": summary["credits"], "turns": summary["turns"], "models": summary["models"],

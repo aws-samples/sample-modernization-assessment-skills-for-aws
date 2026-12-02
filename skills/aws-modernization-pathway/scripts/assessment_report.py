@@ -60,7 +60,10 @@ def target_of(c):
 ACRONYMS = {"IAM", "S3", "EKS", "ECS", "ECR", "RDS", "EC2", "EBS", "EIP", "ELB", "ALB", "NLB", "TLS", "SSL", "IMDSV2", "IMDS", "KMS", "SNS", "SQS", "VPC", "ACM", "ASG", "CI", "CD", "IAC",
             "OS", "DB", "API", "WAF", "PITR", "BPA", "AZ", "CIDR", "SG", "DNS", "HTTP", "HTTPS", "AWS", "GENAI", "K8S", "SSM", "CPU", "RTO", "RPO", "MFA", "ARM64", "ARM", "X86", "OIDC",
             "EFS", "DMS", "MSK", "AI", "ML", "LLM", "RAG", "URL", "IP", "ID", "TA", "CW", "ENI", "NAT", "TGW", "VPN", "DX", "WA", "PDB", "HPA", "CF", "CFN", "CDK", "SSH", "RDP"}
-FIXED = {"IMDSV2": "IMDSv2", "IAC": "IaC", "GENAI": "GenAI", "K8S": "Kubernetes", "X86": "x86", "ARM64": "arm64"}
+FIXED = {"IMDSV2": "IMDSv2", "IAC": "IaC", "GENAI": "GenAI", "K8S": "Kubernetes", "X86": "x86", "ARM64": "arm64",
+         # service names written as one word in rule codes, in their AWS spelling
+         "ELASTICACHE": "ElastiCache", "CLOUDFRONT": "CloudFront", "CLOUDTRAIL": "CloudTrail", "CLOUDWATCH": "CloudWatch",
+         "DYNAMODB": "DynamoDB", "GUARDDUTY": "GuardDuty", "SECURITYHUB": "Security Hub"}
 
 
 def rule_words(rule):
@@ -458,11 +461,11 @@ def strengths_html(checks):
     for c in passed:
         sample.setdefault(c["rule_id"], c)
     top = [(r, n) for r, n in by_rule.most_common() if r not in ACCOUNT_RULES][:6]
-    items = "".join(f'<li><b>{kit.esc(rule_label(sample[r]))}</b> <span class="small">· {n} resource(s) · {kit.esc(sample[r]["observation"][:120])}</span></li>' for r, n in top)
+    items = "".join(f'<li><b>{kit.esc(rule_label(sample[r]))}</b> <span class="small">· {kit.counted(n, "resource")} · {kit.esc(sample[r]["observation"][:120])}</span></li>' for r, n in top)
     enabled = [c for c in passed if c["rule_id"] in ACCOUNT_RULES and c.get("enablement") == "enabled"]
     if enabled:
         items += f'<li><b>Account services on</b> <span class="small">· {kit.esc(", ".join(ACCOUNT_RULE_LABEL.get(c["rule_id"], c["rule_id"]) for c in enabled))}</span></li>'
-    return (f'<div class="card" style="margin-top:14px"><h3>Already in good shape</h3><p class="small">{len(passed)} check(s) passed across {len(by_rule)} rule(s). '
+    return (f'<div class="card" style="margin-top:14px"><h3>Already in good shape</h3><p class="small">{kit.counted(len(passed), "check")} passed across {kit.counted(len(by_rule), "rule")}. '
             f'The grades below weigh failures; this is the other side of the ledger.</p><ul class="plain">{items}</ul></div>')
 
 
@@ -484,8 +487,8 @@ def pillar_sections(checks, grades, screener, context=None):
         questions = [c for c in checks if c["pillar"] == pillar and c["status"] == "UNKNOWN"]
         body = "".join(finding_cards_grouped(items))
         if not body:
-            body = (f'<p>Nothing failed or warned in this pillar: {len(passed)} check(s) passed.'
-                    + (f' The grade stays at Watch because {len(questions)} question(s) cannot be answered from configuration; the answers decide whether anything here needs work.' if questions else "")
+            body = (f'<p>Nothing failed or warned in this pillar: {kit.counted(len(passed), "check")} passed.'
+                    + (f' The grade stays at Watch because {kit.counted(len(questions), "question")} cannot be answered from configuration; the answers decide whether anything here needs work.' if questions else "")
                     + '</p>')
         mine = home.get(pillar, [])
         if mine:
@@ -534,9 +537,9 @@ def security_chapter(checks, screener):
     needs = Counter(c["rule_id"] for c in items)
     sample = {c["rule_id"]: c for c in checks + screener if c["pillar"] == "Security"}
     ledger = (f'<div class="grid g2" style="margin:12px 0"><div class="card"><h3>In place today</h3><p class="small">Security checks that passed; what can be shown now.</p><ul class="plain">'
-              + ("".join(f'<li>{kit.esc(rule_label(sample[r]))} <span class="small">· {n} resource(s)</span></li>' for r, n in in_place.most_common(12)) or '<li class="small">none</li>')
+              + ("".join(f'<li>{kit.esc(rule_label(sample[r]))} <span class="small">· {kit.counted(n, "resource")}</span></li>' for r, n in in_place.most_common(12)) or '<li class="small">none</li>')
               + f'</ul></div><div class="card"><h3>Needs a change</h3><p class="small">Security checks that failed or warned; what can be shown after the change.</p><ul class="plain">'
-              + ("".join(f'<li>{kit.esc(rule_label(sample[r]))} <span class="small">· {n} resource(s)</span></li>' for r, n in needs.most_common(12)) or '<li class="small">none</li>')
+              + ("".join(f'<li>{kit.esc(rule_label(sample[r]))} <span class="small">· {kit.counted(n, "resource")}</span></li>' for r, n in needs.most_common(12)) or '<li class="small">none</li>')
               + '</ul></div></div>')
     return (f'<div class="kpis">{tiles}</div>{ledger}<p class="small">"How firmly" reads the severity for you: <b>Strongly recommended</b> items are the ones to decide on first; '
             f'<b>Recommended</b> items are worth planning; <b>Optional</b> items depend on the workload\'s requirements. The wording of each recommendation stays a suggestion '
@@ -870,7 +873,7 @@ EVIDENCE_KIND_LABEL = {"configuration": "API configuration", "template_declared"
 ACCOUNT_RULES = ("SECURITYHUB_ENABLED", "GUARDDUTY_ENABLED", "CONFIG_RECORDER_ENABLED", "INSPECTOR_ENABLED", "IAM_ACCESS_ANALYZER",
                  "COMPUTE_OPTIMIZER_ENROLLMENT", "TRUSTED_ADVISOR_ACCESS", "HEALTH_OPEN_EVENTS", "ORGANIZATIONS_MEMBERSHIP", "COST_EXPLORER_VISIBILITY", "IAC_COVERAGE",
                  "ROOT_MFA", "ROOT_ACCESS_KEYS")
-ACCOUNT_RULE_LABEL = {"SECURITYHUB_ENABLED": "Security Hub", "GUARDDUTY_ENABLED": "GuardDuty", "CONFIG_RECORDER_ENABLED": "AWS Config recorder",
+ACCOUNT_RULE_LABEL = {"SECURITYHUB_ENABLED": "Security Hub CSPM", "GUARDDUTY_ENABLED": "GuardDuty", "CONFIG_RECORDER_ENABLED": "AWS Config recorder",
                       "INSPECTOR_ENABLED": "Amazon Inspector", "IAM_ACCESS_ANALYZER": "IAM Access Analyzer", "COMPUTE_OPTIMIZER_ENROLLMENT": "Compute Optimizer",
                       "TRUSTED_ADVISOR_ACCESS": "Trusted Advisor (support plan)", "HEALTH_OPEN_EVENTS": "AWS Health events", "ORGANIZATIONS_MEMBERSHIP": "Organizations",
                       "COST_EXPLORER_VISIBILITY": "Cost Explorer (account bill)", "IAC_COVERAGE": "Infrastructure-as-code coverage",
@@ -890,7 +893,7 @@ ENABLEMENT = {  # state -> (label, colour, tint); neutral colours on purpose: an
 # What each account-wide service is and what enabling it adds, for readers who do not know the service. The
 # workload-specific part ("for this workload ...") is the finding's own recommendation, written by the rule.
 ACCOUNT_SERVICE_INFO = {
-    "SECURITYHUB_ENABLED": ("AWS Security Hub collects findings from GuardDuty, Inspector, IAM Access Analyzer, Config and partner tools into one view and evaluates the account "
+    "SECURITYHUB_ENABLED": ("AWS Security Hub CSPM (Cloud Security Posture Management) collects findings from GuardDuty, Inspector, IAM Access Analyzer, Config and partner tools into one view and evaluates the account "
                             "continuously against security standards such as the AWS Foundational Security Best Practices, CIS or PCI DSS.",
                             "One place to see and triage control failures across accounts and regions, a score per standard, and automation rules that route or suppress findings. "
                             "Standards need the AWS Config recorder."),
@@ -1049,7 +1052,7 @@ def account_posture_html(checks, manifest, inventory=None, scope_context=None, s
                        f'<td>{kit.esc(COVERAGE_LABEL.get(info.get("status"), info.get("status")))}{" · added to the query scope by discovery" if info.get("auto_enabled") else ""}</td></tr>'
                        for svc, info in sorted(coverage.items(), key=lambda kv: (order.get(kv[1].get("status"), 9), -kv[1].get("discovered_resources", 0), kv[0])))
         auto = manifest.get("auto_enabled_services") or []
-        scope_table = (f'<p class="small">Discovery listed {totals} tagged or once-tagged resources across {len(discovery)} region(s) through the Resource Groups Tagging API '
+        scope_table = (f'<p class="small">Discovery listed {totals} tagged or once-tagged resources across {kit.counted(len(discovery), "region")} through the Resource Groups Tagging API '
                        f'(ARNs and tag keys only; never-tagged resources are not counted). Services found in the account that the default scan does not cover were added to the query scope automatically (nothing was changed in the account)'
                        f'{": " + kit.esc(", ".join(auto)) if auto else " (none needed)"}. "Seen, not collected" means the service exists in the account but this assessment has no collector or rule for it; '
                        f'it is listed so the gap is visible rather than silent.</p>'
@@ -1105,7 +1108,7 @@ def evidence_html(rows):
     if not rows:
         return '<p class="small">No evidence cited.</p>'
     return (f'<p class="lead">{kit.esc(CODES_SENTENCE)} Every finding cites the evidence it was judged on; the table below lists each evidence ID with the read-only call behind it.</p>'
-            f'<details><summary>Evidence table ({len(rows)} item(s))</summary><div class="body">{evidence_table(rows)}</div></details>')
+            f'<details><summary>Evidence table ({kit.counted(len(rows), "item")})</summary><div class="body">{evidence_table(rows)}</div></details>')
 
 
 def used_by_link(ref):
@@ -1288,7 +1291,7 @@ def write_audit_text(audit):
     window = audit.get("window") or {}
     if audit.get("status") == "clean":
         expected = len(audit.get("expected") or [])
-        extra = f" {expected} SSM SendCommand call(s) for the host inspection are the expected exception." if expected else ""
+        extra = f" {kit.counted(expected, 'SSM SendCommand call')} for the host inspection {'is' if expected == 1 else 'are'} the expected exception." if expected else ""
         text = (f"CloudTrail shows no change by the assessment's principal from {window.get('start', '')} to {window.get('end', '')} in {regions}.{extra}"
                 " The steps after this window (rendering and translating the report) run locally and make no AWS call.")
     elif audit.get("status") == "writes_found":
@@ -1298,7 +1301,7 @@ def write_audit_text(audit):
                    "from another session, appears here too; a profile used only for the assessment keeps this check clear.") if tools else ""
         failed = ", ".join(f"{r} ({v.get('error_code') or 'error'})" for r, v in (audit.get("regions") or {}).items() if v.get("status") != "ok")
         partial = f" Not every event could be read: {failed}." if failed else ""
-        text = (f"CloudTrail shows {len(audit.get('unexpected', []))} change(s) by the assessment's principal during the run: {items}.{by_tool}{partial} "
+        text = (f"CloudTrail shows {kit.counted(len(audit.get('unexpected', [])), 'change')} by the assessment's principal during the run: {items}.{by_tool}{partial} "
                 "Review them before this report is used.")
     else:
         failed = ", ".join(f"{r} ({v.get('error_code') or 'error'})" for r, v in (audit.get("regions") or {}).items() if v.get("status") != "ok")
@@ -1347,7 +1350,7 @@ def to_be_changes_html(diagram_path):
     if not rows:
         return ""
     kept = sum(1 for n in graph.get("nodes", []) if n.get("state") == "retained")
-    return (f'<details open><summary class="small">What changes in the target ({len(rows)} item(s); {kept} component(s) kept as they are)</summary><div class="body">'
+    return (f'<details open><summary class="small">What changes in the target ({kit.counted(len(rows), "item")}; {kit.counted(kept, "component")} kept unchanged)</summary><div class="body">'
             f'<table><thead><tr><th>Change</th><th>Component</th><th>Detail</th></tr></thead><tbody>{"".join(rows)}</tbody></table></div></details>')
 
 
@@ -1421,7 +1424,7 @@ def scope_sentence(workload, inventory, scope, scope_ids, scope_context):
     count = len(scope_ids) if scope_ids is not None else len([r for r in inventory.get("resources", []) if r.get("level") != "account"])
     where = ", ".join(inventory.get("regions") or [])
     text = (f"The {workload} workload in account {inventory.get('account_id')} ({where})"
-            + (f": {len(stacks)} CloudFormation stack(s), {count} resources assessed." if stacks else f": {count} resources assessed.")
+            + (f": {kit.counted(len(stacks), 'CloudFormation stack')}, {kit.counted(count, 'resource')} assessed." if stacks else f": {count} resources assessed.")
             + " Other workloads in the account were not assessed.")
     bill = next((r for r in inventory.get("resources", []) if r.get("type") == "ce.cost-by-service" and (r.get("collection") or {}).get("status", "ok") == "ok"), None)
     months = (bill or {}).get("attributes", {}).get("months") or []
@@ -1556,8 +1559,8 @@ def pillar_drivers_html(checks, screener, grades, open_groups):
                         f'<td>{kit.chip(kit.SEVERITY[first.get("severity", "INFO")][0], kit.SEVERITY[first.get("severity", "INFO")][1])}</td>'
                         f'<td>{len(members)}</td><td>{res}</td><td>{kit.esc(first["recommendation"])}</td></tr>')
         table = ('<table><thead><tr><th>Check</th><th>Status</th><th>Severity</th><th>Resources</th><th>Where</th><th>Recommendation</th></tr></thead>'
-                 f'<tbody>{"".join(rows)}</tbody></table>') if rows else f'<p class="small">Nothing failed or warned in this pillar; {passed} check(s) passed.</p>'
-        tail = (f'<p class="small">{questions[pillar]} open question(s) the configuration cannot answer are listed <a href="#{anchor(pillar)}">with this pillar\'s findings</a>.</p>'
+                 f'<tbody>{"".join(rows)}</tbody></table>') if rows else f'<p class="small">Nothing failed or warned in this pillar; {kit.counted(passed, "check")} passed.</p>'
+        tail = (f'<p class="small">{kit.counted(questions[pillar], "open question")} the configuration cannot answer {"is" if questions[pillar] == 1 else "are"} listed <a href="#{anchor(pillar)}">with this pillar\'s findings</a>.</p>'
                 if questions.get(pillar) else "")
         out.append(f'<details id="drivers-{anchor(pillar)}"{" open" if key in {"critical", "weak"} else ""}><summary>{kit.esc(pillar)} {kit.grade_chip(key)}'
                    f'<span class="small">{kit.esc(kit.grade_counts_text(info))}</span></summary><div class="body"><p class="small">{kit.esc(kit.GRADES[key][3])}</p>{table}{tail}</div></details>')
@@ -1981,7 +1984,7 @@ def pillar_blocks_html(checks, screener, grades, scores, issues, by_id, open_gro
         if table:
             body += f'<h4>Checks that drive the grade</h4>{table}'
         elif not mine:
-            body += f'<p>Nothing failed or warned in this pillar; {len(passed)} check(s) passed.</p>'
+            body += f'<p>Nothing failed or warned in this pillar; {kit.counted(len(passed), "check")} passed.</p>'
         tail = []
         if good:
             tail.append("<b>In good shape</b> " + kit.esc(", ".join(f"{name} ({n})" for name, n in good)))
@@ -2187,11 +2190,19 @@ def refresh_usage(run, transcript=None):
             new = re.sub(r"<!--moda-usage-->.*?<!--/moda-usage-->", lambda m: block, text, flags=re.S)
             if new != text:
                 report.write_text(new, encoding="utf-8"); changed.append(str(report.relative_to(run)))
-    summary = run / "06-assessment/assessment-summary.json"
-    if summary.is_file() and meta:
-        doc = json.loads(summary.read_text(encoding="utf-8")); doc["run_metadata"] = meta
-        summary.write_text(json.dumps(doc, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-    return {"status": "refreshed", "reports": changed, "client": (meta or {}).get("agent_client"), "totals": (meta or {}).get("totals")}
+    summaries = []  # the localized summaries carry the same run_metadata as the English one
+    for summary in [run / "06-assessment/assessment-summary.json"] + sorted(run.glob("06-assessment-*/assessment-summary.json")):
+        if not (summary.is_file() and meta):
+            continue
+        try:
+            doc = json.loads(summary.read_text(encoding="utf-8"))
+        except ValueError:
+            continue
+        if isinstance(doc, dict) and doc.get("run_metadata") != meta:
+            doc["run_metadata"] = meta
+            summary.write_text(json.dumps(doc, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+            summaries.append(str(summary.relative_to(run)))
+    return {"status": "refreshed", "reports": changed, "summaries": summaries, "client": (meta or {}).get("agent_client"), "totals": (meta or {}).get("totals")}
 
 
 def render(args):
@@ -2202,6 +2213,10 @@ def render(args):
     as_is = resolve_as_is(run, findings)
     inventory = read_json(as_is / "inventory.json"); manifest = read_json(as_is / "collection-manifest.json")
     pathways_doc = read_json(run / "05-modernization/pathways.json")
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    import next_steps  # noqa: E402
+    # the agent's re-check of the selected services (renamed, changed, removed) applies even without rerunning recommend.py
+    pathways_doc["next_steps"] = next_steps.apply_checks(pathways_doc.get("next_steps") or {}, next_steps.load_checks(run / "05-modernization"))
     scope_doc = read_json(run / "scope.json") if (run / "scope.json").is_file() else {}
     scope_context = scope_doc.get("context") or {}
     scope_ids = {r["id"] for r in read_json(as_is / "scope-resources.json").get("resources", [])} if (as_is / "scope-resources.json").is_file() else None

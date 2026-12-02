@@ -159,7 +159,7 @@ class ClientImportTests(unittest.TestCase):
             self.assertEqual(entry["input_tokens"], 3 * 1110)
             self.assertEqual(entry["breakdown"]["subagent_input_tokens"], 2 * 1110)
             html = kit.run_metadata_html(kit.load_run_metadata(meta))
-            self.assertIn("2 sub-agent session(s) with 2 requests included", html)
+            self.assertIn("2 sub-agent sessions with 2 requests included", html)
             self.assertIn("cache reads 3,000 (90% of input", html)
 
     def test_codex_rollout_sums_records_and_follows_subagents(self):

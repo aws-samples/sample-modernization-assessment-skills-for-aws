@@ -732,6 +732,7 @@ def main():
         sys.path.insert(0, str(Path(__file__).resolve().parent))
         import next_steps  # noqa: E402
         steps = next_steps.select(rated, findings["checks"], inventory, scope_ids)
+        steps = next_steps.apply_checks(steps, next_steps.load_checks(args.output))  # the agent's source re-check, when written
         if args.diagram:
             diagram_image(args.diagram)
         args.output.mkdir(parents=True, exist_ok=True)

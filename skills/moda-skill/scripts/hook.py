@@ -13,7 +13,6 @@
 The same file serves Kiro CLI (.kiro/hooks/*.json), Claude Code (.claude/settings.json) and Codex (.codex/hooks.json);
 `moda-skill config --hooks` wires it. Exit codes follow the shared convention: 0 allow, 2 block.
 """
-import hashlib
 import json
 import os
 from pathlib import Path
@@ -514,6 +513,7 @@ def plan_reason(form, ctx):
     approved_file, plan_file = ctx["run"] / APPROVED_FILE, ctx["run"] / PLAN_FILE
     try:
         approved = json.loads(approved_file.read_text(encoding="utf-8"))
+        import hashlib  # here, not at the top: OpenSSL takes a fifth of the guard's start-up and most calls never need it
         current = hashlib.sha256(plan_file.read_bytes()).hexdigest()
     except (OSError, ValueError):
         return f"aws {service} {operation} is not in an approved command list; {hint}"
@@ -524,20 +524,28 @@ def plan_reason(form, ctx):
     return None
 
 
+# A shell command the guard looks at: AWS, encoded PowerShell, Kubernetes tools, or a path of the skills, hooks and run records.
+RELEVANT = re.compile(r"(?i)aws|boto|encodedcommand|-enc\b|\bpwsh\b|\bpowershell\b|\.kiro|\.claude|\.agents|\.codex|"
+                      r"kubectl|helm|k9s|eksctl|kubectx|kubens|\boc\b|k8s_export|kubernetes|\.kube|"
+                      + re.escape(APPROVED_FILE) + "|access-check|scope\\.json|moda-skill")
+
+
 def guard(event, project_root=None, pinned=False):
     """`pinned` is set when the hook command names the project (`--root`); the agent's current folder, which a `cd` can
     move into a subfolder, then does not decide which run is enforced."""
+    paths, structured, command = file_tool_paths(event), aws_tool_call(event), command_text(event)
+    if not paths and structured is None and not (command and RELEVANT.search(command)):
+        return 0  # nothing to check: answer before reading the run folder, so a loaded host still answers in time
     ctx = run_context(project_root if pinned else (event.get("cwd") or project_root))
     blocked = []
     if ctx:
-        for path in file_tool_paths(event):
+        for path in paths:
             reason = protected_reason(path, ctx)
             if reason:
                 blocked.append(reason)
         if blocked:
             sys.stderr.write("moda-skill read-only guard blocked this file change:\n- " + "\n- ".join(dict.fromkeys(blocked)) + "\n")
             return 2
-    structured = aws_tool_call(event)
     if structured is not None:
         service, operation, arguments = structured
         reason = judge(service, operation, arguments) if service and operation else (
@@ -550,10 +558,7 @@ def guard(event, project_root=None, pinned=False):
                              "\nUse the equivalent describe/list/get call, or tell the person what you needed and why.\n")
             return 2
         return 0
-    command = command_text(event)
-    if not command or not re.search(r"(?i)aws|boto|encodedcommand|-enc\b|\bpwsh\b|\bpowershell\b|\.kiro|\.claude|\.agents|\.codex|"
-                                    r"kubectl|helm|k9s|eksctl|kubectx|kubens|\boc\b|k8s_export|kubernetes|\.kube|"
-                                    + re.escape(APPROVED_FILE) + "|access-check|scope\\.json|moda-skill", command):
+    if not command or not RELEVANT.search(command):
         return 0
     for tokens, assignments in segments_with_env(command):
         if ctx:

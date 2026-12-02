@@ -387,6 +387,49 @@ class NextStepsCatalog(unittest.TestCase):
                 self.assertTrue(item["because"], item["id"])
 
 
+    def test_agent_source_checks_rename_correct_or_drop_selected_services(self):
+        """Field case (2.3.5-pr3): the agents re-checked the selected services (Security Hub renamed to Security Hub CSPM,
+        a new source page) but had nowhere to record it: one wrote a note the report never read, another wrapped
+        recommend.py to swap catalog text. next-steps-checks.json is that place, and the report applies it."""
+        inventory = {"resources": [{"id": "r1", "type": "rds.cluster", "attributes": {"Engine": "aurora-postgresql"}, "name": "db"}]}
+        checks = [{"id": "f1", "rule_id": "AURORA_SINGLE_INSTANCE", "status": "FAIL", "severity": "HIGH"},
+                  {"id": "f2", "rule_id": "SECURITYHUB_ENABLED", "status": "WARN", "severity": "MEDIUM"}]
+        cands = [{"pathway": "managed-database", "status": "conditional", "problem": "", "rationale": "", "finding_ids": ["f1"]},
+                 {"pathway": "modern-devops", "status": "candidate", "problem": "", "rationale": "", "finding_ids": ["f2"]}]
+        sel = self.ns.select(cands, checks, inventory)
+        devops = {s["id"]: s for s in sel["modern-devops"]["services"]}
+        self.assertEqual(devops["security-hub"]["name"], "AWS Security Hub CSPM", "the catalog carries the current name")
+        self.assertIn("wa-tool", devops)
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            self.assertIsNone(self.ns.load_checks(folder), "no file yet: the catalog text stands")
+            (folder / "next-steps-checks.json").write_text(json.dumps({"checked_at": "2027-01-05", "services": {
+                "aurora": {"status": "verified"},
+                "security-hub": {"status": "changed", "official_description": "New wording from the page.", "note": "page rewritten"},
+                "wa-tool": {"status": "removed", "note": "page not found"},
+                "dms": {"status": "verified"}}}))
+            applied = self.ns.apply_checks(sel, self.ns.load_checks(folder))
+            self.assertEqual(self.ns.apply_checks(applied, self.ns.load_checks(folder)), applied, "applying twice changes nothing")
+        db = {s["id"]: s for s in applied["managed-database"]["services"]}
+        self.assertEqual(db["aurora"]["source_checked_at"], "2027-01-05")
+        devops = {s["id"]: s for s in applied["modern-devops"]["services"]}
+        self.assertNotIn("wa-tool", devops, "a service that could not be verified is dropped")
+        hub = devops["security-hub"]
+        self.assertEqual((hub["official_description"], hub["source_checked_at"]), ("New wording from the page.", "2027-01-05"))
+        self.assertNotIn("official_description", hub["ko"], "the old Korean text does not outlive a corrected English one")
+        self.assertIn("why", hub["ko"], "text the check did not change keeps its Korean rendering")
+        self.assertEqual(self.ns.localized(hub, "ko")["official_description"], "New wording from the page.")
+        untouched = {s["id"]: s for s in sel["modern-devops"]["services"]}["security-hub"]
+        self.assertNotEqual(untouched["official_description"], "New wording from the page.", "the selection itself is not modified")
+        for bad in ({"checked_at": "soon", "services": {}}, {"checked_at": "2027-01-05", "services": {"aurora": {"status": "fine"}}},
+                    {"checked_at": "2027-01-05", "services": {"aurora": {"status": "changed"}}},
+                    {"checked_at": "2027-01-05", "services": {"aurora": {"status": "changed", "source": "http://example.com"}}}):
+            with tempfile.TemporaryDirectory() as tmp, self.subTest(bad=bad):
+                (Path(tmp) / "next-steps-checks.json").write_text(json.dumps(bad))
+                with self.assertRaises(ValueError):
+                    self.ns.load_checks(Path(tmp))
+
+
 class RunMetadataImport(unittest.TestCase):
     def test_kiro_session_import_reads_credits_requests_elapsed_and_model(self):
         rm = load("rq_run_metadata", "skills/aws-mcp-setup/scripts/run_metadata.py")
@@ -394,7 +437,7 @@ class RunMetadataImport(unittest.TestCase):
             home, project = Path(tmp) / "home", Path(tmp) / "proj"
             sess = home / ".kiro/sessions/abc/sess_1"
             (sess / "sub-executions").mkdir(parents=True); project.mkdir()
-            (sess / "session.json").write_text(json.dumps({"workspacePaths": [str(project)], "title": "moda run", "lastModifiedAt": "2026-11-09T08:00:00Z"}))
+            (sess / "session.json").write_text(json.dumps({"workspacePaths": [str(project)], "title": "Configure profile for Jane Doe", "lastModifiedAt": "2026-11-09T08:00:00Z"}))
             lines = [{"timestamp": "2026-11-09T07:30:00Z", "payload": {"type": "assistant", "reasoningModelId": "qdev::claude-opus-5.5"}},
                      {"timestamp": "2026-11-09T07:31:00Z", "payload": {"type": "usage_summary", "elapsedTime": 90000, "requestIds": ["a", "b"], "promptTurnSummaries": [{"usage": 1.5}]}},
                      {"timestamp": "2026-11-09T07:40:00Z", "payload": {"type": "usage_summary", "elapsedTime": 30000, "requestIds": ["c"], "promptTurnSummaries": [{"usage": 0.5}]}}]
@@ -408,6 +451,8 @@ class RunMetadataImport(unittest.TestCase):
             self.assertEqual(result["sessions"][0]["credits"], 2.25)
             self.assertEqual(result["sessions"][0]["elapsed_seconds"], 126.0)
             self.assertEqual(result["sessions"][0]["models"], ["claude-opus-5.5"])
+            recorded = json.loads(file.read_text())["entries"][0]["label"]
+            self.assertEqual(recorded, "stages 1-5 (sess_1)", "the session title is written from the conversation and can name the person")
             kit = load("rq_kit", "skills/aws-modernization-pathway/scripts/report_kit.py")
             meta = kit.load_run_metadata(file)
             self.assertEqual(meta["totals"]["requests"], 4)
@@ -499,6 +544,7 @@ class UsageAutoImport(unittest.TestCase):
                 (run / folder / "assessment.html").write_text(f"<html><body><p>before</p>{stale}<p>after</p></body></html>")
                 (run / folder / "assessment.md").write_text(f"# r\n\n{stale}\n\nafter\n")
             (run / "06-assessment/assessment-summary.json").write_text(json.dumps({"status": "complete", "run_metadata": None}))
+            (run / "06-assessment-ko/assessment-summary.json").write_text(json.dumps({"status": "complete", "language": "ko", "run_metadata": None}))
             with patch.object(Path, "home", return_value=home):
                 first = report.refresh_usage(run)
                 # the final turn ends after the report was written: the next refresh counts it
@@ -516,6 +562,10 @@ class UsageAutoImport(unittest.TestCase):
             self.assertIn("- Kiro credits: 4.25", (run / "06-assessment/assessment.md").read_text())
             self.assertIn("4.25", (run / "06-assessment-ko/assessment.md").read_text())
             self.assertEqual(json.loads((run / "06-assessment/assessment-summary.json").read_text())["run_metadata"]["totals"]["requests"], 6)
+            # Field case (2.3.5-pr3): only the English summary was refreshed; the Korean one kept a snapshot from mid-run.
+            ko_summary = json.loads((run / "06-assessment-ko/assessment-summary.json").read_text())
+            self.assertEqual((ko_summary["run_metadata"]["totals"]["requests"], ko_summary["language"]), (6, "ko"))
+            self.assertEqual(sorted(first["summaries"]), ["06-assessment-ko/assessment-summary.json", "06-assessment/assessment-summary.json"])
         tokens = {"entries": [{"breakdown": {"cache_read_input": 900}, "recorded_at": "2020-01-01T08:00:00Z"}], "totals": {"input_tokens": 1000, "output_tokens": 40, "requests": 3,
                   "inference_seconds": 3725}, "models_seen": ["model-c"], "agent_client": "claude-code"}
         html = kit.usage_block_html(tokens)

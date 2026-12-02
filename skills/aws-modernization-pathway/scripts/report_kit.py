@@ -56,6 +56,12 @@ def english_errors(items):
             for where, text in items if non_english_prose(text)]
 
 
+
+def counted(n, word, plural=None):
+    """'1 stack', '7 stacks': a count with its noun in the right number (English source text; translation follows)."""
+    return f"{n} {word if n == 1 else (plural or word + 's')}"
+
+
 def esc(value):
     return html.escape(str(value), quote=True)
 
@@ -680,7 +686,7 @@ def run_metadata_rows(meta):
     usage_row = ("Kiro credits", f"{sum(credits):.1f}") if credits and totals["total_tokens"] is None else ("Total tokens", tokens)
     rows = [("LLM model", models), ("Agent client", meta["agent_client"] or "not recorded"),
             ("Total inference time", fmt_seconds(totals["inference_seconds"]) + (f" over {fmt_int(totals['requests'])} model requests" if totals["requests"] is not None else "")),
-            usage_row, ("Entries", f"{len(meta['entries'])} recorded segment(s){partial}")]
+            usage_row, ("Entries", f"{counted(len(meta['entries']), 'recorded segment')}{partial}")]
     if credits and totals["total_tokens"] is not None:
         rows.insert(4, ("Kiro credits", f"{sum(credits):.1f}"))
     # Input tokens are mostly cache reads (the context re-sent with every request) and sub-agents are separate sessions;
@@ -693,7 +699,7 @@ def run_metadata_rows(meta):
         if cache_reads and totals["input_tokens"]:
             detail.append(f"cache reads {fmt_int(cache_reads)} ({100 * cache_reads // max(1, totals['input_tokens'])}% of input: the context re-sent with each request)")
         if subagents:
-            detail.append(f"{subagents} sub-agent session(s) with {fmt_int(sub_requests)} requests included")
+            detail.append(f"{counted(subagents, 'sub-agent session')} with {fmt_int(sub_requests)} requests included")
         rows.insert(len(rows) - 1, ("Token composition", " · ".join(detail)))
     by_model = meta.get("by_model") or []
     if by_model:
@@ -931,9 +937,9 @@ def grade_reason(key, info):
     """Why the tile has its grade, in one line on the tile itself, so one high-severity failure among many passes is not
     read as 'the whole pillar is failing'."""
     if key == "critical":
-        return f"Set by {info['high_fails']} high-severity failure(s); {info['passes']} check(s) passed."
+        return f"Set by {counted(info['high_fails'], 'high-severity failure')}; {counted(info['passes'], 'check')} passed."
     if key == "weak":
-        return (f"Set by {info['fails']} failure(s)" if info["fails"] else f"Set by {info['warns']} warnings") + f"; {info['passes']} check(s) passed."
+        return (f"Set by {counted(info['fails'], 'failure')}" if info["fails"] else f"Set by {counted(info['warns'], 'warning')}") + f"; {counted(info['passes'], 'check')} passed."
     if key == "watch":
         return "Set by minor warnings or open questions; nothing high-severity failed."
     if key == "sound":
@@ -949,7 +955,7 @@ def grade_tiles(grades, anchors=None, pillar_labels=None, rule_labels=None):
         name = (pillar_labels or {}).get(pillar, pillar)
         words = rule_labels or (lambda c: c["rule_id"])
         drivers = "".join(f'<li>{esc(words(c))}</li>' for c in info["drivers"][:3]) or (
-            f'<li>{info["unknowns"]} open question(s), nothing failed</li>' if info["unknowns"] else "<li>-</li>")
+            f'<li>{counted(info["unknowns"], "open question")}, nothing failed</li>' if info["unknowns"] else "<li>-</li>")
         href = f' href="#{esc((anchors or {}).get(pillar, ""))}"' if anchors and pillar in anchors else ""
         tag = "a" if href else "div"
         out.append(f'<{tag}{href} class="grade-tile" style="border-top-color:{color}"><div class="g-head"><span class="g-name">{esc(name)}</span>{grade_chip(key)}</div>'

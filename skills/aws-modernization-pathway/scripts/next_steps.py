@@ -117,6 +117,73 @@ def select(candidates, checks, inventory, scope_ids=None):
     return out
 
 
+CHECKS_FILE = "next-steps-checks.json"
+CHECK_STATUSES = {"verified", "changed", "removed"}
+CHANGEABLE = ("name", "url", "official_description", "why", "source")
+
+
+def load_checks(folder):
+    """The agent's re-check of the selected services against their source pages, written to
+    05-modernization/next-steps-checks.json; None when the file is not there yet.
+
+      {"checked_at": "YYYY-MM-DD", "services": {"<id>": {"status": "verified"}
+                                                 | {"status": "changed", "name"?, "url"?, "official_description"?, "why"?,
+                                                    "source"?, "ko"?: {"official_description"?, "why"?}, "note"?}
+                                                 | {"status": "removed", "note": "why it could not be verified"}}}
+    """
+    path = Path(folder) / CHECKS_FILE
+    if not path.is_file():
+        return None
+    doc = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(doc, dict) or not re.fullmatch(r"\d{4}-\d{2}-\d{2}", str(doc.get("checked_at", ""))):
+        raise ValueError(f"{path}: checked_at must be YYYY-MM-DD")
+    services = doc.get("services")
+    if not isinstance(services, dict):
+        raise ValueError(f"{path}: services must be an object keyed by catalog id")
+    for key, check in services.items():
+        if not isinstance(check, dict) or check.get("status") not in CHECK_STATUSES:
+            raise ValueError(f"{path}: services.{key}.status must be one of {sorted(CHECK_STATUSES)}")
+        for field in ("url", "source"):
+            if field in check and not str(check[field]).startswith("https://"):
+                raise ValueError(f"{path}: services.{key}.{field} must be an https URL")
+        if check["status"] == "changed" and not any(check.get(f) for f in CHANGEABLE):
+            raise ValueError(f"{path}: services.{key} is 'changed' but names no new {', '.join(CHANGEABLE)}")
+    return doc
+
+
+def apply_checks(selected, checks):
+    """Selected next steps with the agent's checks applied: verified and changed services carry the check date, changed
+    ones the corrected text, removed ones are dropped. Text replaced in English without a Korean rendering loses its
+    catalog Korean text, so a translated report is not left with the old wording. Applying twice gives the same result."""
+    if not checks:
+        return selected
+    services = checks.get("services") or {}
+    out = {}
+    for pathway, groups in selected.items():
+        kept = {"services": [], "assets": list(groups.get("assets") or [])}
+        for item in groups.get("services") or []:
+            check = services.get(item["id"])
+            if check is None:
+                kept["services"].append(item)
+                continue
+            if check["status"] == "removed":
+                continue
+            entry = dict(item, source_checked_at=checks["checked_at"])
+            if check["status"] == "changed":
+                ko = dict(entry.get("ko") or {})
+                for field in CHANGEABLE:
+                    if check.get(field):
+                        entry[field] = check[field]
+                        if field in ("official_description", "why"):
+                            ko.pop(field, None)
+                ko.update({k: v for k, v in (check.get("ko") or {}).items() if k in ("official_description", "why") and v})
+                entry["ko"] = ko
+            kept["services"].append(entry)
+        if kept["services"] or kept["assets"]:
+            out[pathway] = kept
+    return out
+
+
 def labels(language):
     base = CATALOG["labels"]["en"]
     return CATALOG["labels"].get((language or "en").split("-")[0], base)

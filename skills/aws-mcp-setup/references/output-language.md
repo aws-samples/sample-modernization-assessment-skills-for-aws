@@ -44,7 +44,7 @@ The helper does not translate; the agent does, in parallel chunks, and the helpe
 
    ```bash
    python3 "$TOOLKIT_SKILL/scripts/localize_artifacts.py" chunks --plan "$LOCALIZATION_WORK/ko.plan.json" --folder "$LOCALIZATION_WORK/chunks"
-   # one sub-agent per chunk-NN.src.json, on a small model at low effort (see below), at most four at a time (close the
+   # one sub-agent per chunk-NN.src.json, at low effort (see below for the model), at most four at a time (close the
    # finished Specialist SA Agent and translator sub-agents first: clients cap open sub-agents), with this prompt:
    #   Read $LOCALIZATION_WORK/chunks/BRIEF.md and follow it. Translate chunk-NN.src.json into chunk-NN.ko.json.
    #   Run the validation line from the brief and reply with its output only.
@@ -53,19 +53,19 @@ The helper does not translate; the agent does, in parallel chunks, and the helpe
    ```
 
    Translation needs care with numbers and terms, not deep reasoning, and `check` refuses changed numbers and
-   identifiers, avoided terms, English labels left in place and verb sentence endings, so the translators run on the
-   small model of each client at low effort. On a measured run, Opus translators cost about
+   identifiers, avoided terms, English labels left in place and verb sentence endings, so the translators run at low
+   effort, on a small model where the client allows it. On a measured run, Opus translators cost about
    40% of the whole assessment.
 
    | Client | How to start each translator |
    |---|---|
    | Claude Code | Agent tool with `model: "haiku"` and `effort: "low"` |
-   | Codex | `spawn_agent` with `model` set to the Terra model in the tool's list of model overrides (the newest id containing `terra`; the id depends on the provider) and `reasoning_effort: "low"`; when no Terra model is listed, omit `model`. Not Luna: in a measured run its translators built targets by word substitution |
+   | Codex | `spawn_agent` without `model` and with `reasoning_effort: "low"`: your own model at low effort. Codex passes the task message to a sub-agent in a form only the parent's model can read, so a sub-agent on Terra or Luna starts without its task |
    | Kiro CLI | the sub-agent `moda-translator`, which `moda-skill config` installs in `.kiro/agents/` pinned to `claude-haiku-5.5` (edit its `model` to use another model); when it is missing or does not start, the default sub-agent |
 
    When the small model is not available in the client's setup (the first translators fail at once with a model error),
-   start them again one size up at low effort (Claude Code: `model: "sonnet"`; Codex: omit `model`;
-   Kiro CLI: the default sub-agent) and say so in one line.
+   start them again one size up at low effort (Claude Code: `model: "sonnet"`; Kiro CLI: the default sub-agent) and say
+   so in one line.
 
    `chunks` keeps units without words (numbers, IDs) as they are and sends the rest. `merge` marks a target equal to its
    source as preserved. `check` also refuses a target that still reads as English (three English function words, or an

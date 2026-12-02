@@ -206,6 +206,12 @@ class ReaderFeedbackTests(unittest.TestCase):
         self.assertEqual(self.report.rule_words("ALARM_NOTIFICATION_TARGET"), "Alarm notification target")
         self.assertEqual(self.report.rule_words("EKS_ADMIN_IAM_USER"), "EKS admin IAM user")
         self.assertEqual(self.report.rule_words("GENAI_INVOCATION_LOGGING"), "GenAI invocation logging")
+        # Field case (2.3.5-pr3): "Elasticache" in a rule label; service names keep their AWS spelling.
+        self.assertEqual(self.report.rule_words("ELASTICACHE_MULTI_AZ"), "ElastiCache multi AZ")
+        self.assertEqual(self.report.rule_words("ALARM_CLOUDWATCH_DYNAMODB"), "Alarm CloudWatch DynamoDB")
+        kit = self.report.kit
+        self.assertEqual([kit.counted(n, "CloudFormation stack") for n in (0, 1, 7)], ["0 CloudFormation stacks", "1 CloudFormation stack", "7 CloudFormation stacks"])
+        self.assertEqual(kit.counted(2, "open question"), "2 open questions")
         checks = [{"pillar": "Security", "status": "FAIL", "severity": "HIGH", "rule_id": "IAM_WILDCARD_PERMISSION"}]
         tiles = kit.grade_tiles(kit.grade_all(checks, ["Security"]), {"Security": "pillar-security"}, rule_labels=self.report.rule_label)
         self.assertIn("IAM wildcard permission", tiles); self.assertNotIn("IAM_WILDCARD_PERMISSION", tiles)
@@ -243,7 +249,7 @@ class ReaderFeedbackTests(unittest.TestCase):
         passed = [{"id": f"f00{i}", "rule_id": "EBS_ENCRYPTION", "pillar": "Security", "status": "PASS", "severity": "HIGH", "target": f"vol-{i}", "observation": "Encrypted=True", "recommendation": "keep"} for i in range(4)]
         passed.append({"id": "f0093", "rule_id": "GUARDDUTY_ENABLED", "pillar": "Security", "status": "PASS", "severity": "HIGH", "target": "GuardDuty", "observation": "on", "recommendation": "keep", "enablement": "enabled"})
         box = self.report.strengths_html(passed)
-        self.assertIn("Already in good shape", box); self.assertIn("EBS encryption", box); self.assertIn("4 resource(s)", box); self.assertIn("GuardDuty", box)
+        self.assertIn("Already in good shape", box); self.assertIn("EBS encryption", box); self.assertIn("4 resources", box); self.assertIn("GuardDuty", box)
         self.assertEqual(self.report.strengths_html([]), "")
         self.assertIn("provider", self.report.OWNER)
 
@@ -295,7 +301,7 @@ class ReaderFeedbackTests(unittest.TestCase):
                 {"id": "b", "label": "EKS nodes", "state": "changed", "detail": "m5.2xlarge -> m7i.large"},
                 {"id": "c", "label": "chatbot EC2", "state": "removal_candidate"}, {"id": "d", "label": "ALB", "state": "retained"}]}))
             table = self.report.to_be_changes_html(svg)
-        self.assertIn("3 item(s); 1 component(s) kept", table); self.assertIn("Replace, then retire", table); self.assertIn("Aurora reader (1a)", table)
+        self.assertIn("3 items; 1 component kept unchanged", table); self.assertIn("Replace, then retire", table); self.assertIn("Aurora reader (1a)", table)
         self.assertEqual(self.report.to_be_changes_html(None), "")
         self.assertIn("Run wall-clock", self.report.run_clock_html({"run_id": "20260101T000000Z"}))
         self.assertEqual(self.report.run_clock_html({"run_id": "not-a-time"}), "")
@@ -386,7 +392,7 @@ class ReaderFeedbackTests(unittest.TestCase):
         checks = [{"id": "f0001", "rule_id": "EBS_ENCRYPTION", "pillar": "Security", "status": "PASS", "severity": "HIGH", "target": "vol-1", "observation": "ok", "recommendation": "keep"}]
         rows = self.report.glance_rows("shopnow", issues, checks, inventory, scope, {"r0", "r1", "r2"}, {"environment": "production", "support_plan": "basic"})
         text = " ".join(md for _, _, md in rows)
-        self.assertIn("account 111111111111 (us-east-1): 2 CloudFormation stack(s), 3 resources assessed", text)
+        self.assertIn("account 111111111111 (us-east-1): 2 CloudFormation stacks, 3 resources assessed", text)
         self.assertIn("$743 for every workload in the account; the services this workload uses came to at most $120", text)
         self.assertIn("support plan: basic", text)
         self.assertIn("5 days old", text, "the environment to confirm comes first")
@@ -413,7 +419,7 @@ class ReaderFeedbackTests(unittest.TestCase):
         self.assertIn('href="#zoom-as-is"', figure); self.assertIn('href="#current"', figure); self.assertNotIn("<script", figure)
         self.assertIn("figure.zoomable:target", kit.CSS if hasattr(kit, "CSS") else kit.page("t", ""))
         tiles = kit.grade_tiles(kit.grade_all([{"pillar": "Security", "status": "FAIL", "severity": "HIGH", "rule_id": "X"}] + checks, ["Security"]))
-        self.assertIn("Set by 1 high-severity failure(s); 1 check(s) passed.", tiles)
+        self.assertIn("Set by 1 high-severity failure; 1 check passed.", tiles)
         ns = load("ns_round8", "skills/aws-modernization-pathway/scripts/next_steps.py")
         reason = ns._merge_reasons(["resources ec2.instance; assessment mentions container, ecs", "resources ec2.instance; assessment mentions eks"])
         self.assertEqual(reason, "resources ec2.instance; assessment mentions container, ecs, eks")

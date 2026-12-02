@@ -217,6 +217,32 @@ class LocalizationTests(unittest.TestCase):
             self.assertEqual(json.loads((out/"qa-summary.json").read_text())["status"],"requires_localization_qa")
             self.assertEqual(result["status"],"requires_visual_qa")
 
+    def test_number_words_may_become_digits_and_sentence_punctuation_is_not_part_of_a_path(self):
+        """Field case (2.3.5-pr3): translators wrote "three" as "3\uac1c" and the checker refused 50 units (added {'3': 1});
+        a path at a sentence end took the period with it ('shopnow/order-api:latest.') and its translation was refused."""
+        self.assertTrue(locale.protected_match("three subnets in two zones", "\uc601\uc5ed 2\uacf3\uc758 \uc11c\ube0c\ub137 3\uac1c"))
+        self.assertTrue(locale.protected_match("the second listener", "2\ubc88\uc9f8 \ub9ac\uc2a4\ub108"))
+        self.assertTrue(locale.protected_match("three subnets", "\uc138 \uac1c\uc758 \uc11c\ube0c\ub137"), "the word may also stay a word")
+        self.assertFalse(locale.protected_match("three subnets", "\uc11c\ube0c\ub137 4\uac1c"), "a number the source does not have")
+        self.assertFalse(locale.protected_match("three subnets", "\uc11c\ube0c\ub137 3\uac1c, 3\uac1c"), "only as many digits as words")
+        self.assertFalse(locale.protected_match("three subnets in 2 zones", "\uc11c\ube0c\ub137 3\uac1c"), "a source number is still kept")
+        self.assertTrue(locale.protected_match("The service runs shopnow/order-api:latest.",
+                                               "\uc11c\ube44\uc2a4\ub294 shopnow/order-api:latest\ub97c \uc2e4\ud589\ud569\ub2c8\ub2e4."))
+        self.assertTrue(locale.protected_match("See https://docs.aws.amazon.com/a.html.", "https://docs.aws.amazon.com/a.html \ucc38\uc870"))
+        self.assertFalse(locale.protected_match("Runs shopnow/order-api:latest.", "shopnow/order-api:v2 \uc2e4\ud589"))
+
+    def test_brief_keeps_fact_line_separators_and_allows_number_words(self):
+        """The brief said not to join nouns with " · " in a long target while the checker counted the separators of fact
+        lines; translators dropped them (147 refusals in one run). The brief now states both rules as the checker applies them."""
+        brief = locale.BRIEF
+        self.assertIn("keeps every ` \u00b7 ` and the fields in the same order", brief)
+        self.assertIn("In a sentence longer than 40 characters", brief)
+        self.assertIn('"three subnets" may be written with 3', brief)
+        plan = {"output_language": "ko", "glossary": locale.load_glossary("ko"), "units": {}}
+        long_fact = {"source": "Engine Redis 7.1 \u00b7 cache.t3.micro \u00b7 us-east-1a \u00b7 encryption in transit off",
+                     "target": "\uc5d4\uc9c4 Redis 7.1 \u00b7 cache.t3.micro \u00b7 us-east-1a \u00b7 \uc804\uc1a1 \uc911 \uc554\ud638\ud654 \uaebc\uc9d0"}
+        self.assertIsNone(locale.unit_error(plan, long_fact, "ko"), "a long fact line keeps its separators without a glossary refusal")
+
     def test_changed_protected_tokens_or_new_urls_are_rejected(self):
         with tempfile.TemporaryDirectory() as d:
             root=Path(d)/"source";bundle(root)

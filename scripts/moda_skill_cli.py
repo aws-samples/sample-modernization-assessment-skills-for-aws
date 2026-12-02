@@ -30,9 +30,9 @@ HARNESSES = {
     "claude": {"dir": ".claude/skills", "invoke": "/", "product": "Claude Code",
                "translator": 'the Agent tool with `model: "haiku"` and `effort: "low"`'},
     "codex": {"dir": ".agents/skills", "invoke": "$", "product": "Codex CLI",
-              "translator": '`spawn_agent` with `model` set to the Terra model in its list of model overrides (the newest id containing '
-                            '`terra`, a mid-size model: Luna produced word-by-word substitutions in a measured run; omit `model` when none is '
-                            'listed) and `reasoning_effort: "low"`'},
+              "translator": '`spawn_agent` without `model` and with `reasoning_effort: "low"` (your own model at low effort: Codex '
+                            'passes the task message to a sub-agent in a form only the parent\'s model can read, so a Terra or Luna '
+                            'sub-agent starts without its task)'},
     "kiro": {"dir": ".kiro/skills", "invoke": "/", "product": "Kiro CLI",
              "translator": 'the sub-agent `moda-translator` (`.kiro/agents/moda-translator.json`, a small model that `moda-skill config` '
                            'installs); when it is missing or does not start, the default sub-agent'},
@@ -83,6 +83,10 @@ def stage_entry(harness, scope, staging):
 
 
 HOOK_MARK = "moda-skill/scripts/hook.py"
+# Seconds a client waits for a hook. The guard takes about 0.1 s, but on a loaded host (several clients, sub-agents and a
+# browser at once) a 20 s limit was reached and the client ran the tool without the guard's answer, so the limits
+# leave room; the stop hook also re-imports the usage.
+GUARD_TIMEOUT, STOP_TIMEOUT = 60, 90
 
 
 def python_token():
@@ -110,13 +114,13 @@ def wire_hooks(harness, scope, project_root, dry_run=False):
         path = root / ".kiro/hooks/moda-skill.json"
         doc = {"version": "v1", "hooks": [
             {"name": "moda-skill read-only guard", "description": "Blocks aws CLI calls that are not describe/list/get metadata reads",
-             "trigger": "PreToolUse", "matcher": "shell", "action": {"type": "command", "command": commands["guard"]}, "timeout": 20},
+             "trigger": "PreToolUse", "matcher": "shell", "action": {"type": "command", "command": commands["guard"]}, "timeout": GUARD_TIMEOUT},
             {"name": "moda-skill read-only guard (AWS tool)", "description": "Blocks use_aws calls that are not describe/list/get metadata reads",
-             "trigger": "PreToolUse", "matcher": "use_aws", "action": {"type": "command", "command": commands["guard"]}, "timeout": 20},
+             "trigger": "PreToolUse", "matcher": "use_aws", "action": {"type": "command", "command": commands["guard"]}, "timeout": GUARD_TIMEOUT},
             {"name": "moda-skill file guard", "description": "During an assessment, blocks edits to AWS credentials, installed skills, hook settings and the run's verified records",
-             "trigger": "PreToolUse", "matcher": "write", "action": {"type": "command", "command": commands["guard"]}, "timeout": 20},
+             "trigger": "PreToolUse", "matcher": "write", "action": {"type": "command", "command": commands["guard"]}, "timeout": GUARD_TIMEOUT},
             {"name": "moda-skill stop gate", "description": "Keeps an assessment run going until its stages and report are complete",
-             "trigger": "Stop", "action": {"type": "command", "command": commands["stop"]}, "timeout": 30},
+             "trigger": "Stop", "action": {"type": "command", "command": commands["stop"]}, "timeout": STOP_TIMEOUT},
         ]}
         content = json.dumps(doc, indent=2) + "\n"
         action = "unchanged" if path.is_file() and path.read_text(encoding="utf-8") == content else ("update" if path.exists() else "install")
@@ -132,9 +136,9 @@ def wire_hooks(harness, scope, project_root, dry_run=False):
     if not isinstance(hooks, dict):
         raise ValueError(f"{path}: hooks must be an object")
     file_tools = "Edit|Write|MultiEdit|NotebookEdit" if harness == "claude" else "apply_patch|Edit|Write"
-    guard_hook = {"type": "command", "command": commands["guard"], "timeout": 20}
+    guard_hook = {"type": "command", "command": commands["guard"], "timeout": GUARD_TIMEOUT}
     wanted = {"PreToolUse": [{"matcher": "Bash", "hooks": [guard_hook]}, {"matcher": file_tools, "hooks": [dict(guard_hook)]}],
-              "Stop": [{"hooks": [{"type": "command", "command": commands["stop"], "timeout": 30}]}]}
+              "Stop": [{"hooks": [{"type": "command", "command": commands["stop"], "timeout": STOP_TIMEOUT}]}]}
     changed = False
     for event, entries in wanted.items():
         groups = hooks.setdefault(event, [])
