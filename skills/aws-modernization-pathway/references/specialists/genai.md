@@ -20,7 +20,7 @@ Pathway: **genai**, with the twelve `ai_options`. Follow the [GenAI/AI fit guide
 - A feature whose grounding is unknown: questions first; retrieval (Bedrock Knowledge Bases) only after the data source and
   the expected answers are known.
 - Options other than Bedrock (Textract, Comprehend, Transcribe, Rekognition, Polly, SageMaker AI, Trainium, Inferentia,
-  Security Agent, DevOps Agent, AgentCore) only for an actual workflow in the evidence, with their gates.
+  Security Agent, Ops Agent (formerly DevOps Agent), AgentCore) only for an actual workflow in the evidence, with their gates.
 
 ## Do not
 

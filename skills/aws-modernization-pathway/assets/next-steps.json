@@ -464,9 +464,9 @@
   },
   {
    "id": "devops-agent",
-   "name": "AWS DevOps Agent",
+   "name": "AWS Ops Agent (formerly AWS DevOps Agent)",
    "kind": "service",
-   "url": "https://aws.amazon.com/devops-agent/",
+   "url": "https://aws.amazon.com/ops-agent/",
    "pathways": [
     "modern-devops"
    ],
@@ -481,12 +481,12 @@
     ]
    },
    "why": "Incident investigation across CloudWatch, deployments and code once alarms, logs and traces exist; the alerting gaps in this report come first.",
-   "official_description": "AWS DevOps Agent (generally available Mar 2026) investigates incidents by correlating telemetry, code and deployment data across observability tools, repositories and CI/CD pipelines, triages autonomously to reduce MTTR, analyzes past incidents for preventive recommendations, and supports custom agent skills.",
-   "source": "https://aws.amazon.com/about-aws/whats-new/2026/03/aws-devops-agent-generally-available/",
+   "official_description": "AWS Ops Agent (formerly AWS DevOps Agent, generally available Mar 2026) investigates incidents by correlating telemetry, code and deployment data across observability tools, repositories and CI/CD pipelines, and adds expertise for networking (preview), AI workload operations on Bedrock, AgentCore and SageMaker, FinOps (preview) and Well-Architected optimization of infrastructure and IaC templates.",
+   "source": "https://aws.amazon.com/about-aws/whats-new/2026/12/aws-ops-agent-adds-domain-expertise/",
    "source_checked_at": "2026-12-02",
    "ko": {
     "why": "알람·로그·트레이스가 갖춰진 뒤 CloudWatch·배포·코드를 가로지르는 인시던트 조사입니다. 이 보고서의 경보 공백을 먼저 메워야 합니다.",
-    "official_description": "AWS DevOps Agent(2026년 3월 GA)는 관측성 도구, 코드 저장소, CI/CD 파이프라인에 걸쳐 텔레메트리·코드·배포 데이터를 연관 분석해 인시던트를 조사하고, 자율 분류로 MTTR을 줄이며, 과거 인시던트를 분석해 예방 권고를 내고, 커스텀 에이전트 스킬을 지원합니다."
+    "official_description": "AWS Ops Agent(이전 이름 AWS DevOps Agent, 2026년 3월 GA)는 관측성 도구, 코드 저장소, CI/CD 파이프라인에 걸쳐 텔레메트리·코드·배포 데이터를 연관 분석해 인시던트를 조사하고, 네트워크(프리뷰), Bedrock·AgentCore·SageMaker AI 워크로드 운영, FinOps(프리뷰), 인프라와 IaC 템플릿의 Well-Architected 최적화 전문 기능을 더합니다."
    }
   },
   {

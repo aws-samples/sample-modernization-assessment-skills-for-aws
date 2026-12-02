@@ -395,16 +395,16 @@
     {
       "name": "aws-modernization-pathway",
       "source": "skills/aws-modernization-pathway",
-      "digest": "c0efdcca59bbb9325feafac4c61ebf477f3f07b1b35eef5eff93c965231a03c0",
+      "digest": "7c1b95b948c6b0cad25056a25fa9365ab21b24e8706ad06ee5cdc3733c94b374",
       "stamp": {
         "package": "moda-skills",
-        "sha256": "c0efdcca59bbb9325feafac4c61ebf477f3f07b1b35eef5eff93c965231a03c0"
+        "sha256": "7c1b95b948c6b0cad25056a25fa9365ab21b24e8706ad06ee5cdc3733c94b374"
       },
       "files": [
         {
           "path": "SKILL.md",
-          "bytes": 26591,
-          "sha256": "9bfb7d3b7ed2f0e2fb6afda5bd61af833e5fa00911ae0cd92f3eaa3ac9569dcc"
+          "bytes": 26612,
+          "sha256": "9ac46719a120beb01015f7bc12fe96e90a71947f65a185b600f362f66156048f"
         },
         {
           "path": "agents/openai.yaml",
@@ -413,13 +413,13 @@
         },
         {
           "path": "assets/ai-options.json",
-          "bytes": 3849,
-          "sha256": "4b13acb8cab895cf079811f010270ac19cf032afa4f796ef3784d658499238b3"
+          "bytes": 3871,
+          "sha256": "d4db43d2b29fd6aa5b011359e27c2d9cbe46c6659ffc1f0a188cf320e38ea7c6"
         },
         {
           "path": "assets/next-steps.json",
-          "bytes": 45268,
-          "sha256": "f5b7784a9e7007ac61ffe0429013cf7101a78e4f822836932971a47ebf307aa3"
+          "bytes": 45450,
+          "sha256": "927a07b00305439d29ab797cbb2616019d1b4f1cc39939c6f841ab8642355ca2"
         },
         {
           "path": "assets/platform-options.json",
@@ -438,8 +438,8 @@
         },
         {
           "path": "references/genai-ai-fit.md",
-          "bytes": 9318,
-          "sha256": "efe22f9fcd131eba662c66d1e0ad855e6d8315f4f409c45084df5faa21053b66"
+          "bytes": 9371,
+          "sha256": "44ed98839bf05c519f5559d864c3a7f557408043a813bad12633cea05edc32a2"
         },
         {
           "path": "references/message-event-driven.md",
@@ -488,8 +488,8 @@
         },
         {
           "path": "references/specialists/genai.md",
-          "bytes": 2222,
-          "sha256": "9a5808a9c03e595346d98fa172ad02dc9e4587b24d4a4c578e7f2a74944383c9"
+          "bytes": 2243,
+          "sha256": "aa99b9a7031eedd8c00ad9f3ad535c6f22ea0fb91cae5ef4e890e66fe1869bdd"
         },
         {
           "path": "references/specialists.md",
