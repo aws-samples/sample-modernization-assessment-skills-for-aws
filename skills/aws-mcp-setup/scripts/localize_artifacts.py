@@ -59,7 +59,7 @@ def protected_tokens(text, whole_unit):
 NUMBER_WORDS = {w: i for i, w in enumerate(("zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten",
                                               "eleven", "twelve", "thirteen", "fourteen", "fifteen", "sixteen", "seventeen",
                                               "eighteen", "nineteen", "twenty"))}
-NUMBER_WORDS.update({"single": 1, "once": 1, "twice": 2, "first": 1, "second": 2, "third": 3, "fourth": 4, "fifth": 5,
+NUMBER_WORDS.update({"single": 1, "once": 1, "twice": 2, "both": 2, "first": 1, "second": 2, "third": 3, "fourth": 4, "fifth": 5,
                      "sixth": 6, "seventh": 7, "eighth": 8, "ninth": 9, "tenth": 10, "thirty": 30, "forty": 40, "fifty": 50})
 
 

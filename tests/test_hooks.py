@@ -211,6 +211,22 @@ class ReadOnlyGuard(unittest.TestCase):
             with self.subTest(command=command):
                 self.assertTrue(blocked(command), command)
 
+    def test_kubernetes_words_in_labels_or_urls_are_not_cluster_calls(self):
+        """Field case (2.3.8-pr3): inline Python that wrote a diagram label "bastion (kubectl)" or a translation with the URL
+        text "get-helm-3" was refused as Kubernetes code, and one client moved the code to a file to get past the guard."""
+        ctx = {"root": Path("/tmp/project"), "run": Path("/tmp/project/run"), "mode": "profile", "profile": "assessment", "regions": []}
+        def reason(code):
+            return hook.kube_reason(["python3", "-c", code], ctx)
+        for code in ("print({'label': 'bastion (kubectl)'})", "edges.append({'label': 'kubectl 443'})",
+                     "t = t.replace('https://helm.sh/docs/intro/install/#get-helm-3', u)", "# ---- kubectl bastion"):
+            with self.subTest(code=code):
+                self.assertIsNone(reason(code))
+        for code in ("import subprocess; subprocess.run(['kubectl', 'get', 'secrets'])", "import os; os.system('kubectl get pods -A')",
+                     "from kubernetes import client, config", "subprocess.run('helm list -A', shell=True)",
+                     "subprocess.run(f\"eksctl get cluster --name {n}\", shell=True)"):
+            with self.subTest(code=code):
+                self.assertIn("calls Kubernetes", reason(code) or "")
+
     def test_use_aws_tool_calls_are_checked_like_the_cli(self):
         def call(tool_input):
             return run_hook("guard", {"tool_name": "use_aws", "tool_input": tool_input}, ROOT)

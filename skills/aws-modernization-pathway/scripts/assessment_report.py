@@ -1282,7 +1282,9 @@ def last_stage_write(run):
 def usage_markdown(run_meta, inventory):
     """Appendix B in Markdown: the run's wall-clock. The AI usage itself is in the executive summary (usage block)."""
     minutes = run_minutes(inventory)
-    return [f"- Run wall-clock: {minutes // 60} h {minutes % 60} min from the start of setup to this report, including collection, review and any pauses", ""] if minutes else []
+    translated = (WALL_CLOCK.get("language") or "en").split("-")[0] != "en"
+    note = "; the translation into the report language was made after this point and is not in this figure" if translated else ""
+    return [f"- Run wall-clock: {minutes // 60} h {minutes % 60} min from the start of setup to this report, including collection, review and any pauses{note}", ""] if minutes else []
 
 
 def write_audit_text(audit):

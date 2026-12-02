@@ -537,12 +537,12 @@
     ]
    },
    "why": "The alarms, container metrics, agent metrics and log retention the review found missing, all in the service the workload already uses.",
-   "official_description": "Amazon CloudWatch collects metrics, logs and traces; Container Insights adds cluster/task/pod metrics for ECS and EKS, the CloudWatch agent adds host memory/disk metrics, and Application Signals provides service-level objectives and traces.",
+   "official_description": "Amazon CloudWatch collects metrics, logs and traces; Container Insights adds cluster, task and pod metrics for ECS and EKS, the CloudWatch agent adds host memory/disk metrics, and Application Signals provides service-level objectives and traces.",
    "source": "https://docs.aws.amazon.com/AmazonCloudWatch/latest/monitoring/WhatIsCloudWatch.html",
    "source_checked_at": "2026-12-02",
    "ko": {
     "why": "검토에서 빠진 것으로 확인된 알람, 컨테이너 지표, 에이전트 지표, 로그 보존을 워크로드가 이미 쓰는 서비스 안에서 채웁니다.",
-    "official_description": "Amazon CloudWatch는 지표·로그·트레이스를 수집합니다. Container Insights는 ECS·EKS의 클러스터/태스크/파드 지표를, CloudWatch 에이전트는 호스트 메모리·디스크 지표를, Application Signals는 서비스 수준 목표와 트레이스를 더합니다."
+    "official_description": "Amazon CloudWatch는 지표·로그·트레이스를 수집합니다. Container Insights는 ECS·EKS의 클러스터·태스크·파드 지표를, CloudWatch 에이전트는 호스트 메모리·디스크 지표를, Application Signals는 서비스 수준 목표와 트레이스를 더합니다."
    }
   },
   {

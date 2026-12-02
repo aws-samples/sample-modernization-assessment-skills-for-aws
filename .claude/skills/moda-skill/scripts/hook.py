@@ -71,7 +71,15 @@ INLINE_AWS = re.compile(r"(?i)\b(boto3|botocore|aws-sdk|awspowershell)\b|@aws-sd
 KUBE_BINARIES = {"kubectl", "kubectl.exe", "helm", "helm.exe", "k9s", "oc", "oc.exe", "eksctl", "eksctl.exe", "kubectx", "kubens"}
 KUBE_EXPORT_SCRIPTS = {"k8s_export.sh", "k8s_export.ps1"}
 KUBE_RUNNERS = {"xargs", "watch", "-exec", "-execdir", "parallel"}
-INLINE_KUBE = re.compile(r"(?i)\bkubectl\b|\bhelm\b|\beksctl\b|kubernetes\.client|from\s+kubernetes\s+import|import\s+kubernetes|@kubernetes/client-node|k8s\.io/client-go")
+# Inline code that reaches a cluster: a Kubernetes client library, an argv list (["kubectl", ...]) or a command phrase
+# ("kubectl get pods", "helm list"). The bare word in a label or a URL ("bastion (kubectl)", "get-helm-3") is not a call.
+KUBE_VERBS = ("get|describe|delete|apply|exec|logs|create|patch|edit|scale|rollout|port-forward|cp|run|auth|config|top|label|"
+              "annotate|drain|cordon|uncordon|api-resources|api-versions|version|cluster-info|proxy|debug|wait|set|replace")
+INLINE_KUBE = re.compile(r"(?i)kubernetes\.client|from\s+kubernetes\s+import|import\s+kubernetes|@kubernetes/client-node|k8s\.io/client-go|"
+                         r"['\"](?:kubectl|helm|eksctl|k9s|oc)(?:\.exe)?['\"]\s*,|"
+                         r"\b(?:kubectl|oc)\s+(?:" + KUBE_VERBS + r")\b|"
+                         r"\bhelm\s+(?:list|ls|get|install|upgrade|uninstall|status|history|rollback|template|repo|test|pull)\b|"
+                         r"\beksctl\s+(?:get|create|delete|upgrade|utils|scale|drain|set|unset|enable|anywhere)\b")
 KUBE_REASON = ("{0} talks to the Kubernetes API with this machine's credentials; during an assessment the cluster is read only through "
                "the export the person runs (k8s_export.sh, start option k8s <path>) or through host inspection (k8s with ssm), "
                "recorded with k8s_import.py")

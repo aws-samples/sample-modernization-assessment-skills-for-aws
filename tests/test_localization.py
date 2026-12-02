@@ -283,6 +283,11 @@ class LocalizationTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "fresh output"):
                 locale.apply(plan, other)
 
+    def test_both_may_become_two(self):
+        """Field case (2.3.8-pr3): "both zones" written as "2\uac1c \uc601\uc5ed" was refused (added {'2': 1})."""
+        self.assertTrue(locale.protected_match("both zones", "2\uac1c \uc601\uc5ed \ubaa8\ub450"))
+        self.assertFalse(locale.protected_match("both zones", "3\uac1c \uc601\uc5ed"))
+
     def test_changed_protected_tokens_or_new_urls_are_rejected(self):
         with tempfile.TemporaryDirectory() as d:
             root=Path(d)/"source";bundle(root)

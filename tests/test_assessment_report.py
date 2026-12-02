@@ -324,6 +324,7 @@ class ReaderFeedbackTests(unittest.TestCase):
         self.report.WALL_CLOCK["language"] = "ko"
         try:
             self.assertIn("translation into the report language was made after this point", self.report.run_clock_html({"run_id": "20260101T000000Z"}))
+            self.assertIn("translation into the report language was made after this point", self.report.usage_markdown(None, {"run_id": "20260101T000000Z"})[0])
         finally:
             self.report.WALL_CLOCK["language"] = None
         self.assertNotIn("translation", self.report.run_clock_html({"run_id": "20260101T000000Z"}))
