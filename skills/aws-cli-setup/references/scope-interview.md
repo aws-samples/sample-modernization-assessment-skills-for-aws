@@ -16,7 +16,7 @@ agent looks around read-only, then asks five questions with real choices and def
 | `tags` | most common tag keys and their values per active region, conventional keys first | question 2b choices |
 | `ssm_managed_instances` | SSM-online instances per region | question 3 (only asked when > 0) |
 | `denied_or_failed` | calls that were denied or failed | tell the user up front |
-| `proposed_defaults` | regions with resources; the single stack if there is exactly one, else whole account | the `[default]` markers |
+| `proposed_defaults` | regions with resources; the stacks named after the workload in the request (`--workload`), else the single stack if there is exactly one, else whole account | the `[default]` markers |
 
 Calls are describe/list/get only. If `regions` are all errors, the identity lacks tagging-API
 read access; fall back to asking the user for regions directly and say why.
@@ -33,7 +33,8 @@ context is not an answer.
    - a) a CloudFormation stack, listed with resource counts and top types
    - b) a tag, listed as `Key=Value (N resources)`
    - c) the whole account
-   [the single stack if exactly one exists, otherwise whole account]. Offer `exclude` when
+   [the stacks named after the workload in the request (`proposed_defaults.workload.stack_names`), else the single stack if
+   exactly one exists, otherwise whole account]. Offer `exclude` when
    obvious tooling stacks are present (CDKToolkit, vscode-server, workshop scaffolding).
 3. **Host inspection** - only when SSM-online instances exist in the chosen scope: "N instances are
    reachable through SSM. Inspect running processes and services on them? This is the one write

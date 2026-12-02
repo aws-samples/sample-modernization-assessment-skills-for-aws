@@ -763,6 +763,10 @@ def main():
             checks = merge_manual(baseline, manual)
         else:
             checks = json.loads(args.checks.read_text(encoding="utf-8")) if args.checks else baseline
+        for check in list(baseline) + list(checks):
+            for key in ("observation", "recommendation", "question", "subject"):
+                if isinstance(check.get(key), str):
+                    check[key] = report_kit.plural_text(check[key])
         validate_iac_changes(checks, args.as_is, calls)
         scores = score(checks, calls, {r["id"] for r in inventory["resources"]})
         baseline_scores = score(baseline, calls, {r["id"] for r in inventory["resources"]})

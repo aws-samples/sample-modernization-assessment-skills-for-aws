@@ -121,6 +121,20 @@ class InstallationTests(unittest.TestCase):
             self.assertTrue(all(a["action"] == "unchanged" for a in json.loads(second.stdout)["actions"]))
 
 
+    def test_a_slow_version_probe_says_why(self):
+        """Field case (2.3.6-pr3): `aws --version` took longer than 15 s on a loaded machine and read as "aws: failed"."""
+        import subprocess
+        from unittest.mock import patch
+        import sys
+        sys.path.insert(0, str(ROOT / "skills/aws-mcp-setup/scripts"))
+        doctor = load("doctor_probe", "skills/aws-mcp-setup/scripts/doctor.py")
+        self.assertGreaterEqual(doctor.PROBE_SECONDS, 60)
+        with patch.object(doctor.shutil, "which", return_value="/usr/local/bin/aws"), \
+                patch.dict(doctor.VERSION_PROBES, {"aws": lambda: (_ for _ in ()).throw(subprocess.TimeoutExpired("aws", 90))}):
+            result = doctor.inspect_binary("aws")
+        self.assertEqual(result["status"], "failed")
+        self.assertIn("machine may be busy", result["reason"])
+
     def test_doctor_reports_core_skills_and_plain_next_actions(self):
         """`prepare moda-skill` starts with doctor.py: it must tell an empty machine what is missing in
         words, and recognise an unmanaged copy without calling it installed."""

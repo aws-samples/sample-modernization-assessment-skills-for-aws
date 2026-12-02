@@ -64,7 +64,7 @@ INLINE_FLAGS = {"python": {"-c"}, "python3": {"-c"}, "py": {"-c"}, "node": {"-e"
                 "nodejs": {"-e", "--eval", "-p", "--print"}, "perl": {"-e", "-E"}, "ruby": {"-e"},
                 "pwsh": {"-c", "-command"}, "powershell": {"-c", "-command"}}
 INTERPRETERS = set(INLINE_FLAGS) | {"pwsh.exe", "powershell.exe", "python.exe", "py.exe"}
-INLINE_AWS = re.compile(r"(?i)\b(boto3|botocore|aws-sdk|awspowershell)\b|@aws-sdk/|AWS\.Tools|\baws\s+[a-z0-9-]+\s+[a-z]+-[a-z-]+|['\"]aws(\.exe)?['\"]")
+INLINE_AWS = re.compile(r"(?i)\b(boto3|botocore|aws-sdk|awspowershell)\b|@aws-sdk/|AWS\.Tools|\baws\s+[a-z0-9-]+\s+[a-z]+-[a-z-]+|['\"]aws(\.exe)?['\"]\s*,")
 # Programs that reach a Kubernetes API with this machine's credentials. During a run the cluster is read only through the
 # export the person runs (k8s_export.sh, start option `k8s <path>`) or through host inspection (`k8s` with `ssm`), and
 # k8s_import.py records it; the agent never runs these itself.
@@ -266,11 +266,25 @@ def kube_reason(tokens, ctx):
     return None
 
 
+# Programs whose arguments are text or file names, never a command they start: `grep -n aws doctor.py` or `echo aws`
+# names the word, it does not run the CLI. `find` runs a command only after -exec/-execdir/-ok/-okdir.
+TEXT_PROGRAMS = {"grep", "egrep", "fgrep", "rg", "ag", "ack", "sed", "awk", "gawk", "cat", "echo", "printf", "head", "tail",
+                 "less", "more", "jq", "yq", "ls", "wc", "sort", "uniq", "cut", "tr", "diff", "cmp", "file", "stat", "basename",
+                 "dirname", "realpath", "readlink", "test", "[", "which", "type", "whereis", "man", "git", "find"}
+FIND_EXEC = {"-exec", "-execdir", "-ok", "-okdir"}
+
+
 def aws_call(tokens):
     """(service, operation, arguments) of the aws invocation in the tokens, found anywhere so that `xargs aws ...`,
-    `find -exec aws ...` and `watch aws ...` are checked too; None when no aws binary appears."""
+    `find -exec aws ...` and `watch aws ...` are checked too; None when no aws binary appears or when the word is only an
+    argument of a program that reads text (`grep aws`, `echo aws`)."""
     start = next((i for i, t in enumerate(tokens) if os.path.basename(re.sub(r"^[$(`]+", "", t)) in AWS_BINARIES), None)
     if start is None:
+        return None
+    program = os.path.basename(tokens[0]) if tokens else ""
+    substituted = tokens[start][:1] in {"$", "(", "`"}  # `echo $(aws ...)` runs the CLI inside the argument
+    if (start > 0 and not substituted and program in TEXT_PROGRAMS
+            and not (program == "find" and FIND_EXEC & set(tokens[1:start]))):
         return None
     positional, i = [], start + 1
     while i < len(tokens) and len(positional) < 2:
@@ -621,6 +635,11 @@ DELAYED_REFRESH = ("import pathlib, subprocess, sys, time\n"
                    "    subprocess.run(sys.argv[2:], capture_output=True, timeout=90)\n")
 
 
+# Seconds the stop hook waits for the usage refresh before handing it to a background process; inside the clients' 90 s
+# limit for the stop hook.
+REFRESH_SECONDS = 60
+
+
 def refresh_usage(run, event, delayed=False):
     """After a turn of a finished run: re-read the AI tool's session records and rewrite the report's usage block, so the
     turn that wrote the report is counted too. Never blocks the stop and never fails it. `delayed` also starts the same
@@ -637,7 +656,14 @@ def refresh_usage(run, event, delayed=False):
         command += ["--transcript", transcript]
     if report.is_file():
         try:
-            subprocess.run(command, capture_output=True, text=True, timeout=20)  # nosec B603
+            subprocess.run(command, capture_output=True, text=True, timeout=REFRESH_SECONDS)  # nosec B603
+        except subprocess.TimeoutExpired:
+            # a loaded machine: finish the refresh in the background rather than leave the report on mid-run figures
+            try:
+                subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,  # nosec B603
+                                 start_new_session=True, close_fds=True)
+            except OSError:
+                pass
         except (OSError, subprocess.SubprocessError):
             pass
     if delayed and not os.environ.get("MODA_NO_DELAYED_REFRESH"):

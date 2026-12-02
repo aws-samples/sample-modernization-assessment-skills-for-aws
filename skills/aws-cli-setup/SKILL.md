@@ -34,10 +34,10 @@ The user may give nothing beyond "start the assessment". Reuse whatever the requ
 7. **Scope interview.** Look around read-only, then ask the user to confirm the scope. Skip any question the request already answered; if the user said "use defaults" / "기본값으로 진행", skip the interview and record `confirmed_by: defaults`.
 
    ```bash
-   python3 "$SKILL_DIR/scripts/scope_discovery.py"      --profile "$PROFILE" --expected-account "$ACCOUNT"      [--regions us-east-1,ap-northeast-2]      --output "$RUN_DIR/01-setup/scope-options.json"
+   python3 "$SKILL_DIR/scripts/scope_discovery.py"      --profile "$PROFILE" --expected-account "$ACCOUNT"      [--regions us-east-1,ap-northeast-2]      [--workload "<workload name from the request>"]      --output "$RUN_DIR/01-setup/scope-options.json"
    ```
 
-   Pass `--regions` with the regions the person already named; without it the helper probes 17 commonly enabled regions, which takes about a minute.
+   Pass `--regions` with the regions the person already named; without it the helper probes 17 commonly enabled regions, which takes about a minute. Pass `--workload` when the request names the workload: the stacks named after it become the default of the workload question.
 
    Read [scope interview](references/scope-interview.md) for the question set, the defaults and how to present it in each client. Then write the confirmed scope:
 

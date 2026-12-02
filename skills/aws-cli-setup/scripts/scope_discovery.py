@@ -181,11 +181,21 @@ def parallel(function, items):
         return list(pool.map(function, items))
 
 
-def propose_defaults(regions, stacks_by_region):
+def workload_stacks(all_stacks, workload):
+    """Stacks named after the workload the request named: `shopnow`, `shopnow-data`, `prod-shopnow-api`."""
+    words = lambda text: "-" + re.sub(r"[^a-z0-9]+", "-", (text or "").lower()).strip("-") + "-"
+    name = words(workload)
+    return [s["name"] for _, s in all_stacks if name != "--" and name in words(s["name"])]
+
+
+def propose_defaults(regions, stacks_by_region, workload=None):
     """Defaults the interview offers when the user does not say otherwise."""
     active = [r for r, v in regions.items() if v.get("status") == "ok" and v.get("resources", 0) > 0]
     all_stacks = [(r, s) for r, block in stacks_by_region.items() for s in block.get("items", [])]
-    if len(all_stacks) == 1:
+    named = workload_stacks(all_stacks, workload)
+    if named:
+        scope = {"type": "stack", "stack_names": named, "reason": f"the stacks named after the workload '{workload}' in the request"}
+    elif len(all_stacks) == 1:
         region, stack = all_stacks[0]
         scope = {"type": "stack", "stack_name": stack["name"], "reason": "the only CloudFormation stack in scope"}
     else:
@@ -202,6 +212,7 @@ def main():
     parser.add_argument("--expected-account", help="Stop if the caller identity is a different account")
     parser.add_argument("--regions", help="Comma-separated regions to probe (default: commonly enabled regions)")
     parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--workload", help="The workload name from the request; stacks named after it become the default scope")
     parser.add_argument("--max-stacks", type=int, default=25)
     parser.add_argument("--max-tag-keys", type=int, default=8)
     parser.add_argument("--timeout", type=int, default=40)
@@ -230,7 +241,7 @@ def main():
         "regions": regions, "stacks": stacks, "tags": tags, "ssm_managed_instances": ssm,
         "api_calls": len(disco.calls),
         "denied_or_failed": [c for c in disco.calls if c["status"] != "ok"],
-        "proposed_defaults": propose_defaults(regions, stacks),
+        "proposed_defaults": propose_defaults(regions, stacks, args.workload),
     }
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(json.dumps(result, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")

@@ -329,8 +329,9 @@ PLAIN_RE = re.compile("|".join(re.escape(k) for k in sorted(PLAIN, key=len, reve
 
 
 def plain_words(text):
-    """Evidence-level codes and file names that agents write into prose become words; the codes stay in the JSON."""
-    return PLAIN_RE.sub(lambda m: PLAIN[m.group(0)], text)
+    """Evidence-level codes and file names that agents write into prose become words; the codes stay in the JSON. A
+    count written as 'N thing(s)' by a helper gets its noun in the right number."""
+    return kit.plural_text(PLAIN_RE.sub(lambda m: PLAIN[m.group(0)], text))
 
 
 # Words that follow "IAM user" in ordinary prose ("one IAM user with long-term keys") and are not names.
@@ -610,7 +611,9 @@ def question_groups(checks, context=None):
     for key in order:
         members = grouped[key]; first = members[0]
         text = first.get("question") or first["recommendation"]
-        if len(members) > 1:
+        # One rule on several resources: the first resource's name in the question stands for all of them. Checks of
+        # different rules that ask the same question ("Which AWS Support plan ...") keep the text: it names a service.
+        if len(members) > 1 and key[0] == "rule" and len({target_of(m) for m in members}) > 1:
             for name in filter(None, (target_of(first), first.get("target"))):
                 text = text.replace(str(name), "the resources listed")
         out.append((text, members))

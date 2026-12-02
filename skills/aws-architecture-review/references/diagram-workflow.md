@@ -9,7 +9,7 @@ checked by the renderer and recorded in `diagram-qa.json`.
 
 ```bash
 python3 "$REVIEW_SKILL/scripts/diagram.py" --inventory "$RUN_DIR/03-as-is-enriched/inventory.json" \
-    --output "$RUN_DIR/04-review/diagrams" --name as-is --title "<workload>: current architecture" --language "$LANG"
+    --output "$RUN_DIR/04-review/diagrams" --name as-is --title "<workload>: current architecture"
 ```
 
 One command writes `diagram-graph.json`, `as-is.aws.svg`, `as-is.aws.html`, `diagram-qa.json` and `diagram-audit.json`

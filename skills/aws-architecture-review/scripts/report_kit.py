@@ -62,6 +62,21 @@ def counted(n, word, plural=None):
     return f"{n} {word if n == 1 else (plural or word + 's')}"
 
 
+PLURAL_HOLE = re.compile(r"(?<![\w.])(\d[\d,]*) ((?:[A-Za-z][\w-]* ){0,2}?)([A-Za-z][\w-]*)\(s\)")
+
+
+def plural_text(text):
+    """'1 open question(s)' -> '1 open question', '3 backup plan(s)' -> '3 backup plans' in English text written by the
+    rules and helpers; a '(s)' with no count in front of it stays."""
+    def fix(m):
+        word = m.group(3)
+        if m.group(1).replace(",", "") != "1":
+            word = (word[:-1] + "ies" if re.search(r"[^aeiouAEIOU]y$", word)
+                    else word + "es" if re.search(r"(?:s|x|z|ch|sh)$", word) else word + "s")
+        return f"{m.group(1)} {m.group(2)}{word}"
+    return PLURAL_HOLE.sub(fix, text) if isinstance(text, str) and "(s)" in text else text
+
+
 def esc(value):
     return html.escape(str(value), quote=True)
 

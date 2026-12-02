@@ -119,7 +119,9 @@ def select(candidates, checks, inventory, scope_ids=None):
 
 CHECKS_FILE = "next-steps-checks.json"
 CHECK_STATUSES = {"verified", "changed", "removed"}
-CHANGEABLE = ("name", "url", "official_description", "why", "source")
+# What a source page can change: the service's name, its pages and what the page says it does. The reason it is listed
+# for this workload (`why`, `because`) comes from the catalog and this run's findings, not from the re-check.
+CHANGEABLE = ("name", "url", "official_description", "source")
 
 
 def load_checks(folder):
@@ -127,8 +129,8 @@ def load_checks(folder):
     05-modernization/next-steps-checks.json; None when the file is not there yet.
 
       {"checked_at": "YYYY-MM-DD", "services": {"<id>": {"status": "verified"}
-                                                 | {"status": "changed", "name"?, "url"?, "official_description"?, "why"?,
-                                                    "source"?, "ko"?: {"official_description"?, "why"?}, "note"?}
+                                                 | {"status": "changed", "name"?, "url"?, "official_description"?,
+                                                    "source"?, "ko"?: {"official_description"?}, "note": "what the page says now"}
                                                  | {"status": "removed", "note": "why it could not be verified"}}}
     """
     path = Path(folder) / CHECKS_FILE
@@ -148,6 +150,10 @@ def load_checks(folder):
                 raise ValueError(f"{path}: services.{key}.{field} must be an https URL")
         if check["status"] == "changed" and not any(check.get(f) for f in CHANGEABLE):
             raise ValueError(f"{path}: services.{key} is 'changed' but names no new {', '.join(CHANGEABLE)}")
+        if check["status"] == "changed" and "why" in check:
+            raise ValueError(f"{path}: services.{key}: 'why' is not a source fact; the reason for this workload stays as selected")
+        if check["status"] in {"changed", "removed"} and not str(check.get("note", "")).strip():
+            raise ValueError(f"{path}: services.{key} is '{check['status']}' without a note on what the page says")
     return doc
 
 
@@ -174,9 +180,9 @@ def apply_checks(selected, checks):
                 for field in CHANGEABLE:
                     if check.get(field):
                         entry[field] = check[field]
-                        if field in ("official_description", "why"):
+                        if field == "official_description":
                             ko.pop(field, None)
-                ko.update({k: v for k, v in (check.get("ko") or {}).items() if k in ("official_description", "why") and v})
+                ko.update({k: v for k, v in (check.get("ko") or {}).items() if k == "official_description" and v})
                 entry["ko"] = ko
             kept["services"].append(entry)
         if kept["services"] or kept["assets"]:

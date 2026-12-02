@@ -28,7 +28,8 @@ advice for a review by a person; it is a draft the assessing architect confirms.
    > `{RUN_DIR}/05-modernization/specialists/{id}/brief.md` once; it holds the rules, your domain guide and every piece of
    > evidence you need. Do what it says: write the three files, run the three commands, fix what the validator reports.
    > The assessment is read-only: AWS calls are describe/list/get and `pricing get-products` only. Do not open other run
-   > files or take screenshots. Reply with the final output of the validate command.
+   > files or take screenshots. Keep any helper script or scratch file in `{RUN_DIR}/05-modernization/specialists/{id}/`,
+   > never in /tmp or another shared folder. Reply with the final output of the validate command.
 
    Without a sub-agent tool, take the five roles yourself one after another with the same files. Write `key-issues.json`
    while the agents work; it depends only on stage 4.

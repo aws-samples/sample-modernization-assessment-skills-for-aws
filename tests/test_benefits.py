@@ -139,7 +139,7 @@ class BenefitsTests(unittest.TestCase):
             self.assertIn("1 of 2 (catalog-api); without: order-api", html)
             self.assertIn('class="input-needed"', html)
             md = (run / "06-assessment/assessment.md").read_text()
-            self.assertIn("| Pipeline history shop-catalog | 3 run(s), 1 failed", md)
+            self.assertIn("| Pipeline history shop-catalog | 3 runs, 1 failed", md)
             # Evidence a specialist cites is in the evidence index and links back to its section on the report page.
             self.assertIn('href="#sp-database">Database</a>', html)
             ids = set(re.findall(r'\bid="([^"]+)"', html))

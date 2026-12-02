@@ -34,7 +34,7 @@ Keep this skill in English. Follow the shared [output-language policy](../aws-mc
 5. Draw the current-state diagram with one command, as the [diagram workflow](references/diagram-workflow.md) describes:
 
    ```bash
-   python3 "$SKILL_DIR/scripts/diagram.py"      --inventory "$RUN_DIR/03-as-is-enriched/inventory.json"      --output "$RUN_DIR/04-review/diagrams" --name as-is      --title "my-workload: current architecture" --language "$LANG"
+   python3 "$SKILL_DIR/scripts/diagram.py"      --inventory "$RUN_DIR/03-as-is-enriched/inventory.json"      --output "$RUN_DIR/04-review/diagrams" --name as-is      --title "my-workload: current architecture"
    ```
 
    The helper builds the graph, draws `as-is.aws.svg` in AWS style (official zone containers and icons, cards with configuration facts, the regional services in a panel by purpose, orthogonal connectors, a legend strip) and writes `diagram-qa.json` (geometry checks) and `diagram-audit.json` (ids and coverage). It reads `$RUN_DIR/04-review/findings.json` from step 3 and rings the single points of failure the review found (single instance outside an Auto Scaling group, single Aurora writer, single cache node, single-AZ DB instance; `--findings` to point elsewhere). Exit code 0 is the gate; the report is `Final` only on that audit. Edit `diagram-graph.json` only when roles, ports or declared paths matter for the review (relabel, add `declared` edges, mark `unresolved` links), keep every resource ID and group, and redraw with `--graph`. No redraw by hand, no sub-agent, no screenshot round: open the HTML when a reader will.

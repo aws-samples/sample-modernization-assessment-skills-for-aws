@@ -172,6 +172,26 @@ class ReadOnlyGuard(unittest.TestCase):
             with self.subTest(command=command):
                 self.assertFalse(blocked(command), command)
 
+    def test_the_word_aws_in_text_or_a_json_key_is_not_a_call(self):
+        """Field case (2.3.6-pr3): `grep -n -i "aws" doctor.out` was refused for using no --profile, and inline Python that
+        read d['aws'] from toolkit-check.json was refused as AWS code."""
+        def blocked(command):
+            return run_hook("guard", {"tool_name": "shell", "tool_input": {"command": command}}, ROOT).returncode == 2
+        for command in ('grep -n -i "aws" /tmp/doctor.out',
+                        "rg aws skills/ | head",
+                        "echo aws s3 rm s3://b/k",
+                        "git log --oneline -- aws",
+                        'python3 -c "import json; d=json.load(open(\'02-toolkit/toolkit-check.json\')); print(d[\'aws\'])"',
+                        'python3 -c "import shutil; print(shutil.which(\'aws\'))"'):
+            with self.subTest(command=command):
+                self.assertFalse(blocked(command), command)
+        for command in ("echo $(aws ec2 delete-vpc --vpc-id v)",
+                        "find . -name x -execdir aws s3 rm s3://b/{} \\;",
+                        "grep -l x * | xargs aws s3 rm",
+                        'python3 -c "import subprocess; subprocess.run([\'aws\', \'s3\', \'rm\', \'s3://b/k\'])"'):
+            with self.subTest(command=command):
+                self.assertTrue(blocked(command), command)
+
     def test_use_aws_tool_calls_are_checked_like_the_cli(self):
         def call(tool_input):
             return run_hook("guard", {"tool_name": "use_aws", "tool_input": tool_input}, ROOT)
@@ -285,8 +305,14 @@ class HookWiring(unittest.TestCase):
             self.assertIn(words, rendered)
             # Field cases (2.3.5-pr3): Kiro saved run notes to its own memory, and a final message counted 18 open
             # questions where the report listed 11.
-            self.assertIn("Keep nothing from a run in the client's own memory", rendered)
+            self.assertIn("Do not use the client's own memory", rendered)
+            self.assertIn("ignore what it offers about accounts, profiles, scopes or workarounds", rendered)
             self.assertIn("take every count from `06-assessment/assessment-summary.json` `counts`", rendered)
+            # Field cases (2.3.6-pr3): sub-agents and the main agent wrote scratch files with account data to /tmp, a
+            # final message gave the report only as a link, and Korean runs reported progress in English.
+            self.assertIn("that includes /tmp", rendered)
+            self.assertIn("give the report path(s) as plain text", rendered)
+            self.assertIn("in the run language (Korean for `lang ko`)", rendered)
         codex = run_python(str(CLI), "render", "--harness", "codex", capture_output=True, text=True).stdout
         self.assertNotIn("Terra model", codex, "a Terra sub-agent cannot read the task Codex hands it")
 
@@ -390,6 +416,22 @@ class DelayedUsageRefreshTests(unittest.TestCase):
                 hook.refresh_usage(run, {}, delayed=True)
                 self.assertEqual(now.call_count, 0, "nothing to refresh yet")
                 self.assertEqual(later.call_count, 2, "but the delayed refresh is scheduled and waits for the report")
+
+    def test_a_slow_usage_refresh_finishes_in_the_background(self):
+        """Field case (2.3.6-pr3): on a loaded machine the refresh at the last stop did not finish in 20 s, and the report
+        kept the usage from before the translation."""
+        import subprocess
+        from unittest.mock import patch
+        with tempfile.TemporaryDirectory() as tmp:
+            run = Path(tmp)
+            (run / "06-assessment").mkdir()
+            (run / "06-assessment/assessment.html").write_text("<html></html>")
+            with patch.object(subprocess, "run", side_effect=subprocess.TimeoutExpired("x", hook.REFRESH_SECONDS)) as now, \
+                    patch.object(subprocess, "Popen") as later:
+                hook.refresh_usage(run, {})
+            self.assertEqual(now.call_args.kwargs["timeout"], 60)
+            self.assertEqual(later.call_count, 1)
+            self.assertIn("refresh-usage", later.call_args.args[0])
 
     def test_claude_reentry_stop_still_refreshes_a_finished_run(self):
         """Field case: after the stop hook asked Claude Code to continue, its next stop carries stop_hook_active and the

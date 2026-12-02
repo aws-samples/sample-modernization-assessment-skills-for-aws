@@ -243,6 +243,17 @@ class LocalizationTests(unittest.TestCase):
                      "target": "\uc5d4\uc9c4 Redis 7.1 \u00b7 cache.t3.micro \u00b7 us-east-1a \u00b7 \uc804\uc1a1 \uc911 \uc554\ud638\ud654 \uaebc\uc9d0"}
         self.assertIsNone(locale.unit_error(plan, long_fact, "ko"), "a long fact line keeps its separators without a glossary refusal")
 
+    def test_a_separator_the_english_sentence_uses_may_stay(self):
+        """Field case (2.3.6-pr3): 31 to 38 units per Korean run were refused for keeping a " \u00b7 " the English sentence
+        itself has ("f0068 \u00b7 ..."); only a separator the translation adds is refused."""
+        plan = {"output_language": "ko", "glossary": locale.load_glossary("ko"), "units": {}}
+        source = "Related findings f0068 \u00b7 f0071 show that the cluster has one writer and no reader in another zone."
+        kept = {"source": source, "target": "\uad00\ub828 \uc810\uac80 f0068 \u00b7 f0071\uc5d0 \ub530\ub974\uba74 \ud074\ub7ec\uc2a4\ud130\uc5d0 \ub77c\uc774\ud130 \ud558\ub098\ub9cc \uc788\uace0 \ub2e4\ub978 \uc601\uc5ed\uc5d0 \ub9ac\ub354\uac00 \uc5c6\uc2b5\ub2c8\ub2e4."}
+        self.assertNotIn("avoid", locale.unit_error(plan, kept, "ko") or "")
+        added = {"source": "The cluster has one writer and no reader in another zone, so a zone outage stops orders.",
+                 "target": "\ud074\ub7ec\uc2a4\ud130 \u00b7 \ub77c\uc774\ud130 \ud558\ub098 \u00b7 \ub2e4\ub978 \uc601\uc5ed\uc5d0 \ub9ac\ub354 \uc5c6\uc74c, \uc601\uc5ed \uc7a5\uc560 \uc2dc \uc8fc\ubb38\uc774 \uba48\ucda5\ub2c8\ub2e4."}
+        self.assertIn("avoid", locale.unit_error(plan, added, "ko") or "")
+
     def test_changed_protected_tokens_or_new_urls_are_rejected(self):
         with tempfile.TemporaryDirectory() as d:
             root=Path(d)/"source";bundle(root)

@@ -430,6 +430,18 @@ class NextStepsCatalog(unittest.TestCase):
                     self.ns.load_checks(Path(tmp))
 
 
+    def test_source_checks_do_not_rewrite_the_reason_and_explain_a_change(self):
+        """Field case (2.3.6-pr3): one client marked every service 'changed' and rewrote the text for the workload; a
+        change is now only what the page says differently, with a note, and the reason stays as selected."""
+        for bad, why in (({"status": "changed", "official_description": "x"}, "without a note"),
+                         ({"status": "changed", "official_description": "x", "why": "tailored", "note": "n"}, "not a source fact"),
+                         ({"status": "removed"}, "without a note")):
+            with tempfile.TemporaryDirectory() as tmp, self.subTest(bad=bad):
+                (Path(tmp) / "next-steps-checks.json").write_text(json.dumps({"checked_at": "2027-01-05", "services": {"aurora": bad}}))
+                with self.assertRaisesRegex(ValueError, why):
+                    self.ns.load_checks(Path(tmp))
+
+
 class RunMetadataImport(unittest.TestCase):
     def test_kiro_session_import_reads_credits_requests_elapsed_and_model(self):
         rm = load("rq_run_metadata", "skills/aws-mcp-setup/scripts/run_metadata.py")

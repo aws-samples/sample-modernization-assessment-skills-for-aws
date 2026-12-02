@@ -209,6 +209,21 @@ class ReaderFeedbackTests(unittest.TestCase):
         # Field case (2.3.5-pr3): "Elasticache" in a rule label; service names keep their AWS spelling.
         self.assertEqual(self.report.rule_words("ELASTICACHE_MULTI_AZ"), "ElastiCache multi AZ")
         self.assertEqual(self.report.rule_words("ALARM_CLOUDWATCH_DYNAMODB"), "Alarm CloudWatch DynamoDB")
+        plural = self.report.kit.plural_text
+        self.assertEqual(plural("1 failed or warned (1 high); 1 open question(s)"), "1 failed or warned (1 high); 1 open question")
+        self.assertEqual(plural("3 run(s), 1 failed; 0 backup plan(s); 2 EC2 instance(s); 2 policy(s); 4 index(s)"),
+                         "3 runs, 1 failed; 0 backup plans; 2 EC2 instances; 2 policies; 4 indexes")
+        self.assertEqual(plural("check the topic(s) of 1,200 resource(s)"), "check the topic(s) of 1,200 resources")
+        self.assertEqual(self.report.plain_words("<b>1 open question(s)</b>"), "<b>1 open question</b>")
+        # Field case (2.3.6-pr3): two account checks share the support-plan question; replacing the first one's target read
+        # "The the resources listed and Health APIs answered ...".
+        question = "Which AWS Support plan does this account have? The Trusted Advisor and Health APIs answered 'subscription required'."
+        shared = [{"id": "f1", "rule_id": "TRUSTED_ADVISOR_ACCESS", "status": "UNKNOWN", "target": "Trusted Advisor", "question": question, "recommendation": "x"},
+                  {"id": "f2", "rule_id": "HEALTH_OPEN_EVENTS", "status": "UNKNOWN", "target": "AWS Health", "question": question, "recommendation": "x"}]
+        self.assertEqual(self.report.question_groups(shared)[0][0], question)
+        per_resource = [{"id": f"f{i}", "rule_id": "ALARM_NOTIFICATION_TARGET", "status": "UNKNOWN", "target": name,
+                         "question": f"Who receives the alarms of {name}?", "recommendation": "x"} for i, name in enumerate(("orders-db", "catalog-db"))]
+        self.assertEqual(self.report.question_groups(per_resource)[0][0], "Who receives the alarms of the resources listed?")
         kit = self.report.kit
         self.assertEqual([kit.counted(n, "CloudFormation stack") for n in (0, 1, 7)], ["0 CloudFormation stacks", "1 CloudFormation stack", "7 CloudFormation stacks"])
         self.assertEqual(kit.counted(2, "open question"), "2 open questions")

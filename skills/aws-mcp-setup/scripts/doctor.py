@@ -104,12 +104,14 @@ def probe_mcp():
         return result
 
 
-# One literal argv per tool this doctor knows; nothing outside this table is ever started.
+# One literal argv per tool this doctor knows; nothing outside this table is ever started. `aws --version` starts a
+# bundled Python and took longer than 15 s on a loaded machine (several assessments at once), which read as "aws: failed".
+PROBE_SECONDS = 90
 VERSION_PROBES = {
-    "aws": lambda: subprocess.run(["aws", "--version"], capture_output=True, text=True, timeout=15),  # nosec B603 B607
-    "git": lambda: subprocess.run(["git", "--version"], capture_output=True, text=True, timeout=15),  # nosec B603 B607
-    "node": lambda: subprocess.run(["node", "--version"], capture_output=True, text=True, timeout=15),  # nosec B603 B607
-    "d2": lambda: subprocess.run(["d2", "--version"], capture_output=True, text=True, timeout=15),  # nosec B603 B607
+    "aws": lambda: subprocess.run(["aws", "--version"], capture_output=True, text=True, timeout=PROBE_SECONDS),  # nosec B603 B607
+    "git": lambda: subprocess.run(["git", "--version"], capture_output=True, text=True, timeout=PROBE_SECONDS),  # nosec B603 B607
+    "node": lambda: subprocess.run(["node", "--version"], capture_output=True, text=True, timeout=PROBE_SECONDS),  # nosec B603 B607
+    "d2": lambda: subprocess.run(["d2", "--version"], capture_output=True, text=True, timeout=PROBE_SECONDS),  # nosec B603 B607
 }
 
 
@@ -122,6 +124,8 @@ def inspect_binary(name):
         version = (result.stdout or result.stderr).strip().splitlines()[0]
         return {"status": "available" if not result.returncode else "failed",
                 "version": version[:150], "path": executable}
+    except subprocess.TimeoutExpired:
+        return {"status": "failed", "path": executable, "reason": f"no answer to --version within {PROBE_SECONDS} s; the machine may be busy, run doctor again"}
     except (OSError, subprocess.SubprocessError, IndexError, KeyError):
         return {"status": "failed"}
 
