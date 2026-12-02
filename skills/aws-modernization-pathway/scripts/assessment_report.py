@@ -348,6 +348,9 @@ def mask_people(text):
         return m.group(1) + m.group(2)[0] + "***"
 
     def initial_unless_prose(m):
+        # With the account's IAM user names known, only those are masked ("an IAM user signs in" stays prose)
+        if KNOWN_USERS:
+            return initial(m) if m.group(2) in KNOWN_USERS else m.group(0)
         return m.group(0) if m.group(2).lower() in PROSE_AFTER_USER else initial(m)
     text = USER_WORD.sub(initial_unless_prose, USER_ARN.sub(initial, text))
     for name in sorted(KNOWN_USERS, key=len, reverse=True):
@@ -2318,7 +2321,7 @@ def render(args):
                         f'{"; stack resources " + str(len(cov.get("missing_stack_resources", []))) if cov.get("missing_stack_resources") else ""}. '
                         'Run diagram.py with --inventory and fix the graph before delivery.</p></div>')
     collection = (f'<p class="small">Evidence: {manifest["coverage"].get("ok", 0)} successful read-only queries, collection status <b>{kit.esc(manifest["status"])}</b>, '
-                  f'{len(inventory["resources"])} resources in {", ".join(inventory["regions"])}. Host internals, database contents, traffic and cost were not collected. '
+                  f'{len(inventory["resources"])} resources in {", ".join(inventory["regions"])}. Host internals, database contents, traffic and per-resource cost were not collected. '
                   f'Account-level services and the query scope are in <a href="#account">the appendix</a>.</p>')
     scope_text = scope_sentence(args.workload, inventory, scope_doc, scope_ids, scope_context)
     pages = {}
@@ -2395,7 +2398,7 @@ def render(args):
     md += ["", "### How this report was produced", "", USAGE_SENTENCE, "", kit.usage_block_markdown(run_meta), ""]
     md += ["", "## 2. AS-IS architecture", "", scope_text, "",
            f"Evidence: {manifest['coverage'].get('ok', 0)} successful read-only queries, collection status {manifest['status']}, {len(inventory['resources'])} resources. "
-           "Host internals, database contents, traffic and cost were not collected.", ""]
+           "Host internals, database contents, traffic and per-resource cost were not collected.", ""]
     md += software_markdown(software_doc, by_id)
     md += kubernetes_markdown(kubernetes_doc, by_id)
     md += ["## 3. Recommendations by Well-Architected pillar", ""]

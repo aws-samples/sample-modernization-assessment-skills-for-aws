@@ -224,6 +224,14 @@ class ReaderFeedbackTests(unittest.TestCase):
         per_resource = [{"id": f"f{i}", "rule_id": "ALARM_NOTIFICATION_TARGET", "status": "UNKNOWN", "target": name,
                          "question": f"Who receives the alarms of {name}?", "recommendation": "x"} for i, name in enumerate(("orders-db", "catalog-db"))]
         self.assertEqual(self.report.question_groups(per_resource)[0][0], "Who receives the alarms of the resources listed?")
+        # Field case (2.3.10-pr3): "an IAM user signs in" became "an IAM user s*** in"; with the account's user names known,
+        # only those are masked.
+        self.report.KNOWN_USERS.clear(); self.report.KNOWN_USERS.add("jdoe")
+        try:
+            masked = self.report.mask_people("When an IAM user signs in, IAM user jdoe has long-lived keys.")
+            self.assertEqual(masked, "When an IAM user signs in, IAM user j*** has long-lived keys.")
+        finally:
+            self.report.KNOWN_USERS.clear()
         kit = self.report.kit
         self.assertEqual([kit.counted(n, "CloudFormation stack") for n in (0, 1, 7)], ["0 CloudFormation stacks", "1 CloudFormation stack", "7 CloudFormation stacks"])
         self.assertEqual(kit.counted(2, "open question"), "2 open questions")

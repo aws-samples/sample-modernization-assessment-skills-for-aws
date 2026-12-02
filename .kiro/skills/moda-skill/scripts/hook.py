@@ -64,7 +64,11 @@ INLINE_FLAGS = {"python": {"-c"}, "python3": {"-c"}, "py": {"-c"}, "node": {"-e"
                 "nodejs": {"-e", "--eval", "-p", "--print"}, "perl": {"-e", "-E"}, "ruby": {"-e"},
                 "pwsh": {"-c", "-command"}, "powershell": {"-c", "-command"}}
 INTERPRETERS = set(INLINE_FLAGS) | {"pwsh.exe", "powershell.exe", "python.exe", "py.exe"}
-INLINE_AWS = re.compile(r"(?i)\b(boto3|botocore|aws-sdk|awspowershell)\b|@aws-sdk/|AWS\.Tools|\baws\s+[a-z0-9-]+\s+[a-z]+-[a-z-]+|['\"]aws(\.exe)?['\"]\s*,")
+# Inline code that calls AWS: an SDK import or client, a module import in PowerShell, an aws CLI phrase or an argv list.
+# The SDK named in text ("AWS SDK for Python (Boto3)") is not a call.
+INLINE_AWS = re.compile(r"(?i)\b(?:import|from)\s+(?:boto3|botocore|aioboto3)\b|\b(?:boto3|botocore|aioboto3)\s*\.\s*(?:client|resource|session|Session)\b|"
+                        r"__import__\(\s*['\"]boto3|require\(\s*['\"](?:aws-sdk|@aws-sdk/)|\bfrom\s+['\"]@aws-sdk/|import\s*\(\s*['\"]@aws-sdk/|"
+                        r"Import-Module\s+(?:AWS\.Tools|AWSPowerShell)|\baws\s+[a-z0-9-]+\s+[a-z]+-[a-z-]+|['\"]aws(?:\.exe)?['\"]\s*,")
 # Programs that reach a Kubernetes API with this machine's credentials. During a run the cluster is read only through the
 # export the person runs (k8s_export.sh, start option `k8s <path>`) or through host inspection (`k8s` with `ssm`), and
 # k8s_import.py records it; the agent never runs these itself.
@@ -675,16 +679,32 @@ def newest_mtime(run):
     return newest
 
 
-DELAYED_REFRESH = ("import pathlib, subprocess, sys, time\n"
+# Kiro CLI records a turn's usage when the turn ends and, after its stop gate has continued a turn, may not run the Stop
+# hooks again at the real end. So one background refresher per run waits for the report, then refreshes on a widening
+# schedule for about half an hour; a second stop while it runs leaves it alone (pid file in the run folder).
+DELAYED_REFRESH = ("import os, pathlib, subprocess, sys, time\n"
                    "report = pathlib.Path(sys.argv[1])\n"
-                   "for _ in range(40):  # up to 20 minutes for a report still being rendered when the turn ended\n"
-                   "    time.sleep(30 if not report.is_file() else 25)\n"
+                   "lock = report.parent.parent / '.moda-refresh.pid'\n"
+                   "try:\n"
+                   "    os.kill(int(lock.read_text()), 0)\n"
+                   "    sys.exit(0)  # another refresher is already waiting for this run\n"
+                   "except (OSError, ValueError):\n"
+                   "    pass\n"
+                   "lock.write_text(str(os.getpid()))\n"
+                   "try:\n"
+                   "    for _ in range(40):  # up to 20 minutes for a report still being rendered when the turn ended\n"
+                   "        if report.is_file():\n"
+                   "            break\n"
+                   "        time.sleep(30)\n"
                    "    if report.is_file():\n"
-                   "        break\n"
-                   "if report.is_file():\n"
-                   "    subprocess.run(sys.argv[2:], capture_output=True, timeout=90)\n"
-                   "    time.sleep(60)\n"
-                   "    subprocess.run(sys.argv[2:], capture_output=True, timeout=90)\n")
+                   "        for wait in (25, 60, 120, 120, 180, 180, 300, 300, 300, 300):\n"
+                   "            time.sleep(wait)\n"
+                   "            subprocess.run(sys.argv[2:], capture_output=True, timeout=90)\n"
+                   "finally:\n"
+                   "    try:\n"
+                   "        lock.unlink()\n"
+                   "    except OSError:\n"
+                   "        pass\n")
 
 
 # Seconds the stop hook waits for the usage refresh before handing it to a background process; inside the clients' 90 s

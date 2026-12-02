@@ -227,6 +227,21 @@ class ReadOnlyGuard(unittest.TestCase):
             with self.subTest(code=code):
                 self.assertIn("calls Kubernetes", reason(code) or "")
 
+    def test_the_sdk_named_in_text_is_not_an_sdk_call(self):
+        """Field case (2.3.10-pr3): inline Python that edited advice.json with the text "AWS SDK for Python (Boto3)" was
+        refused as AWS code, twice."""
+        def blocked(command):
+            return run_hook("guard", {"tool_name": "shell", "tool_input": {"command": command}}, ROOT).returncode == 2
+        for command in ('python3 -c "import json; d={\'x\': \'move to the AWS SDK for Python (Boto3) v1.40\'}; print(d)"',
+                        'python3 -c "print(\'Upgrade aws-sdk-java to v2 and @aws-sdk/client-s3 stays\')"'):
+            with self.subTest(command=command):
+                self.assertFalse(blocked(command), command)
+        for command in ('python3 -c "import boto3; print(1)"', 'python3 -c "from botocore.session import get_session"',
+                        'python3 -c "s = boto3.Session(profile_name=\'x\')"', 'node -e "const {S3} = require(\'@aws-sdk/client-s3\')"',
+                        'node -e "require(\'aws-sdk\')"', 'pwsh -c "Import-Module AWS.Tools.EC2; Remove-EC2Instance -InstanceId i-1"'):
+            with self.subTest(command=command):
+                self.assertTrue(blocked(command), command)
+
     def test_use_aws_tool_calls_are_checked_like_the_cli(self):
         def call(tool_input):
             return run_hook("guard", {"tool_name": "use_aws", "tool_input": tool_input}, ROOT)
@@ -342,7 +357,7 @@ class HookWiring(unittest.TestCase):
             # Field cases (2.3.5-pr3): Kiro saved run notes to its own memory, and a final message counted 18 open
             # questions where the report listed 11.
             self.assertIn("Do not use the client's own memory", rendered)
-            self.assertIn("ignore what it offers about accounts, profiles, scopes or workarounds", rendered)
+            self.assertIn("do not look anything up in it, at the start or later", rendered)
             self.assertIn("take every count from `06-assessment/assessment-summary.json` `counts`", rendered)
             # Field cases (2.3.6-pr3): sub-agents and the main agent wrote scratch files with account data to /tmp, a
             # final message gave the report only as a link, and Korean runs reported progress in English.
@@ -444,6 +459,9 @@ class DelayedUsageRefreshTests(unittest.TestCase):
                 self.assertEqual(later.call_count, 1)
                 argv = later.call_args[0][0]
                 self.assertIn("time.sleep", argv[2]); self.assertIn("refresh-usage", argv)
+                # Field case (2.3.10-pr3): the final Kiro turn ended minutes after the report and no Stop hook ran then;
+                # one refresher per run now keeps refreshing for about half an hour.
+                self.assertIn(".moda-refresh.pid", argv[2]); self.assertIn("300, 300", argv[2])
                 self.assertEqual(argv[3], str(run / "06-assessment/assessment.html"), "the delayed refresh waits for the report")
                 self.assertTrue(later.call_args[1]["start_new_session"], "detached: the stop is never held up")
                 hook.refresh_usage(run, {"transcript_path": "/x.jsonl"})
