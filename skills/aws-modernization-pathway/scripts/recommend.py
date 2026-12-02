@@ -2,7 +2,7 @@
 """Validate and rank evidence-linked modernization candidates; no AWS API calls."""
 import argparse
 import base64
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 import html
 import json
 import re
@@ -381,7 +381,8 @@ def validate_options(options, resource_ids, finding_ids, catalog, base_readiness
                 reviewed = datetime.strptime(reviewed, "%Y-%m-%d").date()
             except (TypeError, ValueError):
                 raise ValueError("service source_checked_at must be YYYY-MM-DD or null")
-            if reviewed > datetime.now(timezone.utc).date():
+            # a day ahead of UTC is today somewhere east of it (Seoul after 15:00 UTC writes tomorrow's UTC date)
+            if reviewed > datetime.now(timezone.utc).date() + timedelta(days=1):
                 raise ValueError("service source check cannot be in the future")
         if o["selected"] and o["status"] not in {"candidate", "conditional"}:
             raise ValueError("selected service option must be candidate or conditional")

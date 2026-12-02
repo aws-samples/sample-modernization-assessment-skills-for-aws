@@ -301,6 +301,22 @@ class StopGate(unittest.TestCase):
             self.assertEqual(decisions[3].stdout.strip(), "", "the gate gives up after MAX_CONTINUES")
             self.assertEqual((run / ".moda-stop-continues").read_text(), "3")
 
+    def test_kiro_starts_the_waiting_refresher_at_any_stop_of_an_unfinished_run(self):
+        """Field case (2.3.11-pr3): Kiro's stop gate continued a turn during collection, stages 3 to 5 then ran in that one
+        turn, and no Stop hook ran at its end; the report kept 44 of 207 requests. A stop at any stage now starts the
+        refresher, which waits for the report."""
+        from unittest.mock import patch
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / ".kiro").mkdir()
+            run = self.make_run(root)
+            with patch.object(hook, "refresh_usage") as refresh, patch("sys.stdout"):
+                hook.stop({}, str(root))
+            self.assertEqual(refresh.call_count, 1)
+            self.assertTrue(refresh.call_args.kwargs.get("delayed"))
+            self.assertEqual(refresh.call_args.args[0], run)
+            self.assertIn("range(180)", hook.DELAYED_REFRESH, "it waits up to 90 minutes for the report")
+
     def test_pause_resume_stale_complete_and_reentry_stay_quiet(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

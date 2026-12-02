@@ -692,7 +692,7 @@ DELAYED_REFRESH = ("import os, pathlib, subprocess, sys, time\n"
                    "    pass\n"
                    "lock.write_text(str(os.getpid()))\n"
                    "try:\n"
-                   "    for _ in range(40):  # up to 20 minutes for a report still being rendered when the turn ended\n"
+                   "    for _ in range(180):  # up to 90 minutes: it can start while the inventory is still being collected\n"
                    "        if report.is_file():\n"
                    "            break\n"
                    "        time.sleep(30)\n"
@@ -778,8 +778,10 @@ def stop(event, project_root):
                       f"report with the output-language workflow (localize_artifacts.py prepare, chunks, merge, check, apply), then finish.")
     else:
         stage = next(s for s in info["stages"] if s["state"] != "done")
-        if kiro and stage["stage"] == "aws-modernization-pathway":
-            refresh_usage(run, event, delayed=True)  # waits for the report the agent may still be rendering
+        if kiro:
+            # Once Kiro's stop gate has continued a turn, the end of that turn may run no Stop hook; when stages 3 to 5 run
+            # in that one turn, this is the last chance to start the refresher, which waits for the report.
+            refresh_usage(run, event, delayed=True)
         if time.time() - newest_mtime(run) > RECENT_SECONDS:
             return 0
         reason = (f"Run {info['workload']}/{info['run_id']} is not finished: stage {stage['stage']} is {stage['state']} "
