@@ -185,13 +185,55 @@ def shell_words(text):
         return re.split(r"\s+|(?<=[;&|()\n])|(?=[;&|()\n])", text)
 
 
+HEREDOC = re.compile(r"(?<!<)<<(-?)[ \t]*(?:'([^'\n]+)'|\"([^\"\n]+)\"|\\?([A-Za-z_][\w.-]*))")
+
+
+def split_heredocs(command):
+    """The command without its here-document bodies, and [(the line that opened it, body, quoted delimiter)]. A body is
+    input, not shell: `python3 - <<'PY'` feeds Python code and `cat > notes.md <<'EOF'` feeds text."""
+    lines, kept, docs, i = command.split("\n"), [], [], 0
+    while i < len(lines):
+        line = lines[i]
+        kept.append(line)
+        i += 1
+        for match in HEREDOC.finditer(line):
+            strip_tabs, delimiter = match.group(1) == "-", next(g for g in match.groups()[1:] if g)
+            body = []
+            while i < len(lines) and (lines[i].lstrip("\t") if strip_tabs else lines[i]) != delimiter:
+                body.append(lines[i])
+                i += 1
+            i += 1  # the delimiter line
+            docs.append((line, "\n".join(body), match.group(4) is None))
+    return "\n".join(kept), docs
+
+
+def heredoc_segments(opener, body, quoted, depth):
+    """What a here-document runs: a shell runs it as commands, an interpreter as inline code (checked like `-c`); any
+    other program reads it as data. An unquoted delimiter still expands `$(...)` and backticks in the body."""
+    part = next((p for p in re.split(r"&&|\|\||[;|&]", opener) if HEREDOC.search(p)), opener)
+    tokens = strip_wrappers(shell_words(part.split("<<", 1)[0]))
+    program = os.path.basename(tokens[0]).lower() if tokens else ""
+    out = []
+    if program in SHELLS:
+        out += segments_with_env(body, depth + 1)
+    elif program in INTERPRETERS:
+        flags = INLINE_FLAGS.get(program.split(".")[0]) or {"-c"}
+        out.append(([program, sorted(flags)[0], body], []))
+    if not quoted and program not in SHELLS:
+        for nested in split_substitutions(body)[1]:
+            out += segments_with_env(nested, depth + 1)
+    return out
+
+
 def segments(command, depth=0):
-    """Split a shell command line into simple commands: operators, substitutions, wrappers, `sh -c` and `eval`."""
+    """Split a shell command line into simple commands: operators, substitutions, wrappers, `sh -c`, `eval` and
+    here-documents."""
     return [tokens for tokens, _ in segments_with_env(command, depth)]
 
 
 def segments_with_env(command, depth=0):
     """segments, each with the environment assignments in front of it (`AWS_PROFILE=x aws ...`, `export X=y`)."""
+    command, docs = split_heredocs(command) if depth < 5 else (command, [])
     text, inner = split_substitutions(command)
     parts, current = [], []
     for word in shell_words(text):
@@ -218,6 +260,8 @@ def segments_with_env(command, depth=0):
             out.append((tokens, assignments))
     for nested in inner:
         out += segments_with_env(nested, depth + 1) if depth < 5 else []
+    for opener, body, quoted in docs:
+        out += heredoc_segments(opener, body, quoted, depth)
     return out
 
 

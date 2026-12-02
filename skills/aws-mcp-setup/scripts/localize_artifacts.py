@@ -49,6 +49,8 @@ def protected_tokens(text, whole_unit):
     # A path or URL at the end of a sentence takes the sentence's period or a closing parenthesis with it
     # ("... shopnow/order-api:latest."); the translation puts the punctuation elsewhere, so it is not part of the token.
     found = [t.rstrip(".,;:)") or t for t in PROTECTED.findall(text)]
+    # "+6 more" reads "6 more" in a translation ("6\uac74 \ub354"): a plus sign before a count is not part of the number
+    found = [t[1:] if re.fullmatch(r"\+\d+(?:[.,]\d+)*%?", t) else t for t in found]
     if not whole_unit:
         found = [t for t in found if t not in PLAIN_WORD_ENUMS]
     return Counter(found)
@@ -539,8 +541,12 @@ def prepare(root, decision):
             convert_text(without_usage(text), kind, visit)
     glossary = load_glossary(decision["output_language"])
     for unit in units.values():  # pre-fill exact glossary matches so recurring labels stay consistent
-        if glossary and unit["source"] in glossary["terms"] and not unit["preserve"]:
-            unit["target"] = glossary["terms"][unit["source"]]
+        if not glossary or unit["preserve"]:
+            continue
+        # "Findings:" in the Markdown is the label "Findings" with its colon
+        label, colon = (unit["source"][:-1], ":") if unit["source"].endswith(":") else (unit["source"], "")
+        if label in glossary["terms"]:
+            unit["target"] = glossary["terms"][label] + colon
             unit["from_glossary"] = True
     return {"schema_version": "1.0", **decision, "source_language": "en", "source_root": str(root),
             "source_hashes": hashes, "glossary": glossary, "glossary_extra": {}, "units": units, "status": "translation_required"}
@@ -754,7 +760,11 @@ def merge(plan, folder):
 def apply(plan, output):
     language = language_tag(plan["output_language"])
     root = Path(plan["source_root"]).resolve()
-    if output.exists() or output.resolve().is_relative_to(root):
+    # An earlier apply of this run (it wrote localization.json) is replaced: it moves under localization-work/, so a
+    # second apply after a fix needs no deletion by hand.
+    replaces = (output.is_dir() and (output / "localization.json").is_file() and root.name == "06-assessment"
+                and output.resolve() == expected_output(root, language).resolve())
+    if (output.exists() and not replaces) or output.resolve().is_relative_to(root):
         raise ValueError("use a fresh output directory outside the source bundle")
     if root.name == "06-assessment" and output.resolve() != expected_output(root, language).resolve():
         raise ValueError(f"localized assessment goes to {expected_output(root, language)} (06-assessment-<language> next to the source)")
@@ -798,6 +808,10 @@ def apply(plan, output):
                 block = localized_usage(root, kind, language) or USAGE_BLOCK.search(text).group(0)
                 converted = converted.replace(USAGE_SLOT, block, 1)
             rendered[relative] = converted
+    if replaces:
+        aside = root.parent / "localization-work" / ("replaced-" + datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ"))
+        aside.mkdir(parents=True, exist_ok=True)
+        shutil.move(str(output), str(aside / output.name))
     shutil.copytree(root, output)
     for relative, text in rendered.items():
         (output / relative).write_text(text, encoding="utf-8")

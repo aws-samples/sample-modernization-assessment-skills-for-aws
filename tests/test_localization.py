@@ -254,6 +254,35 @@ class LocalizationTests(unittest.TestCase):
                  "target": "\ud074\ub7ec\uc2a4\ud130 \u00b7 \ub77c\uc774\ud130 \ud558\ub098 \u00b7 \ub2e4\ub978 \uc601\uc5ed\uc5d0 \ub9ac\ub354 \uc5c6\uc74c, \uc601\uc5ed \uc7a5\uc560 \uc2dc \uc8fc\ubb38\uc774 \uba48\ucda5\ub2c8\ub2e4."}
         self.assertIn("avoid", locale.unit_error(plan, added, "ko") or "")
 
+    def test_plus_counts_colon_labels_and_a_second_apply(self):
+        """Field cases (2.3.7-pr3): "+6 more" written as "6\uac74 \ub354" was refused; "Findings:" was not pre-filled like
+        "Findings" and came back untranslated; a second apply after a fix needed the earlier output deleted by hand."""
+        self.assertTrue(locale.protected_match("+6 more", "6\uac74 \ub354"))
+        self.assertFalse(locale.protected_match("+6 more", "7\uac74 \ub354"))
+        self.assertFalse(locale.protected_match("Value -1", "\uac12 1"), "a minus sign still counts")
+        with tempfile.TemporaryDirectory() as d:
+            labels = Path(d) / "labels/06-assessment"
+            labels.mkdir(parents=True)
+            (labels / "a.md").write_text("# Report\n\nFindings:\n\nFindings\n", encoding="utf-8")
+            units = {u["source"]: u for u in locale.prepare(labels, locale.resolve_language(request="ko"))["units"].values()}
+            self.assertEqual(units["Findings:"]["target"], units["Findings"]["target"] + ":")
+            self.assertTrue(units["Findings:"].get("from_glossary"))
+            run = Path(d) / "run"
+            run.mkdir()
+            root = run / "06-assessment"
+            bundle(root)
+            plan = translated_plan(root)
+            out = run / "06-assessment-ko"
+            locale.apply(plan, out)
+            (out / "marker.txt").write_text("first apply")
+            locale.apply(plan, out)
+            self.assertFalse((out / "marker.txt").exists(), "the second apply writes a fresh folder")
+            self.assertEqual(len(list((run / "localization-work").glob("replaced-*/06-assessment-ko/marker.txt"))), 1, "the first one is kept aside")
+            other = run / "elsewhere"
+            other.mkdir()
+            with self.assertRaisesRegex(ValueError, "fresh output"):
+                locale.apply(plan, other)
+
     def test_changed_protected_tokens_or_new_urls_are_rejected(self):
         with tempfile.TemporaryDirectory() as d:
             root=Path(d)/"source";bundle(root)

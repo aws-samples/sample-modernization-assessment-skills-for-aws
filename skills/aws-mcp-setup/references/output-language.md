@@ -73,7 +73,8 @@ The helper does not translate; the agent does, in parallel chunks, and the helpe
    sentences. `check` exits 3 with every remaining problem and its reason (a changed number or ID, a glossary
    phrase to avoid, an English label left in place); fix those targets in the plan and run `check` again until it
    passes. Without a sub-agent tool, translate the chunks yourself one after another.
-4. Apply into a fresh directory outside the canonical source:
+4. Apply into a fresh directory outside the canonical source (running `apply` again after a fix replaces its earlier
+   output, which moves to `localization-work/replaced-<UTC time>/`; do not delete it by hand):
 
    ```bash
    python3 "$TOOLKIT_SKILL/scripts/localize_artifacts.py" apply \

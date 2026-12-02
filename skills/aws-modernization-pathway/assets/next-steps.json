@@ -509,12 +509,12 @@
      "STACK_DRIFT"
     ]
    },
-   "why": "Test and approval stages, image-scan gates and ECS blue/green with automatic rollback for the services deployed by hand today.",
+   "why": "Test and approval stages, image-scan gates and ECS blue/green with automatic rollback, added to the pipeline the workload already has or to the services that have none.",
    "official_description": "AWS CodePipeline automates release pipelines with source, build, test, approval and deploy stages; AWS CodeBuild compiles, tests and produces artifacts; ECS deployments support blue/green and deployment circuit breaker rollback.",
    "source": "https://docs.aws.amazon.com/codepipeline/latest/userguide/welcome.html",
    "source_checked_at": "2026-12-02",
    "ko": {
-    "why": "지금 손으로 배포하는 서비스에 테스트·승인 단계, 이미지 스캔 게이트, 자동 롤백이 있는 ECS 블루/그린을 적용합니다.",
+    "why": "워크로드가 이미 쓰는 파이프라인이나 파이프라인이 없는 서비스에 테스트·승인 단계, 이미지 스캔 게이트, 자동 롤백이 있는 ECS 블루/그린을 더합니다.",
     "official_description": "AWS CodePipeline은 소스·빌드·테스트·승인·배포 단계로 릴리스 파이프라인을 자동화하고, AWS CodeBuild는 컴파일·테스트·아티팩트 생성을 담당합니다. ECS 배포는 블루/그린과 배포 서킷 브레이커 롤백을 지원합니다."
    }
   },

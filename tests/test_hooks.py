@@ -192,6 +192,25 @@ class ReadOnlyGuard(unittest.TestCase):
             with self.subTest(command=command):
                 self.assertTrue(blocked(command), command)
 
+    def test_here_documents_are_input_not_shell(self):
+        """Field case (2.3.7-pr3): `python3 - <<'PY'` with `shutil.which('aws')` in the body was refused as an aws call: the
+        body was parsed as shell. A body is now checked as what reads it: shell, inline code or data."""
+        def blocked(command):
+            return run_hook("guard", {"tool_name": "shell", "tool_input": {"command": command}}, ROOT).returncode == 2
+        danger = "aws ec2 " + "delete-vpc --vpc-id v"
+        for command in ("python3 - <<'PY'\nimport shutil\nprint(shutil.which('aws'))\nPY",
+                        "python3 - <<-PY\n\timport json\n\tprint(json.load(open('x'))['aws'])\n\tPY",
+                        "cat > notes.md <<'EOF'\nThe report never runs " + danger + ".\nEOF",
+                        "grep -c aws <<< 'aws text'"):
+            with self.subTest(command=command):
+                self.assertFalse(blocked(command), command)
+        for command in ("python3 - <<'PY'\nimport boto3\nboto3.client('ec2').terminate_instances(InstanceIds=['i-1'])\nPY",
+                        "bash <<'EOF'\n" + danger + "\nEOF",
+                        "cat > notes.md <<EOF\n$(" + danger + ")\nEOF",
+                        "python3 - <<'PY'\nprint(1)\nPY\naws ec2 terminate-instances --instance-ids i-1"):
+            with self.subTest(command=command):
+                self.assertTrue(blocked(command), command)
+
     def test_use_aws_tool_calls_are_checked_like_the_cli(self):
         def call(tool_input):
             return run_hook("guard", {"tool_name": "use_aws", "tool_input": tool_input}, ROOT)
@@ -313,6 +332,8 @@ class HookWiring(unittest.TestCase):
             self.assertIn("that includes /tmp", rendered)
             self.assertIn("give the report path(s) as plain text", rendered)
             self.assertIn("in the run language (Korean for `lang ko`)", rendered)
+        # Field case (2.3.7-pr3): a run left the recommendations "as generated" "given time constraints".
+        self.assertIn("There is no time limit", rendered)
         codex = run_python(str(CLI), "render", "--harness", "codex", capture_output=True, text=True).stdout
         self.assertNotIn("Terra model", codex, "a Terra sub-agent cannot read the task Codex hands it")
 

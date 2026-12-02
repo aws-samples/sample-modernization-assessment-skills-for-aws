@@ -1326,8 +1326,10 @@ def run_clock_html(inventory):
     minutes = run_minutes(inventory)
     if not minutes:
         return ""
+    translated = (WALL_CLOCK.get("language") or "en").split("-")[0] != "en"
     return (f'<p class="small"><b>Run wall-clock:</b> {minutes // 60} h {minutes % 60} min from the start of setup to this report, including collection, '
-            f'review, the architect\'s checks and any pauses. The AI tool\'s usage is in the executive summary.</p>')
+            f'review, the architect\'s checks and any pauses. The AI tool\'s usage is in the executive summary.'
+            + (' The translation into the report language was made after this point and is not in this figure.' if translated else '') + '</p>')
 
 
 TO_BE_STATES = {"proposed": "New", "changed": "Configuration change", "removal_candidate": "Replace, then retire", "unresolved": "Decision pending"}
@@ -2212,6 +2214,10 @@ def render(args):
     run = args.run_dir
     WALL_CLOCK["minutes"] = args.wall_clock_minutes
     WALL_CLOCK["end"] = last_stage_write(run)
+    try:  # a report that will be translated says the wall-clock stops before the translation
+        WALL_CLOCK["language"] = json.loads((run / "scope.json").read_text(encoding="utf-8")).get("output_language")
+    except (OSError, ValueError, AttributeError):
+        WALL_CLOCK["language"] = None
     findings = read_json(run / "04-review/findings.json"); scores = read_json(run / "04-review/scorecard.json")
     as_is = resolve_as_is(run, findings)
     inventory = read_json(as_is / "inventory.json"); manifest = read_json(as_is / "collection-manifest.json")
@@ -2441,7 +2447,12 @@ def render(args):
         md.append("")
     sys.path.insert(0, str(Path(__file__).resolve().parent))
     import next_steps  # noqa: E402
-    md += ["### E. Reference material", ""] + next_steps.markdown(pathways_doc.get("next_steps") or {}, next_steps.labels(args.language).get("pathways", PATHWAYS), args.language)
+    account = [c for c in checks if c["rule_id"] in ACCOUNT_RULES]
+    md += ["### D. Account-level services and query scope", ""] + (
+        [f"- **{ACCOUNT_RULE_LABEL.get(c['rule_id'], rule_label(c))}** · {c['status']}: {c['observation']}" for c in account]
+        or ["- No account-level service was checked."]) + [""]
+    # the catalog's own "## Reference material" heading would repeat this one
+    md += ["### E. Reference material", ""] + next_steps.markdown(pathways_doc.get("next_steps") or {}, next_steps.labels(args.language).get("pathways", PATHWAYS), args.language)[2:]
     out = args.output or run / "06-assessment"
     out.mkdir(parents=True, exist_ok=True)
     for stale in (DETAILS_FILE, "details.md"):  # the two-page layout of earlier versions

@@ -319,6 +319,14 @@ class ReaderFeedbackTests(unittest.TestCase):
         self.assertIn("3 items; 1 component kept unchanged", table); self.assertIn("Replace, then retire", table); self.assertIn("Aurora reader (1a)", table)
         self.assertEqual(self.report.to_be_changes_html(None), "")
         self.assertIn("Run wall-clock", self.report.run_clock_html({"run_id": "20260101T000000Z"}))
+        # Field case (2.3.7-pr3): a Korean report's wall-clock read 42 min for a 62-minute run; the figure stops at the
+        # English report, and a run that will be translated now says so.
+        self.report.WALL_CLOCK["language"] = "ko"
+        try:
+            self.assertIn("translation into the report language was made after this point", self.report.run_clock_html({"run_id": "20260101T000000Z"}))
+        finally:
+            self.report.WALL_CLOCK["language"] = None
+        self.assertNotIn("translation", self.report.run_clock_html({"run_id": "20260101T000000Z"}))
         self.assertEqual(self.report.run_clock_html({"run_id": "not-a-time"}), "")
 
     def test_round5_terms_examples_joins_and_environment_note(self):
@@ -494,6 +502,10 @@ class UnifiedReportTests(unittest.TestCase):
             self.assertIn("### Key improvements", md)
             self.assertIn("| Security | Fix first |", md)
             self.assertIn("### A. Evidence", md)
+            # Field case (2.3.7-pr3): the Markdown had no appendix D and repeated the reference heading.
+            self.assertIn("### D. Account-level services and query scope", md)
+            self.assertIn("### E. Reference material", md)
+            self.assertNotIn("\n## Reference material", md)
             issues.write_text(json.dumps({"issues": [{"title": "x", "problem": "p", "impact": "i", "action": 'Spreading the database over two Availability Zones would keep it serving if one zone fails. If cost is the reason for a single instance, right-size it first with Compute Optimizer, then add the replica.', "urgency": "now", "finding_ids": ["f9999"]}]}))
             bad = run_python(str(REPORT), "--run-dir", str(root), "--workload", "fixture", "--key-issues", str(issues), "--output", str(root / "06-b"), capture_output=True, text=True)
             self.assertEqual(bad.returncode, 1)
