@@ -282,6 +282,7 @@ class StopGate(unittest.TestCase):
                 self.assertEqual(payload["decision"], "block")
                 self.assertIn("2 aws-mcp-setup", payload["reason"])
                 self.assertIn("02-toolkit/toolkit-check.json", payload["reason"])
+                self.assertTrue(payload["reason"].startswith("moda-skill keeps the run going (not an error)."), "Claude Code titles a block 'reported a problem'")
             self.assertEqual(decisions[3].stdout.strip(), "", "the gate gives up after MAX_CONTINUES")
             self.assertEqual((run / ".moda-stop-continues").read_text(), "3")
 

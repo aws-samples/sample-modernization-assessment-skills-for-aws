@@ -381,7 +381,9 @@ def embedded(path, heading_level="##"):
     text = Path(path).read_text(encoding="utf-8")
     text = re.sub(r"^---\n.*?\n---\n", "", text, flags=re.S)
     text = re.sub(r"(?m)^(#{1,5}) ", lambda m: "#" * (len(m.group(1)) + 1) + " ", text)
-    text = re.sub(r"\]\((?!https?://)([^)]+)\)", lambda m: "](" + str((SKILL_DIR / "references" / m.group(1)).resolve()) + ")", text)
+    # a relative link resolves against the file it is written in (references/specialists/x.md links to ../pathways.md)
+    base = Path(path).resolve().parent
+    text = re.sub(r"\]\((?!https?://|#)([^)]+)\)", lambda m: "](" + str((base / m.group(1)).resolve()) + ")", text)
     return text.strip()
 
 

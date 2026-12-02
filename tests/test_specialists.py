@@ -103,6 +103,13 @@ class SpecialistReviewTests(unittest.TestCase):
             self.assertNotIn('"pathway": "container"', text, "only the specialist's own pathway drafts")
             self.assertNotIn("aws-diagram-design", text, "no redraw step")
             self.assertIn(TASK, (run / "05-modernization/specialists/containers/brief.md").read_text())
+            # Field case (2.3.9-pr3): the domain guides' links (../pathways.md) resolved one folder too high and every
+            # specialist tried a file that does not exist; each linked reference file now exists.
+            import re as _re
+            for sid in advice.ORDER:
+                brief = (run / f"05-modernization/specialists/{sid}/brief.md").read_text()
+                for target in _re.findall(r"\]\((/[^)#]+\.md)\)", brief):
+                    self.assertTrue(Path(target).is_file(), f"{sid}: {target}")
 
     def test_validate_accepts_grounded_advice_and_refuses_brochure_wording(self):
         with tempfile.TemporaryDirectory() as tmp:

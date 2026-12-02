@@ -773,7 +773,8 @@ def stop(event, project_root):
     if count >= MAX_CONTINUES:
         return 0
     counter.write_text(str(count + 1))
-    print(json.dumps({"decision": "block", "reason": reason}))
+    # Claude Code shows a block as "Stop hook reported a problem"; the reason says it is the run continuing
+    print(json.dumps({"decision": "block", "reason": "moda-skill keeps the run going (not an error). " + reason}))
     return 0
 
 
