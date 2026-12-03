@@ -17,7 +17,7 @@ moda-skill config --harness kiro && moda-skill doctor
 
 To install from a release zip instead, upload it with **Actions > Upload file** (one file per
 upload; the picker is the browser's native dialog) together with its `SHA256SUMS`, then
-`sh install.sh --from ~/moda-skill-2.2.1.zip`. Or point the installer at a mirror:
+`sh install.sh --from ~/moda-skill-2.3.0.zip`. Or point the installer at a mirror:
 `MODA_SKILL_BASE_URL=https://<host>/path sh install.sh` (the path must serve `VERSION`,
 `moda-skill-<version>.zip` and `SHA256SUMS`). The home directory persists, so the install survives new
 sessions; `moda-skill update` later swaps in a newer release.
