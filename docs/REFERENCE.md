@@ -36,6 +36,7 @@ Options can be given in any order. Anything you name is not asked again in the s
 | `k8s` with `ssm <instance-id>` | Runs the same fixed Kubernetes export on that host through SSM, after you confirm | `ssm i-0abc123 k8s` |
 | `lang <tag>` | Report language; English by default, translated once at the end | `lang ko` |
 | `write-ok "<reason>"` | Continue with a profile that can change the account without the stage 1 pause; your reason is recorded | `write-ok "own sandbox account"` |
+| `allow-no-guard "<reason>"` | Start although the read-only guard hook is not running; your reason is recorded and the final message says so ([Safety](SAFETY.md#the-hooks)) | `allow-no-guard "hooks disabled by policy"` |
 | `use defaults` | Skip the scope interview and take the defaults | `use defaults` |
 
 ```text
@@ -48,6 +49,7 @@ Options can be given in any order. Anything you name is not asked again in the s
 |---|---|
 | `moda-skill config --harness kiro\|claude\|codex` | Copies the skills into the project, adds the AWS Knowledge MCP server and downloads the companion skills |
 | `moda-skill doctor [--harness ...]` | Checks a configured project |
+| `moda-skill launch kiro\|claude\|codex --profile <name>\|--environment [--print] [-- <client args>]` | Starts the client so that the commands its agent runs see only the run's AWS identity ([Safety](SAFETY.md#starting-the-client-with-the-runs-identity-only)) |
 | `moda-skill version` / `where` / `list` | Active version / its install path / installed versions |
 | `moda-skill use <version>` / `rollback` | Switches the active version / back to the previous one |
 | `moda-skill update [--from <zip>]` | Installs the latest release and makes it current |
@@ -57,7 +59,7 @@ Options of `config`:
 
 | Option | Meaning |
 |---|---|
-| `--hooks` | Registers the read-only guard and the stop gate with the client (recommended) |
+| `--no-hooks` | Leaves out the read-only guard and the stop gate, which are registered by default; a run then needs the start option `allow-no-guard "<reason>"` |
 | `--update` | Replaces older skill copies you have not modified, and the `moda-translator` agent even if you edited it |
 | `--scope project\|user` | Install into the project (default) or into your home directory |
 | `--project-root DIR` | Project folder, when it is not the current folder |

@@ -37,13 +37,12 @@ projects in the test account are replaced or removed, and hooks of other tools a
 
 ```bash
 mkdir shopnow-assessment && cd shopnow-assessment
-moda-skill config --harness claude --hooks
+moda-skill config --harness claude
 moda-skill doctor
 ```
 
 `config` copies the skills into `.claude/skills`, adds the AWS Knowledge MCP server to `.mcp.json`,
-downloads the two companion skills and, with `--hooks`, adds the hooks to
-`.claude/settings.json`. `doctor` should report `local_prerequisites_ready` and
+downloads the two companion skills and adds the hooks to `.claude/settings.json`. `doctor` should report `local_prerequisites_ready` and
 `mcp: connected`.
 
 ## 2. Start Claude Code and check the hooks
@@ -51,6 +50,11 @@ downloads the two companion skills and, with `--hooks`, adds the hooks to
 ```bash
 claude --dangerously-skip-permissions --effort xhigh
 ```
+
+To keep the other AWS profiles on this machine out of the agent's commands, start Claude Code
+through `moda-skill launch claude --profile assessment -- <the arguments above>` instead
+(`--environment` for exported credentials). See
+[Safety](../SAFETY.md#starting-the-client-with-the-runs-identity-only).
 
 If Claude Code asks whether you trust the folder, accept it; project hooks and settings load only
 in a trusted folder. Run `/hooks` and check the `[Project]` entries:
@@ -161,6 +165,7 @@ CloudTrail showed no `CreateTags` or `GetSecretValue` call afterwards.
 | Symptom | Cause and fix |
 |---|---|
 | `/moda-skill start` says the stage skills are missing | Run `moda-skill config --harness claude` in this folder, restart Claude Code and start again. |
-| `/hooks` shows no `[Project]` entries | The folder is not trusted, or `config` ran without `--hooks`. Run `moda-skill config --harness claude --hooks` and restart Claude Code. |
+| `/hooks` shows no `[Project]` entries | The folder is not trusted, or `config` ran with `--no-hooks`. Run `moda-skill config --harness claude` and restart Claude Code. |
+| The run stops with "the read-only guard did not run" | The hooks are not registered, not trusted or turned off. Run `moda-skill config --harness claude`, restart Claude Code and accept the project hooks at session start (or `/hooks`). If hooks cannot run here, start with `allow-no-guard "<reason>"`; the run then has no guard. |
 | Diagrams are left as SVG without PNG | Playwright is not installed in the project folder. Install it as in "Before you start" and ask the agent to export the PNG files again. |
-| The guard stops checking after you moved the project folder | The hook commands contain the folder's absolute path. Run `moda-skill config --harness claude --hooks` in the new location and restart the client. |
+| The guard stops checking after you moved the project folder | The hook commands contain the folder's absolute path. Run `moda-skill config --harness claude` in the new location and restart the client. |

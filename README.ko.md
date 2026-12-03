@@ -59,14 +59,14 @@ irm https://github.com/aws-samples/sample-modernization-assessment-skills-for-aw
 
 ```bash
 mkdir my-assessment && cd my-assessment
-moda-skill config --harness kiro --hooks       # or claude | codex
+moda-skill config --harness kiro               # or claude | codex
 moda-skill doctor
 ```
 
 `config`는 단계 스킬과 `/moda-skill` 진입 스킬을 클라이언트의 프로젝트 스킬 폴더에 복사하고, AWS Knowledge MCP 서버를
 추가하고, 커밋을 고정한 보조 스킬 두 개를 내려받습니다. Kiro CLI에서는 보고서 번역을 실행하는 소형 모델 에이전트도
-설치합니다. `--hooks`는 읽기 전용 가드와 진행 확인 훅(stop gate)을 등록합니다([안전 장치](docs/SAFETY.ko.md)). 각
-클라이언트는 이 훅을 신뢰할지 한 번 묻습니다. `doctor` 결과에 `local_prerequisites_ready`와 `mcp: connected`가 나와야
+설치합니다. 읽기 전용 가드와 진행 확인 훅(stop gate)도 등록합니다([안전 장치](docs/SAFETY.ko.md)). 각
+클라이언트는 이 훅을 신뢰할지 한 번 묻고, 가드가 동작할 때만 실행이 시작됩니다. `doctor` 결과에 `local_prerequisites_ready`와 `mcp: connected`가 나와야
 합니다.
 
 ### 3. 실행
@@ -253,10 +253,14 @@ ID와 리소스 ARN이 그대로 나오고, IAM 사용자 이름만 가려집니
 
 ## 안전 장치
 
-- **읽기 전용 가드와 진행 확인 훅.** `--hooks`를 지정하면 가드가 모든 `aws` 명령을 실행 전에 검사해 메타데이터 조회가
+- **읽기 전용 가드와 진행 확인 훅.** 가드가 모든 `aws` 명령을 실행 전에 검사해 메타데이터 조회가
   아닌 호출을 막습니다. 데이터와 자격 증명 읽기, 다른 명령 안에 숨은 AWS 호출, 에이전트가 실행하는 `kubectl`도 막습니다.
   실행에 범위가 정해지면 모든 AWS 호출은 그 실행의 프로필을 써야 하고, 에이전트가 직접 작성한 명령은 먼저
   `plan_check.py`의 승인을 받아야 합니다. 진행 확인 훅은 보고서가 완성될 때까지 에이전트가 작업을 이어가게 합니다.
+  가드가 동작하지 않으면 `allow-no-guard "<reason>"`을 주지 않는 한 실행을 시작하지 않습니다.
+- **실행의 AWS 자격 증명만 사용.** 가드와 헬퍼는 다른 프로필이나 계정을 거부합니다. `moda-skill launch <client>
+  --profile <name>`(또는 `--environment`)으로 시작하면 이 컴퓨터의 다른 프로필이 에이전트의 명령에 아예 보이지
+  않습니다([자세히](docs/SAFETY.ko.md#실행의-자격-증명만-보이게-클라이언트-시작하기)).
 - **계정을 변경할 수 있는 프로필.** 1단계에서 IAM 정책 시뮬레이터로 프로필을 확인하고, 변경 권한이 있으면 멈춥니다.
   읽기 전용 프로필로 바꾸기, 중단하기, 이유를 적고 계속하기 중 하나를 고릅니다(이유는 `write-ok "<reason>"`으로 미리 줄
   수도 있습니다). 마지막에는 `write_audit.py`가 CloudTrail에서 실행 주체가 만든 변경을 모두 나열합니다.

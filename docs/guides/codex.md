@@ -33,12 +33,12 @@ projects in the test account are replaced or removed, and hooks of other tools a
 
 ```bash
 mkdir shopnow-assessment && cd shopnow-assessment
-moda-skill config --harness codex --hooks
+moda-skill config --harness codex
 moda-skill doctor
 ```
 
 `config` copies the skills into `.agents/skills`, adds the AWS Knowledge MCP server, downloads the
-two companion skills and, with `--hooks`, writes `.codex/hooks.json`. `doctor` should report
+two companion skills and writes `.codex/hooks.json`. `doctor` should report
 `local_prerequisites_ready` and `mcp: connected`.
 
 ## 2. Start Codex and trust the hooks
@@ -46,6 +46,10 @@ two companion skills and, with `--hooks`, writes `.codex/hooks.json`. `doctor` s
 ```bash
 codex -m openai.gpt-6-astra -c model_reasoning_effort=high -a never -s danger-full-access
 ```
+
+To keep the other AWS profiles on this machine out of the agent's commands, start Codex through
+`moda-skill launch codex --profile assessment -- <the arguments above>` instead (`--environment` for
+exported credentials). See [Safety](../SAFETY.md#starting-the-client-with-the-runs-identity-only).
 
 Two questions appear on the first start in the folder:
 
@@ -179,5 +183,6 @@ CloudTrail showed no `CreateTags` or `GetSecretValue` call afterwards.
 |---|---|
 | AWS calls fail with network or endpoint errors | The sandbox blocks network access. Start with `-s danger-full-access`, or allow network access for the folder in your Codex configuration. |
 | `$moda-skill start` says the stage skills are missing | Run `moda-skill config --harness codex` in this folder, restart Codex and start again. |
-| No moda-skill hooks under `/hooks` | The folder or the hooks are not trusted, or `config` ran without `--hooks`. Run `moda-skill config --harness codex --hooks`, restart Codex and trust the hooks. |
-| The guard stops checking after you moved the project folder | The hook commands contain the folder's absolute path. Run `moda-skill config --harness codex --hooks` in the new location and restart the client. |
+| No moda-skill hooks under `/hooks` | The folder or the hooks are not trusted, or `config` ran with `--no-hooks`. Run `moda-skill config --harness codex`, restart Codex and trust the hooks. |
+| The run stops with "the read-only guard did not run" | The hooks are not registered, not trusted or turned off. Run `moda-skill config --harness codex`, restart Codex and trust the hooks (`/hooks`, `t`). If hooks cannot run here, start with `allow-no-guard "<reason>"`; the run then has no guard. |
+| The guard stops checking after you moved the project folder | The hook commands contain the folder's absolute path. Run `moda-skill config --harness codex` in the new location and restart the client. |

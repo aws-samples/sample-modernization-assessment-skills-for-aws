@@ -62,15 +62,15 @@ installs, mirrors and what the installer changes are in the
 
 ```bash
 mkdir my-assessment && cd my-assessment
-moda-skill config --harness kiro --hooks       # or claude | codex
+moda-skill config --harness kiro               # or claude | codex
 moda-skill doctor
 ```
 
 `config` copies the stage skills and the `/moda-skill` entry skill into the client's project skill
 folder, adds the AWS Knowledge MCP server and downloads the two pinned companion skills. On Kiro
-CLI it also installs the small-model agent the report translation runs on. `--hooks` registers
-the read-only guard and the stop gate ([safety controls](docs/SAFETY.md)); each client asks you to
-trust them once. `doctor` should report `local_prerequisites_ready` and `mcp: connected`.
+CLI it also installs the small-model agent the report translation runs on. It also registers the
+read-only guard and the stop gate ([safety controls](docs/SAFETY.md)); each client asks you to
+trust them once, and a run starts only when the guard runs. `doctor` should report `local_prerequisites_ready` and `mcp: connected`.
 
 ### 3. Run
 
@@ -271,11 +271,15 @@ of the account owner, and delete the folder when the engagement ends.
 
 ## Safety controls
 
-- **Read-only guard and stop gate.** With `--hooks`, the guard checks every `aws` command before it
+- **Read-only guard and stop gate.** The guard checks every `aws` command before it
   runs and blocks anything that is not a metadata read, including data and credential reads, AWS
   calls hidden in other commands, and `kubectl` from the agent. Once a run has a scope, every AWS
   call must use the run's profile, and commands the agent writes itself need prior approval from
-  `plan_check.py`. The stop gate keeps the agent going until the report is complete.
+  `plan_check.py`. The stop gate keeps the agent going until the report is complete. A run does
+  not start while the guard is not running, unless you give `allow-no-guard "<reason>"`.
+- **Only the run's AWS identity.** The guard and the helpers refuse another profile or account.
+  `moda-skill launch <client> --profile <name>` (or `--environment`) also hides the machine's other
+  profiles from the agent's commands ([details](docs/SAFETY.md#starting-the-client-with-the-runs-identity-only)).
 - **A profile that can change the account.** Stage 1 checks the profile with the IAM policy
   simulator and pauses when it can make changes: switch to a read-only profile, stop, or continue
   with a reason (or give it up front with `write-ok "<reason>"`). At the end, `write_audit.py`

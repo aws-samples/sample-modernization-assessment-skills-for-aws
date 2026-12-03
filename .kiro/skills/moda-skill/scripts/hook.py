@@ -7,11 +7,11 @@
   hook.py stop    Stop: if the latest run under ./artifacts is incomplete, was touched recently and is not paused,
                   prints {"decision": "block", "reason": ...} so the client starts another turn.
   hook.py pause "reason" / resume   Mark the latest run as waiting for the person (the stop gate then stays quiet).
-  --root DIR      (guard, stop) the project folder whose run is enforced; `moda-skill config --hooks` writes it, so a
+  --root DIR      (guard, stop) the project folder whose run is enforced; `moda-skill config` writes it, so a
                   `cd` into a subfolder does not change which run the guard checks.
 
 The same file serves Kiro CLI (.kiro/hooks/*.json), Claude Code (.claude/settings.json) and Codex (.codex/hooks.json);
-`moda-skill config --hooks` wires it. Exit codes follow the shared convention: 0 allow, 2 block.
+`moda-skill config` wires it. Exit codes follow the shared convention: 0 allow, 2 block.
 """
 import json
 import os

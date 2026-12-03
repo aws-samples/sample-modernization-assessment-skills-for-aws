@@ -34,13 +34,13 @@ projects in the test account are replaced or removed, and hooks of other tools a
 
 ```bash
 mkdir shopnow-assessment && cd shopnow-assessment
-moda-skill config --harness kiro --hooks
+moda-skill config --harness kiro
 moda-skill doctor
 ```
 
 `config` copies the skills into `.kiro/skills`, adds the AWS Knowledge MCP server, downloads the
 two companion skills, installs the `moda-translator` agent (`.kiro/agents/moda-translator.json`, the
-small model the report translation runs on) and, with `--hooks`, writes `.kiro/hooks/moda-skill.json`. `doctor` should
+small model the report translation runs on) and writes `.kiro/hooks/moda-skill.json`. `doctor` should
 report `local_prerequisites_ready` and `mcp: connected`.
 
 ## 2. Start Kiro and check the hooks
@@ -48,6 +48,10 @@ report `local_prerequisites_ready` and `mcp: connected`.
 ```bash
 kiro-cli chat
 ```
+
+To keep the other AWS profiles on this machine out of the agent's commands, start Kiro through
+`moda-skill launch kiro --profile assessment -- <the arguments above>` instead (`--environment` for
+exported credentials). See [Safety](../SAFETY.md#starting-the-client-with-the-runs-identity-only).
 
 Kiro asks whether to trust the workspace. Trust it, because project hooks run only in a trusted
 folder. (`kiro-cli chat --trust-workspace` skips the question for one launch without saving it.)
@@ -180,5 +184,6 @@ CloudTrail showed no `CreateTags` or `GetSecretValue` call afterwards. The sessi
 |---|---|
 | A shell command ends with "Command timed out after 120000ms" | The command ran longer than the shell tool allowed (120 seconds in the test run). Scope discovery used to take that long in a busy account; it now runs its calls in parallel and took about 20 seconds for one region and 45 seconds for all default regions. Naming the region in `start` keeps it short. |
 | `/moda-skill start` says the stage skills are missing | Run `moda-skill config --harness kiro` in this folder, restart Kiro and start again. Do not copy skills from `~/.kiro/skills`. |
-| No moda-skill hooks under `/config hooks` | The folder is not trusted, or `config` ran without `--hooks`. Run `moda-skill config --harness kiro --hooks` and restart Kiro. |
-| The guard stops checking after you moved the project folder | The hook commands contain the folder's absolute path. Run `moda-skill config --harness kiro --hooks` in the new location and restart the client. |
+| No moda-skill hooks under `/config hooks` | The folder is not trusted, or `config` ran with `--no-hooks`. Run `moda-skill config --harness kiro` and restart Kiro. |
+| The run stops with "the read-only guard did not run" | The hooks are not registered, not trusted or turned off. Run `moda-skill config --harness kiro`, restart Kiro and trust the workspace. If hooks cannot run here, start with `allow-no-guard "<reason>"`; the run then has no guard. |
+| The guard stops checking after you moved the project folder | The hook commands contain the folder's absolute path. Run `moda-skill config --harness kiro` in the new location and restart the client. |

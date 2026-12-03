@@ -36,12 +36,12 @@
 
 ```bash
 mkdir shopnow-assessment && cd shopnow-assessment
-moda-skill config --harness claude --hooks
+moda-skill config --harness claude
 moda-skill doctor
 ```
 
 `config`는 스킬을 `.claude/skills`에 복사하고, AWS Knowledge MCP 서버를 `.mcp.json`에 추가하고,
-보조 스킬 두 개를 내려받습니다. `--hooks`를 지정하면 `.claude/settings.json`에 훅도 추가합니다.
+보조 스킬 두 개를 내려받습니다. `.claude/settings.json`에 훅도 추가합니다.
 `doctor` 결과에 `local_prerequisites_ready`와 `mcp: connected`가 나오면 준비가 끝난 것입니다.
 
 ## 2. Claude Code 실행과 훅 확인
@@ -49,6 +49,10 @@ moda-skill doctor
 ```bash
 claude --dangerously-skip-permissions --effort xhigh
 ```
+
+이 컴퓨터의 다른 AWS 프로필을 에이전트의 명령에서 숨기려면 대신 `moda-skill launch claude
+--profile assessment -- <위 인자>`로 시작해 주세요(내보낸 자격 증명은 `--environment`).
+[안전 장치](../SAFETY.ko.md#실행의-자격-증명만-보이게-클라이언트-시작하기)를 참고하세요.
 
 폴더를 신뢰할지 물으면 신뢰를 선택해 주세요. 프로젝트 훅과 설정은 신뢰한 폴더에서만 적용됩니다.
 `/hooks`를 실행해 `[Project]` 항목을 확인합니다.
@@ -158,6 +162,7 @@ something."이나 에이전트가 따로 묻는 메시지에 이유를 직접 �
 | 증상 | 원인과 해결 |
 |---|---|
 | `/moda-skill start`가 단계 스킬이 없다고 안내함 | 이 폴더에서 `moda-skill config --harness claude`를 실행하고 Claude Code를 다시 시작한 뒤 시도해 주세요. |
-| `/hooks`에 `[Project]` 항목이 없음 | 폴더를 신뢰하지 않았거나 `config`를 `--hooks` 없이 실행한 경우입니다. `moda-skill config --harness claude --hooks`를 실행하고 Claude Code를 다시 시작해 주세요. |
+| `/hooks`에 `[Project]` 항목이 없음 | 폴더를 신뢰하지 않았거나 `config`를 `--no-hooks`로 실행한 경우입니다. `moda-skill config --harness claude`를 실행하고 Claude Code를 다시 시작해 주세요. |
+| 실행이 "the read-only guard did not run"으로 멈춤 | 훅이 등록되지 않았거나, 신뢰하지 않았거나, 꺼진 경우입니다. `moda-skill config --harness claude`를 실행하고 Claude Code를 다시 시작한 뒤 세션 시작 때 프로젝트 훅을 승인(또는 `/hooks`)해 주세요. 훅을 쓸 수 없는 환경이면 `allow-no-guard "<reason>"`로 시작합니다. 이때 실행에는 가드가 없습니다. |
 | 다이어그램이 PNG 없이 SVG로만 남음 | 프로젝트 폴더에 Playwright가 없습니다. "시작하기 전에"의 방법으로 설치한 뒤 에이전트에게 PNG를 다시 내보내 달라고 요청해 주세요. |
-| 프로젝트 폴더를 옮긴 뒤 가드가 동작하지 않음 | 훅 명령에 폴더의 절대 경로가 들어 있습니다. 새 위치에서 `moda-skill config --harness claude --hooks`를 실행하고 클라이언트를 다시 시작해 주세요. |
+| 프로젝트 폴더를 옮긴 뒤 가드가 동작하지 않음 | 훅 명령에 폴더의 절대 경로가 들어 있습니다. 새 위치에서 `moda-skill config --harness claude`를 실행하고 클라이언트를 다시 시작해 주세요. |
