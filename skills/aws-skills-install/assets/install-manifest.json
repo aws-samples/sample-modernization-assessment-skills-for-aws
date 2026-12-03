@@ -127,10 +127,10 @@
     {
       "name": "aws-mcp-setup",
       "source": "skills/aws-mcp-setup",
-      "digest": "c84f0518ecbc575832e8d67394f58bd15106735e1fc3dd0579655f9b67d690f0",
+      "digest": "e935b04f624ee243fe144f7af662334cde818a4d671df565fff42be18edc901d",
       "stamp": {
         "package": "moda-skills",
-        "sha256": "c84f0518ecbc575832e8d67394f58bd15106735e1fc3dd0579655f9b67d690f0"
+        "sha256": "e935b04f624ee243fe144f7af662334cde818a4d671df565fff42be18edc901d"
       },
       "files": [
         {
@@ -150,8 +150,8 @@
         },
         {
           "path": "assets/glossary.ko.json",
-          "bytes": 26843,
-          "sha256": "48ae5207cae0de3044dd3ad40851284f77b5de1bf0829355c6c243836e3ef404"
+          "bytes": 28818,
+          "sha256": "9212d7f3a15de4acaae4d8d1c4019cf8cdaeb479a7c95d4b4562edbab090fc0c"
         },
         {
           "path": "assets/kiro-translator-agent.json",
@@ -165,8 +165,8 @@
         },
         {
           "path": "references/output-language.md",
-          "bytes": 11144,
-          "sha256": "d83afe66923283b8c3457d60264d262554ec7c382fcc9d19549e021e48e7d3c6"
+          "bytes": 11450,
+          "sha256": "532f220e5b5e368a4b013e28b3af5fbb142bbc7058b946f29da94721e58580b1"
         },
         {
           "path": "references/run-metadata.md",
@@ -180,8 +180,8 @@
         },
         {
           "path": "scripts/localize_artifacts.py",
-          "bytes": 50567,
-          "sha256": "15bfba340da550062ced6b5b485aa2665bdfbd6d5b4b2495308a8383fd032360"
+          "bytes": 55898,
+          "sha256": "84252d0663cd20561ad5e60b4da1a99bd0893e9245424c49d9573ae49cf94828"
         },
         {
           "path": "scripts/render_artifact.mjs",

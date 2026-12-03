@@ -288,6 +288,36 @@ class LocalizationTests(unittest.TestCase):
         self.assertTrue(locale.protected_match("both zones", "2\uac1c \uc601\uc5ed \ubaa8\ub450"))
         self.assertFalse(locale.protected_match("both zones", "3\uac1c \uc601\uc5ed"))
 
+    def test_units_of_the_same_form_are_translated_alike(self):
+        """Field case (2.3.12-pr3): the Korean diagram showed "AZ us-east-1a" next to "\uac00\uc6a9 \uc601\uc5ed us-east-1b"
+        and "NAT gateway" next to "NAT \uac8c\uc774\ud2b8\uc6e8\uc774": the translator returned some labels unchanged and
+        merge kept them as preserved. A unit of a translated form now takes that translation; one that cannot is refused."""
+        def unit(source, target=None, preserve=False):
+            return {"source": source, "target": target, "preserve": preserve, "files": ["assessment.html"]}
+        plan = {"output_language": "ko", "glossary": locale.load_glossary("ko"), "units": {
+            "a": unit("NAT gateway shopnow-nat-a", "NAT \uac8c\uc774\ud2b8\uc6e8\uc774 shopnow-nat-a"),
+            "b": unit("NAT gateway shopnow-nat-b", None, True),
+            "c": unit("AZ us-east-1b", "\uac00\uc6a9 \uc601\uc5ed us-east-1b"),
+            "d": unit("AZ us-east-1a", None, True),
+            "e": unit("public \u00b7 zonal \u00b7 nat-0a1b2c3d4e5f60718", "\ud37c\ube14\ub9ad \u00b7 \uc601\uc5ed\ud615 \u00b7 nat-0a1b2c3d4e5f60718"),
+            "f": unit("public \u00b7 zonal \u00b7 nat-0f0e0d0c0b0a09080", None, True),
+            "g": unit("shopnow-catalog-api (shopnow-orders)", None, True),
+            "h": unit("shopnow-orders-api (shopnow-catalog)", None, True)}}
+        self.assertEqual(len(locale.check(plan)), 3, "the English siblings are listed")
+        self.assertTrue(any("same form" in item["error"] for item in locale.check(plan)))
+        self.assertEqual(locale.fill_same_form(plan), 3)
+        self.assertEqual(plan["units"]["b"]["target"], "NAT \uac8c\uc774\ud2b8\uc6e8\uc774 shopnow-nat-b")
+        self.assertEqual(plan["units"]["d"]["target"], "\uac00\uc6a9 \uc601\uc5ed us-east-1a")
+        self.assertEqual(plan["units"]["f"]["target"], "\ud37c\ube14\ub9ad \u00b7 \uc601\uc5ed\ud615 \u00b7 nat-0f0e0d0c0b0a09080")
+        self.assertTrue(plan["units"]["g"]["preserve"], "names only: nothing to translate, nothing filled")
+        self.assertEqual(locale.check(plan), [])
+        # A diagram type label left in English with no translated sibling is refused through the glossary.
+        alone = {"output_language": "ko", "glossary": locale.load_glossary("ko"), "units": {"x": unit("Internet gateway shopnow-igw", None, True)}}
+        self.assertIn("Internet gateway", locale.check(alone)[0]["error"])
+        kept = {"output_language": "ko", "glossary": locale.load_glossary("ko"), "units": {
+            "x": unit("ECS service order-api runs two tasks.", "ECS service order-api\uc5d0\uc11c \ud0dc\uc2a4\ud06c 2\uac1c \uc2e4\ud589.")}}
+        self.assertIn("ECS service", locale.check(kept)[0]["error"])
+
     def test_changed_protected_tokens_or_new_urls_are_rejected(self):
         with tempfile.TemporaryDirectory() as d:
             root=Path(d)/"source";bundle(root)

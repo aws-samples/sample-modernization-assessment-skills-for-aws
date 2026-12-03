@@ -68,7 +68,9 @@ The helper does not translate; the agent does, in parallel chunks, and the helpe
    so in one line.
 
    `chunks` keeps units without words (numbers, IDs) as they are and sends the rest. `merge` marks a target equal to its
-   source as preserved. `check` also refuses a target that still reads as English (three English function words, or an
+   source as preserved, except when another unit of the same form (the same words around other names or IDs, such as
+   `NAT gateway shopnow-nat-a` and `NAT gateway shopnow-nat-b`) was translated: it then takes that translation with its
+   own identifiers, and `check` refuses any unit of a translated form still left in English. `check` also refuses a target that still reads as English (three English function words, or an
    English word glued to the translation), the trace of word-by-word substitution; translate those units again as whole
    sentences. `check` exits 3 with every remaining problem and its reason (a changed number or ID, a glossary
    phrase to avoid, an English label left in place); fix those targets in the plan and run `check` again until it
