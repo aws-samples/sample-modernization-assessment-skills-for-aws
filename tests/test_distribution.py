@@ -36,6 +36,16 @@ class EntrySkillRendering(unittest.TestCase):
         user = cli.render_entry("kiro", "user")
         self.assertIn("~/.kiro/skills/moda-skill", user)
 
+    def test_codex_sub_agents_start_without_the_parent_conversation(self):
+        """Field case: Codex sub-agents forked the whole parent conversation (fork_turns defaults to all), so every
+        specialist and translator request carried 150,000 to 215,000 tokens of it: half of the run's input."""
+        codex = cli.render_entry("codex", "project")
+        self.assertEqual(codex.count('fork_turns: "none"'), 2, "the specialists and the translators")
+        for harness in ("claude", "kiro"):
+            self.assertNotIn("fork_turns", cli.render_entry(harness, "project"))
+        for rel in ("skills/aws-modernization-pathway/references/specialists.md", "skills/aws-mcp-setup/references/output-language.md"):
+            self.assertIn('fork_turns: "none"', (ROOT / rel).read_text(encoding="utf-8"), rel)
+
     def test_frontmatter_is_valid_for_each_client(self):
         for harness in cli.HARNESSES:
             text = cli.render_entry(harness, "project")

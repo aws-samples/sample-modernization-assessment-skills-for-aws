@@ -28,14 +28,18 @@ import doctor as doctor_module  # noqa: E402
 HARNESSES = {
     # name: (skills dir token, invoke prefix, product name)
     "claude": {"dir": ".claude/skills", "invoke": "/", "product": "Claude Code",
-               "translator": 'the Agent tool with `model: "haiku"` and `effort: "low"`'},
+               "translator": 'the Agent tool with `model: "haiku"` and `effort: "low"`',
+               "subagent": "the Agent tool"},
     "codex": {"dir": ".agents/skills", "invoke": "$", "product": "Codex CLI",
               "translator": '`spawn_agent` without `model` and with `reasoning_effort: "low"` (your own model at low effort: Codex '
                             'passes the task message to a sub-agent in a form only the parent\'s model can read, so a Terra or Luna '
-                            'sub-agent starts without its task)'},
+                            'sub-agent starts without its task), and with `fork_turns: "none"`',
+              "subagent": '`spawn_agent` with `fork_turns: "none"`: the brief is the whole input, and a forked sub-agent starts '
+                          'with your whole conversation, about 150,000 to 215,000 tokens of it, in every request'},
     "kiro": {"dir": ".kiro/skills", "invoke": "/", "product": "Kiro CLI",
              "translator": 'the sub-agent `moda-translator` (`.kiro/agents/moda-translator.json`, a small model that `moda-skill config` '
-                           'installs); when it is missing or does not start, the default sub-agent'},
+                           'installs); when it is missing or does not start, the default sub-agent',
+             "subagent": "the `subagent` tool"},
 }
 STAGE_SKILLS = ("aws-skills-install", "aws-cli-setup", "aws-mcp-setup", "aws-as-is-analysis",
                 "aws-architecture-review", "aws-modernization-pathway")
@@ -68,7 +72,7 @@ def render_entry(harness, scope):
         args_placeholder = "the text after `$moda-skill`"
     text = (text.replace("{{CLAUDE_FRONTMATTER}}", frontmatter).replace("{{INVOKE}}", info["invoke"])
             .replace("{{SKILLS_DIR}}", skills_dir).replace("{{HARNESS}}", harness).replace("{{ARGS}}", args_placeholder)
-            .replace("{{TRANSLATOR}}", info["translator"]))
+            .replace("{{TRANSLATOR}}", info["translator"]).replace("{{SUBAGENT}}", info["subagent"]))
     if "{{" in text:
         raise ValueError("unrendered token in entry skill: " + re.search(r"\{\{[A-Z_]+\}\}", text).group(0))
     return text

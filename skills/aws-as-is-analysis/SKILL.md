@@ -33,7 +33,7 @@ Collect one account per snapshot. For multiple accounts, repeat into separate di
 
    Without `--services`, the collector scans the default set (`collect.py --help`): the eleven workload services (EC2 incl. VPC/TGW/VPN/flow logs/EIPs, Classic and v2 load balancers, Auto Scaling, RDS, ECS, EKS, Lambda, S3, DynamoDB, CloudWatch/Logs, CloudTrail, IAM), SSM managed-instance OS info, the network edge (ACM, API Gateway, WAF, Direct Connect, Route 53, CloudFront) and account posture (Security Hub, GuardDuty, Config, Inspector, IAM Access Analyzer, Compute Optimizer, Trusted Advisor, Health, Organizations). **Discovery runs first**: one Resource Groups Tagging API call per region lists every tagged service (ARNs and tag keys only) and automatically enables the optional listings for services it finds (ElastiCache, ECR, SQS, SNS, EventBridge, MSK, OpenSearch, Redshift, Glue, Athena, Kinesis, SageMaker, Bedrock, Step Functions, Cognito, MQ, IoT, DMS, MGN and others in `OPTIONAL`). Add `--services` only to narrow the scan or to force a service discovery cannot see (never-tagged resources). Trusted Advisor and AWS Health need a Business or higher support plan; on Basic/Developer the calls are recorded as `not_enabled`, which does not lower the collection status. Collection covers configuration metadata, not OTel instrumentation, telemetry bodies, Kafka internals or message payloads.
 3. Account mismatch or expired identity stops collection. Preserve per-service permission errors/timeouts and continue permitted queries. Budget/detail limits produce `partial`. Use a fresh directory for every snapshot. `collect.py`, `supplement.py` and `inspect_host.py --execute` also refuse to start in two cases: `write_capable_profile_not_acknowledged` (stage 1 found a profile that can change the account and the person has not chosen to continue; go back to the aws-cli-setup gate) and `skill_file_modified` (a skill file differs from the install manifest; reinstall the skills, never edit a helper to get past a check).
-4. Read the [data contract](references/data-contract.md), inventory and manifest. Distinguish successful empty results, failed queries and excluded scope.
+4. Read the [data contract](references/data-contract.md) and the collector's summary line. Distinguish successful empty results, failed queries and excluded scope; the snapshot digest of step 6 shows the inventory and the manifest's gaps without printing the files.
 
    **Kubernetes inspection, only when `scope.json` has `kubernetes_inspection`** (start option `k8s`), before step 5 so the
    images pods run get their Inspector or ECR reads. Never run kubectl, helm or eksctl yourself and never create an EKS
@@ -64,7 +64,18 @@ Collect one account per snapshot. For multiple accounts, repeat into separate di
    ```
 
    The enriched snapshot carries `scope-resources.json`, which the review and the diagram audit use. Do not write per-run collection scripts for what this helper covers; if a material question needs another read-only call, add it as a supplementary record in the same format and say why. Then follow [workload evidence enrichment](references/workload-evidence.md) before declaring application, database or delivery evidence unavailable. Trace scoped resources to their stacks, bootstrap/deployment definitions and repositories. Inspect relevant authorized evidence; record denied, unavailable, excluded and budget-limited branches of discovery. An inventory-only request may stop after inventory.
-6. Write `as-is-report.md` using the [template](assets/as-is-report.template.md). Include a workload map and evidence/gap table. Separate API-observed configuration, template/source declarations and verified runtime observations **in each claim**, not only in a closing disclaimer. Configuration relationships do not prove traffic, reachability or tested failure behavior. An EC2 tag does not establish its application or database engine.
+6. Write `as-is-report.md` using the [template](assets/as-is-report.template.md), from the snapshot digest:
+
+   ```bash
+   python3 "$SKILL_DIR/scripts/as_is_digest.py" --run-dir "$RUN_DIR"
+   ```
+
+   It prints one capped summary of the latest snapshot: each in-scope resource by stack with its configuration facts, zone or
+   subnet and evidence IDs, the relationships between them, the supplementary records, what the templates declare (resource
+   types and their comments) and the collection gaps. When a claim needs one item in full, print it with `--resource <id|name>`,
+   `--evidence <id>` or `--template <stack>` (each capped). Do not print or read whole run files (`inventory.json`, the
+   manifest, raw evidence, templates) into the conversation: everything printed stays in your context for every later
+   request of the run. Include a workload map and evidence/gap table. Separate API-observed configuration, template/source declarations and verified runtime observations **in each claim**, not only in a closing disclaimer. Configuration relationships do not prove traffic, reachability or tested failure behavior. An EC2 tag does not establish its application or database engine.
 
    Record authorized CI/CD definitions/history, tests, artifact/deployment/rollback evidence and IaC drift with sources and observation periods. Stack presence does not prove automated delivery.
 

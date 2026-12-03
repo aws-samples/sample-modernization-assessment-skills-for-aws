@@ -45,7 +45,8 @@ The helper does not translate; the agent does, in parallel chunks, and the helpe
    ```bash
    python3 "$TOOLKIT_SKILL/scripts/localize_artifacts.py" chunks --plan "$LOCALIZATION_WORK/ko.plan.json" --folder "$LOCALIZATION_WORK/chunks"
    # one sub-agent per chunk-NN.src.txt, at low effort (see below for the model), at most four at a time (close the
-   # finished Specialist SA Agent and translator sub-agents first: clients cap open sub-agents), with this prompt:
+   # finished Specialist SA Agent and translator sub-agents first: clients cap open sub-agents), with this prompt and
+   # the paths written out in full (a sub-agent shares neither your shell variables nor your conversation):
    #   Read $LOCALIZATION_WORK/chunks/BRIEF.md and follow it. Translate chunk-NN.src.txt into chunk-NN.ko.txt.
    #   Run the check line from the brief and reply with its output only.
    python3 "$TOOLKIT_SKILL/scripts/localize_artifacts.py" merge --plan "$LOCALIZATION_WORK/ko.plan.json" --folder "$LOCALIZATION_WORK/chunks"
@@ -66,7 +67,7 @@ The helper does not translate; the agent does, in parallel chunks, and the helpe
    | Client | How to start each translator |
    |---|---|
    | Claude Code | Agent tool with `model: "haiku"` and `effort: "low"` |
-   | Codex | `spawn_agent` without `model` and with `reasoning_effort: "low"`: your own model at low effort. Codex passes the task message to a sub-agent in a form only the parent's model can read, so a sub-agent on Terra or Luna starts without its task |
+   | Codex | `spawn_agent` without `model`, with `reasoning_effort: "low"` and `fork_turns: "none"`: your own model at low effort, starting from the brief alone (a forked translator starts with your whole conversation). Codex passes the task message to a sub-agent in a form only the parent's model can read, so a sub-agent on Terra or Luna starts without its task |
    | Kiro CLI | the sub-agent `moda-translator`, which `moda-skill config` installs in `.kiro/agents/` pinned to `claude-haiku-5.5` (edit its `model` to use another model); when it is missing or does not start, the default sub-agent |
 
    When the small model is not available in the client's setup (the first translators fail at once with a model error),
