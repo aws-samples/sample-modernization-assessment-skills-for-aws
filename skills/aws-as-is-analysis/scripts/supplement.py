@@ -962,7 +962,8 @@ def main():
                                                           "records kubernetes_inspection): plan the reads for the images its pods run")
     args = parser.parse_args()
     shared = load_collect()
-    problem = shared.verify_skill_files() or shared.assessment_gate(args.output)
+    problem = (shared.verify_skill_files() or shared.assessment_gate(args.output)
+               or shared.identity_problem(args.scope, args.profile))
     if problem:
         print(f"Supplement stopped: {problem}", file=sys.stderr)
         return 1

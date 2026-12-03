@@ -268,6 +268,29 @@ def assessment_gate(output):
     return f"write_capable_profile_not_acknowledged (write_capability={status}; switch to a read-only profile or record the person's decision in scope.json)"
 
 
+def identity_problem(output, profile):
+    """None when the command uses the identity stage 1 verified for the run that holds `output` (or no run holds it),
+    else the reason it may not call AWS: another profile, a profile on an environment-credential run, or credentials of
+    another account (aws-cli-setup/scripts/run_identity.py)."""
+    try:
+        identity = load_run_identity()
+        identity.pin(output, profile)
+        return None
+    except ValueError as exc:
+        return f"credentials_not_the_runs ({exc})"
+
+
+def load_run_identity():
+    folder = Path(__file__).resolve().parents[2] / "aws-cli-setup" / "scripts"
+    if not (folder / "run_identity.py").is_file():
+        raise ValueError("install aws-cli-setup beside this skill: its run_identity.py pins a run's credentials")
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("moda_run_identity", folder / "run_identity.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
 def verify_skill_files(skill_dir=None):
     """None when this skill's files match the install manifest, else the first file that differs.
 
@@ -1075,7 +1098,7 @@ def main():
         return 0
     if args.output.exists():
         parser.error("output exists; use a fresh snapshot directory")
-    problem = verify_skill_files() or assessment_gate(args.output)
+    problem = verify_skill_files() or assessment_gate(args.output) or identity_problem(args.output, args.profile)
     if problem:
         print(f"Collection stopped: {problem}", file=sys.stderr)
         return 1

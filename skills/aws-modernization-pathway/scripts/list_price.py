@@ -50,6 +50,20 @@ def environment(profile):
     return env
 
 
+def pin_run_identity(output, profile):
+    """Inside a run (the output sits in a run folder), only the identity stage 1 verified: no other profile, no profile on
+    environment credentials, no other account (aws-cli-setup/scripts/run_identity.py). A reviewer once filled a profile
+    placeholder with another account's profile from the machine's AWS config."""
+    folder = Path(__file__).resolve().parents[2] / "aws-cli-setup" / "scripts"
+    if not (folder / "run_identity.py").is_file():
+        raise ValueError("install aws-cli-setup beside this skill: its run_identity.py pins a run's credentials")
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("moda_run_identity", folder / "run_identity.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    module.pin(output, profile)
+
+
 def get_products(args, service_code, filters):
     """The Price List API answers in us-east-1 (and a few other endpoints) for every region's prices."""
     argv = ["pricing", "get-products", "--service-code", service_code, "--region", "us-east-1", "--output", "json", "--no-cli-pager",
@@ -132,6 +146,7 @@ def main():
             raise ValueError("--count must be between 1 and 1000")
         if NON_LATIN.search(args.label) and len(NON_LATIN.findall(args.label)) > 4:
             raise ValueError("--label must be English (the report is translated at the end when its language is not English)")
+        pin_run_identity(args.output, args.profile)
         service_code, filters, exclude, basis = preset(args)
         prices = hourly_prices(get_products(args, service_code, filters), exclude)
         distinct = sorted({round(p[0], 6) for p in prices})
