@@ -127,7 +127,7 @@ class LocalizationTests(unittest.TestCase):
             self.assertEqual({u["source"]: u["target"] for u in second["units"].values()}, {u["source"]: u["target"] for u in first["units"].values()})
 
     def test_separator_count_applies_to_fact_lines_not_sentences(self):
-        """Field case (2.3.4-pr3): the new separator check asked to keep every " · " while the glossary asks for commas
+        """Field case: the new separator check asked to keep every " · " while the glossary asks for commas
         in sentences; 48 units had to be rewritten around the conflict. The count now applies to labels and fact lines."""
         plan = {"output_language": "ko", "glossary": locale.load_glossary("ko"), "units": {}}
         fact = {"source": "Interface · policy: full access", "target": "\uc778\ud130\ud398\uc774\uc2a4, \uc815\ucc45: \uc804\uccb4 \uc561\uc138\uc2a4"}
@@ -218,7 +218,7 @@ class LocalizationTests(unittest.TestCase):
             self.assertEqual(result["status"],"requires_visual_qa")
 
     def test_number_words_may_become_digits_and_sentence_punctuation_is_not_part_of_a_path(self):
-        """Field case (2.3.5-pr3): translators wrote "three" as "3\uac1c" and the checker refused 50 units (added {'3': 1});
+        """Field case: translators wrote "three" as "3\uac1c" and the checker refused 50 units (added {'3': 1});
         a path at a sentence end took the period with it ('shopnow/order-api:latest.') and its translation was refused."""
         self.assertTrue(locale.protected_match("three subnets in two zones", "\uc601\uc5ed 2\uacf3\uc758 \uc11c\ube0c\ub137 3\uac1c"))
         self.assertTrue(locale.protected_match("the second listener", "2\ubc88\uc9f8 \ub9ac\uc2a4\ub108"))
@@ -244,7 +244,7 @@ class LocalizationTests(unittest.TestCase):
         self.assertIsNone(locale.unit_error(plan, long_fact, "ko"), "a long fact line keeps its separators without a glossary refusal")
 
     def test_a_separator_the_english_sentence_uses_may_stay(self):
-        """Field case (2.3.6-pr3): 31 to 38 units per Korean run were refused for keeping a " \u00b7 " the English sentence
+        """Field case: 31 to 38 units per Korean run were refused for keeping a " \u00b7 " the English sentence
         itself has ("f0068 \u00b7 ..."); only a separator the translation adds is refused."""
         plan = {"output_language": "ko", "glossary": locale.load_glossary("ko"), "units": {}}
         source = "Related findings f0068 \u00b7 f0071 show that the cluster has one writer and no reader in another zone."
@@ -255,7 +255,7 @@ class LocalizationTests(unittest.TestCase):
         self.assertIn("avoid", locale.unit_error(plan, added, "ko") or "")
 
     def test_plus_counts_colon_labels_and_a_second_apply(self):
-        """Field cases (2.3.7-pr3): "+6 more" written as "6\uac74 \ub354" was refused; "Findings:" was not pre-filled like
+        """Field cases: "+6 more" written as "6\uac74 \ub354" was refused; "Findings:" was not pre-filled like
         "Findings" and came back untranslated; a second apply after a fix needed the earlier output deleted by hand."""
         self.assertTrue(locale.protected_match("+6 more", "6\uac74 \ub354"))
         self.assertFalse(locale.protected_match("+6 more", "7\uac74 \ub354"))
@@ -284,12 +284,12 @@ class LocalizationTests(unittest.TestCase):
                 locale.apply(plan, other)
 
     def test_both_may_become_two(self):
-        """Field case (2.3.8-pr3): "both zones" written as "2\uac1c \uc601\uc5ed" was refused (added {'2': 1})."""
+        """Field case: "both zones" written as "2\uac1c \uc601\uc5ed" was refused (added {'2': 1})."""
         self.assertTrue(locale.protected_match("both zones", "2\uac1c \uc601\uc5ed \ubaa8\ub450"))
         self.assertFalse(locale.protected_match("both zones", "3\uac1c \uc601\uc5ed"))
 
     def test_units_of_the_same_form_are_translated_alike(self):
-        """Field case (2.3.12-pr3): the Korean diagram showed "AZ us-east-1a" next to "\uac00\uc6a9 \uc601\uc5ed us-east-1b"
+        """Field case: the Korean diagram showed "AZ us-east-1a" next to "\uac00\uc6a9 \uc601\uc5ed us-east-1b"
         and "NAT gateway" next to "NAT \uac8c\uc774\ud2b8\uc6e8\uc774": the translator returned some labels unchanged and
         merge kept them as preserved. A unit of a translated form now takes that translation; one that cannot is refused."""
         def unit(source, target=None, preserve=False):

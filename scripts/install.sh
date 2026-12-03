@@ -4,8 +4,8 @@
 # and writes the launcher ~/.local/bin/moda-skill. Needs: sh, python3 (3.11+), and curl or wget unless --from.
 #
 #   sh install.sh                                           # latest release from the project's GitHub releases (see README for the one-line form)
-#   sh install.sh --version 2.2.1
-#   sh install.sh --from ./moda-skill-2.2.1.zip            # offline; SHA256SUMS next to the zip is used when present
+#   sh install.sh --version 2.3.0
+#   sh install.sh --from ./moda-skill-2.3.0.zip            # offline; SHA256SUMS next to the zip is used when present
 #   MODA_SKILL_BASE_URL=https://dxxxx.cloudfront.net/moda-skill sh install.sh      # another host (e.g. CloudFront)
 set -eu
 

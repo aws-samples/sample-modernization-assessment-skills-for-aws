@@ -122,7 +122,7 @@ class InstallationTests(unittest.TestCase):
 
 
     def test_a_slow_version_probe_says_why(self):
-        """Field case (2.3.6-pr3): `aws --version` took longer than 15 s on a loaded machine and read as "aws: failed"."""
+        """Field case: `aws --version` took longer than 15 s on a loaded machine and read as "aws: failed"."""
         import subprocess
         from unittest.mock import patch
         import sys

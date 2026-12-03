@@ -10,8 +10,8 @@
   (`py -3`, `python` or `python3` on PATH).
 
     .\install.ps1                                       # latest release from the project's GitHub releases (see README for the one-line form)
-    .\install.ps1 -Version 2.2.1
-    .\install.ps1 -From .\moda-skill-2.2.1.zip          # offline; SHA256SUMS next to the zip is used when present
+    .\install.ps1 -Version 2.3.0
+    .\install.ps1 -From .\moda-skill-2.3.0.zip          # offline; SHA256SUMS next to the zip is used when present
     $env:MODA_SKILL_BASE_URL = 'https://dxxxx.cloudfront.net/moda-skill'; .\install.ps1
 #>
 [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSAvoidUsingWriteHost', '', Justification = 'Interactive installer: progress messages are for the console only.')]

@@ -103,7 +103,7 @@ class SpecialistReviewTests(unittest.TestCase):
             self.assertNotIn('"pathway": "container"', text, "only the specialist's own pathway drafts")
             self.assertNotIn("aws-diagram-design", text, "no redraw step")
             self.assertIn(TASK, (run / "05-modernization/specialists/containers/brief.md").read_text())
-            # Field case (2.3.9-pr3): the domain guides' links (../pathways.md) resolved one folder too high and every
+            # Field case: the domain guides' links (../pathways.md) resolved one folder too high and every
             # specialist tried a file that does not exist; each linked reference file now exists.
             import re as _re
             for sid in advice.ORDER:
