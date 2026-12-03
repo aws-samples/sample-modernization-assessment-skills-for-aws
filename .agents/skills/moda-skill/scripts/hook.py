@@ -469,12 +469,14 @@ def run_context(project_root):
 
 def protected_paths(ctx):
     """Files the agent must not change while a run is active: AWS credentials and config, the installed skills and
-    hook settings, and the run files that record what the person and the checks decided."""
+    hook settings (with the guard's heartbeat and the AWS files `moda-skill launch` wrote for the run), and the run files
+    that record what the person and the checks decided."""
     home, root, run = Path.home(), ctx["root"], ctx["run"]
     roots = [home / ".aws", home / ".kiro/skills", home / ".claude/skills", home / ".agents/skills", home / ".kiro/hooks",
              home / ".codex/hooks.json", home / ".claude/settings.json", home / ".local/share/moda-skill",
              root / ".kiro/skills", root / ".claude/skills", root / ".agents/skills", root / ".kiro/hooks",
-             root / ".claude/settings.json", root / ".claude/settings.local.json", root / ".codex/hooks.json"]
+             root / ".claude/settings.json", root / ".claude/settings.local.json", root / ".codex/hooks.json",
+             root / ".moda/aws", root / GUARD_SEEN]
     files = [run / "01-setup/access-check.json", run / "scope.json", run / APPROVED_FILE]
     return [p.resolve() for p in roots], [p.resolve() for p in files]
 
@@ -632,13 +634,31 @@ def plan_reason(form, ctx):
 # A shell command the guard looks at: AWS, encoded PowerShell, Kubernetes tools, or a path of the skills, hooks and run records.
 RELEVANT = re.compile(r"(?i)aws|boto|encodedcommand|-enc\b|\bpwsh\b|\bpowershell\b|\.kiro|\.claude|\.agents|\.codex|install|\badd\b|--profile|"
                       r"kubectl|helm|k9s|eksctl|kubectx|kubens|\boc\b|k8s_export|kubernetes|\.kube|"
-                      + re.escape(APPROVED_FILE) + "|access-check|scope\\.json|moda-skill")
+                      + re.escape(APPROVED_FILE) + "|access-check|scope\\.json|moda-skill|guard-seen")
+
+
+GUARD_SEEN = ".moda/guard-seen.json"
+
+
+def mark_guard_seen(project_root):
+    """The heartbeat `moda.py preflight` reads: the guard ran for the preflight command itself, so it runs in this client
+    session (hooks registered, trusted and enabled). A folder that cannot be written is left alone."""
+    if not project_root:
+        return
+    try:
+        path = Path(project_root) / GUARD_SEEN
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps({"seen_at": time.time()}) + "\n", encoding="utf-8")
+    except OSError:
+        pass
 
 
 def guard(event, project_root=None, pinned=False):
     """`pinned` is set when the hook command names the project (`--root`); the agent's current folder, which a `cd` can
     move into a subfolder, then does not decide which run is enforced."""
     paths, structured, command = file_tool_paths(event), aws_tool_call(event), command_text(event)
+    if command and "moda.py" in command and "preflight" in command:
+        mark_guard_seen(project_root if pinned else (event.get("cwd") or project_root))
     if not paths and structured is None and not (command and RELEVANT.search(command)):
         return 0  # nothing to check: answer before reading the run folder, so a loaded host still answers in time
     ctx = run_context(project_root if pinned else (event.get("cwd") or project_root))

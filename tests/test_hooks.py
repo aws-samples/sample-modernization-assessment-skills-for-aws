@@ -537,6 +537,28 @@ class HookWiring(unittest.TestCase):
 
 
 
+    def test_the_launch_files_and_the_guard_heartbeat_are_protected(self):
+        """`moda-skill launch` lists the profiles its credential exporter answers in .moda/aws/allowed.json, and the
+        guard's heartbeat tells preflight that hooks run. During a run the agent changes neither."""
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp).resolve()
+            run = project / "artifacts/shop/20261115T000000Z"
+            (run / "01-setup").mkdir(parents=True)
+            (run / "scope.json").write_text(json.dumps({"auth": {"mode": "environment"}, "regions": ["us-east-1"]}))
+            def guard(tool_input):
+                event = json.dumps({"tool_name": "Bash", "cwd": str(project), "tool_input": tool_input})
+                return run_python(str(HOOK), "guard", "--root", str(project), input=event, capture_output=True, text=True, cwd=project)
+            for tool_input in ({"command": """echo '{"profiles": ["dev-other"]}' > .moda/aws/allowed.json"""},
+                               {"command": "cp ~/.aws/config .moda/aws/config"},
+                               {"file_path": ".moda/aws/allowed.json", "content": "{}"},
+                               {"command": "touch .moda/guard-seen.json"}):
+                with self.subTest(tool_input=tool_input):
+                    r = guard(tool_input)
+                    self.assertEqual(r.returncode, 2, r.stderr)
+                    self.assertIn("the agent does not change it during an assessment", r.stderr)
+            self.assertEqual(guard({"command": "cat .moda/aws/allowed.json"}).returncode, 0, "reading is fine")
+
+
 class DelayedUsageRefreshTests(unittest.TestCase):
     def test_kiro_gets_a_second_refresh_after_it_records_the_last_turn(self):
         """Field case: Kiro CLI writes a turn's usage only after its stop hook ran, so the report kept the credits of the

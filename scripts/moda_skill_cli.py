@@ -4,7 +4,7 @@
 Installed by install.sh as ~/.local/bin/moda-skill, which runs this file from the active version under
 ~/.local/share/moda-skill/versions/<version>/. Also runnable from a checkout: python3 scripts/moda_skill_cli.py ...
 
-  moda-skill config --harness claude|codex|kiro [--scope project|user] [--project-root DIR] [--skip-mcp] [--update]
+  moda-skill config --harness claude|codex|kiro [--scope project|user] [--project-root DIR] [--skip-mcp] [--update] [--no-hooks]
   moda-skill doctor  [--harness ...] [--scope ...] [--project-root DIR] [--no-probe]
   moda-skill version | where | list
   moda-skill use <version> | rollback | uninstall [--yes]
@@ -254,7 +254,7 @@ def config(args):
                 companions.append({"action": "skipped", "reason": "git not found", "fix": "install git and re-run, or `/moda-skill prepare`"})
         else:
             companions = [{"action": "unchanged", "path": str(skills_dir / n)} for n in wanted]
-    hooks = wire_hooks(args.harness, args.scope, args.project_root, dry_run=args.dry_run) if args.hooks else None
+    hooks = None if args.no_hooks else wire_hooks(args.harness, args.scope, args.project_root, dry_run=args.dry_run)
     agents = wire_agents(args.harness, args.scope, args.project_root, update=args.update, dry_run=args.dry_run)
     info = HARNESSES[args.harness]
     next_step = {
@@ -289,6 +289,135 @@ def doctor(args):
     print(json.dumps({"entry_skill_installed": entry, "version": VERSION,
                       "hint": None if all(entry.values()) else "run `moda-skill config --harness <name>` in this folder"}))
     return code
+
+
+CLIENT_BINARIES = {"claude": "claude", "codex": "codex", "kiro": "kiro-cli"}
+
+
+def aws_files():
+    home = Path.home()
+    return (Path(os.environ.get("AWS_CONFIG_FILE") or home / ".aws/config"),
+            Path(os.environ.get("AWS_SHARED_CREDENTIALS_FILE") or home / ".aws/credentials"))
+
+
+def isolated_aws(profile, folder, exporter=None):
+    """Write folder/config and an empty folder/credentials for the run's identity: only `profile` and what it needs (its
+    source_profile chain and sso-session), or nothing for environment credentials (profile None). Keys are never copied:
+    a profile whose keys live in the shared credentials file reads them through `credential_process` (exporter, which
+    answers only the profiles listed in folder/allowed.json). Returns the two paths."""
+    import configparser
+    import shlex
+    folder.mkdir(parents=True, exist_ok=True)
+    os.chmod(folder, 0o700)
+    out = configparser.RawConfigParser()
+    allowed = []
+    if profile:
+        config_in, creds_in = configparser.RawConfigParser(), configparser.RawConfigParser()
+        config_path, creds_path = aws_files()
+        config_in.read(config_path, encoding="utf-8")
+        creds_in.read(creds_path, encoding="utf-8")
+        seen, todo = set(), [profile]
+        while todo:
+            name = todo.pop()
+            if name in seen:
+                continue
+            seen.add(name)
+            section = "default" if name == "default" else f"profile {name}"
+            values = dict(config_in[section]) if config_in.has_section(section) else {}
+            if creds_in.has_section(name):
+                for key in ("aws_access_key_id", "aws_secret_access_key", "aws_session_token"):
+                    values.pop(key, None)
+                if exporter is None:
+                    raise ValueError("the credential exporter is missing; run `moda-skill config` in this project")
+                values["credential_process"] = " ".join(shlex.quote(str(x)) for x in (
+                    sys.executable, exporter, "--file", creds_path, "--profile", name, "--allowed", folder / "allowed.json"))
+                if creds_in[name].get("source_profile"):
+                    todo.append(creds_in[name]["source_profile"])
+            elif not values:
+                raise ValueError(f"profile {name} is in neither {config_path} nor {creds_path}")
+            for key in ("aws_access_key_id", "aws_secret_access_key", "aws_session_token"):
+                values.pop(key, None)  # keys written into the config file itself are not copied either
+            out[section] = values
+            allowed.append(name)
+            if values.get("source_profile"):
+                todo.append(values["source_profile"])
+            sso = values.get("sso_session")
+            if sso and config_in.has_section(f"sso-session {sso}"):
+                out[f"sso-session {sso}"] = dict(config_in[f"sso-session {sso}"])
+    paths = (folder / "config", folder / "credentials")
+    for path, write in ((paths[0], out.write), (paths[1], lambda stream: None)):
+        with open(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w", encoding="utf-8") as stream:
+            write(stream)
+        os.chmod(path, 0o600)
+    (folder / "allowed.json").write_text(json.dumps({"profiles": allowed}) + "\n", encoding="utf-8")
+    return paths
+
+
+def launch_plan(harness, profile, project_root, client_args):
+    """argv, environment changes and files for starting `harness` so that the commands its agent runs (and their
+    sub-agents) see only the run's AWS identity, while the client keeps its own credentials for its model."""
+    root = Path(project_root).resolve()
+    if not (root / HARNESSES[harness]["dir"] / "moda-skill/SKILL.md").is_file():
+        raise ValueError(f"no moda-skill in {root}; run `moda-skill config --harness {harness}` here first")
+    if not profile and not os.environ.get("AWS_ACCESS_KEY_ID"):
+        raise ValueError("--environment needs AWS_ACCESS_KEY_ID (and AWS_SECRET_ACCESS_KEY, AWS_SESSION_TOKEN) in this shell")
+    exporter = root / HARNESSES[harness]["dir"] / "moda-skill/scripts/export_credentials.py"
+    config_file, creds_file = isolated_aws(profile, root / ".moda/aws", exporter if exporter.is_file() else None)
+    command_env = {"AWS_CONFIG_FILE": str(config_file), "AWS_SHARED_CREDENTIALS_FILE": str(creds_file)}
+    if profile:
+        command_env["AWS_PROFILE"] = profile
+    unset = [] if profile else ["AWS_PROFILE", "AWS_DEFAULT_PROFILE"]
+    argv, env_set, env_unset = [CLIENT_BINARIES[harness]], {}, []
+    if harness == "claude":
+        # Claude Code on Amazon Bedrock signs its own model calls with the AWS config: only the commands it spawns are
+        # wrapped (Bash tool, hooks, stdio MCP servers start), so the model keeps the person's credentials.
+        wrapper = root / ".moda/aws/shell-prefix.sh"
+        lines = ["#!/bin/sh", "# moda-skill launch: the agent's commands see only the run's AWS identity"]
+        lines += [f"export {k}={shlex_quote(v)}" for k, v in command_env.items()]
+        lines += [f"unset {' '.join(unset)}"] if unset else []
+        previous = os.environ.get("CLAUDE_CODE_SHELL_PREFIX")
+        lines.append(f'exec {shlex_quote(previous)} "$1"' if previous else 'exec /bin/bash -c "$1"')
+        wrapper.write_text("\n".join(lines) + "\n", encoding="utf-8")
+        os.chmod(wrapper, 0o700)
+        env_set["CLAUDE_CODE_SHELL_PREFIX"] = str(wrapper)
+    elif harness == "codex":
+        # The same for Codex: its model provider keeps the person's credentials; the shell commands get the run's.
+        # TOML basic strings take JSON's escapes, so json.dumps quotes a path with spaces or quotes correctly.
+        table = ", ".join(f"{k} = {json.dumps(v)}" for k, v in command_env.items())
+        argv += ["-c", f"shell_environment_policy.set={{ {table} }}"]
+        if unset:
+            argv += ["-c", "shell_environment_policy.exclude=[" + ", ".join(json.dumps(u) for u in unset) + "]"]
+    else:
+        # Kiro CLI signs in with its own account, not the AWS config: the whole process gets the run's identity.
+        env_set.update(command_env)
+        env_unset = unset
+    return {"argv": argv + list(client_args), "set": env_set, "unset": env_unset, "config_file": str(config_file),
+            "credentials_file": str(creds_file), "commands_see": command_env, "commands_unset": unset}
+
+
+def shlex_quote(value):
+    import shlex
+    return shlex.quote(str(value))
+
+
+def launch(args):
+    plan = launch_plan(args.harness, None if args.environment else args.profile, args.project_root, args.client_args)
+    if args.print:
+        print(json.dumps(plan, indent=2))
+        return 0
+    env = dict(os.environ)
+    env.update(plan["set"])
+    for key in plan["unset"]:
+        env.pop(key, None)
+    binary = shutil.which(plan["argv"][0])
+    if not binary:
+        raise ValueError(f"{plan['argv'][0]} not found on PATH")
+    sys.stderr.write(f"moda-skill launch: {args.harness} with AWS identity "
+                     f"{'profile ' + args.profile if not args.environment else 'from the environment'} only; "
+                     f"other profiles in {aws_files()[0]} are not visible to its commands\n")
+    os.chdir(args.project_root)
+    os.execve(binary, [binary] + plan["argv"][1:], env)  # nosec B606 - the client binary the person asked to start
+    return 0
 
 
 def versions():
@@ -375,7 +504,8 @@ def main():
     c.add_argument("--project-root", type=Path, default=Path.cwd())
     c.add_argument("--skip-mcp", action="store_true")
     c.add_argument("--skip-companions", action="store_true", help="do not fetch the pinned aws-diagram-design / aws-bento-deck skills")
-    c.add_argument("--hooks", action="store_true", help="also register the read-only guard and stop-gate hooks for the client (needs the client's hook trust)")
+    c.add_argument("--hooks", action="store_true", help="register the read-only guard and stop-gate hooks (the default; kept for older instructions)")
+    c.add_argument("--no-hooks", action="store_true", help="do not register the hooks; a run then needs start option allow-no-guard \"<reason>\"")
     c.add_argument("--update", action="store_true", help="replace an installed, unmodified older copy")
     c.add_argument("--dry-run", action="store_true")
     d = sub.add_parser("doctor", help="check prerequisites, installed skills and the MCP connection")
@@ -387,6 +517,13 @@ def main():
     r = sub.add_parser("render", help="print the entry SKILL.md for a harness (for inspection)")
     r.add_argument("--harness", choices=sorted(HARNESSES), required=True)
     r.add_argument("--scope", choices=("project", "user"), default="project")
+    la = sub.add_parser("launch", help="start a client whose commands see only the run's AWS identity")
+    la.add_argument("harness", choices=sorted(HARNESSES))
+    who = la.add_mutually_exclusive_group(required=True)
+    who.add_argument("--profile", help="the AWS profile the assessment uses")
+    who.add_argument("--environment", action="store_true", help="the AWS_* credentials exported in this shell")
+    la.add_argument("--project-root", type=Path, default=Path.cwd())
+    la.add_argument("--print", action="store_true", help="print the plan instead of starting the client")
     sub.add_parser("version")
     sub.add_parser("where", help="print the active install path")
     sub.add_parser("list", help="installed versions")
@@ -398,12 +535,19 @@ def main():
     up.add_argument("--from", dest="from_zip", help="install from a local zip instead of downloading")
     x = sub.add_parser("uninstall")
     x.add_argument("--yes", action="store_true")
-    args = parser.parse_args()
+    argv = sys.argv[1:]
+    client_args = []
+    if argv[:1] == ["launch"] and "--" in argv:  # moda-skill launch claude --profile p -- <client arguments>
+        client_args, argv = argv[argv.index("--") + 1:], argv[:argv.index("--")]
+    args = parser.parse_args(argv)
+    args.client_args = client_args
     try:
         if args.command == "config":
             return config(args)
         if args.command == "doctor":
             return doctor(args)
+        if args.command == "launch":
+            return launch(args)
         if args.command == "render":
             sys.stdout.write(render_entry(args.harness, args.scope))
             return 0

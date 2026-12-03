@@ -81,10 +81,10 @@
     {
       "name": "aws-cli-setup",
       "source": "skills/aws-cli-setup",
-      "digest": "513b7d679b2969051d5b9c3120012e068d9cedf4942dbb7e45e62ebb6348f658",
+      "digest": "b72f1b6f82e894423a330da5ade61248d8786707495e6de822bab9a899fc7c60",
       "stamp": {
         "package": "moda-skills",
-        "sha256": "513b7d679b2969051d5b9c3120012e068d9cedf4942dbb7e45e62ebb6348f658"
+        "sha256": "b72f1b6f82e894423a330da5ade61248d8786707495e6de822bab9a899fc7c60"
       },
       "files": [
         {
@@ -109,8 +109,8 @@
         },
         {
           "path": "scripts/run_identity.py",
-          "bytes": 3967,
-          "sha256": "432501cd25d9168b56d837d9739ecb7281d5e399aca510f1e5b5da1546024034"
+          "bytes": 3844,
+          "sha256": "2e5b03bad040fcacc50929771b260cd6ff95fc538e7f30ec968bd83437e73306"
         },
         {
           "path": "scripts/scope.py",
@@ -551,10 +551,10 @@
     {
       "name": "moda-skill",
       "source": "skills/moda-skill",
-      "digest": "f6c17a5dc61fcbc812a43a4d1405be5bb9784d1b80176aa6771b16401ceed922",
+      "digest": "bc11bbddb5707e6f553297fdd7086c11b910b846474e7795fa7a0eec3b5ae7d4",
       "stamp": {
         "package": "moda-skills",
-        "sha256": "f6c17a5dc61fcbc812a43a4d1405be5bb9784d1b80176aa6771b16401ceed922"
+        "sha256": "bc11bbddb5707e6f553297fdd7086c11b910b846474e7795fa7a0eec3b5ae7d4"
       },
       "files": [
         {
@@ -564,8 +564,8 @@
         },
         {
           "path": "SKILL.template.md",
-          "bytes": 14024,
-          "sha256": "336bc3db69eaccc2024874b769b7d18956af4e05003022293bb35057d703fde5"
+          "bytes": 14588,
+          "sha256": "b88de88c85f65bba70d30d564647072122ca11301f9efc355a06e9378f67da09"
         },
         {
           "path": "agents/openai.yaml",
@@ -578,14 +578,19 @@
           "sha256": "99185b77aaec0c7692d187dd9d97ac9de309581e062f5aaf540a8c18548b1321"
         },
         {
+          "path": "scripts/export_credentials.py",
+          "bytes": 2141,
+          "sha256": "83ad52e075108594cfb1c8b40a86d641f44352a61721158b6075eaad3337994e"
+        },
+        {
           "path": "scripts/hook.py",
-          "bytes": 49790,
-          "sha256": "966d7b292b08ef20f9a374003a8f175b7018b3e7bbf06e3ad75bb3673c3782fe"
+          "bytes": 50670,
+          "sha256": "dd035cf61fd59b162c47885054e65375c420e86fcefbb1aef5260ed1ced86ca4"
         },
         {
           "path": "scripts/moda.py",
-          "bytes": 17695,
-          "sha256": "77e04e5c5419f2da6b7d852aa1354517681c97d02ceef5791e65965302d0fdf3"
+          "bytes": 20514,
+          "sha256": "96b5a119b7e77d48dda77036a603ddcd65965097b4d6b9394f54ec910ff2d3db"
         },
         {
           "path": "scripts/plan_check.py",

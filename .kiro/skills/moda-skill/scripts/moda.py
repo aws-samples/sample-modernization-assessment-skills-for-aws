@@ -16,6 +16,7 @@ import hashlib
 from pathlib import Path
 import re
 import sys
+import time
 
 STAGES = (
     ("1 aws-cli-setup", "account verified and scope confirmed", ("01-setup/access-check.json", "scope.json")),
@@ -174,15 +175,55 @@ def model_check(model_id, effort, client, source="session record"):
 STAGE_SKILLS = ("aws-cli-setup", "aws-mcp-setup", "aws-as-is-analysis", "aws-architecture-review", "aws-modernization-pathway")
 
 
-def preflight(skills_dir=None, client="kiro"):
-    """Which of the five stage skills are missing next to this entry skill."""
+GUARD_SEEN = ".moda/guard-seen.json"
+GUARD_FRESH_SECONDS = 120
+HOOK_TRUST = {"claude": "accept the project hooks when Claude Code starts (or /hooks)",
+              "codex": "in Codex type /hooks, trust the three moda-skill hooks (t), then Esc",
+              "kiro": "trust the workspace when Kiro CLI asks"}
+
+
+def guard_seen(project_root):
+    """Seconds since the read-only guard last ran for a preflight command in this project, or None if it never did."""
+    path = Path(project_root) / GUARD_SEEN
+    try:
+        seen = json.loads(path.read_text(encoding="utf-8")).get("seen_at")
+        return max(0.0, time.time() - float(seen))
+    except (OSError, ValueError, TypeError, AttributeError):
+        return None
+
+
+def preflight(skills_dir=None, client="kiro", project_root=None, allow_no_guard=None):
+    """Which of the five stage skills are missing next to this entry skill, and whether the read-only guard ran for this
+    very command (the hook writes a heartbeat before the command runs). Without a live guard a run does not start unless
+    the person gave a reason (`allow-no-guard "<reason>"`), which is recorded in .moda/no-guard.json."""
     base = Path(skills_dir) if skills_dir else Path(__file__).resolve().parents[2]
     missing = [n for n in STAGE_SKILLS if not (base / n / "SKILL.md").is_file()]
     fix = f"moda-skill config --harness {client}"
-    message = ("ok: all five stage skills are installed in " + str(base)) if not missing else (
-        "missing stage skills: " + ", ".join(missing) + f". This folder only has the bootstrap skills. Run `{fix}` in a terminal "
-        "(add --update if it refuses), restart the client, then run start again.")
-    return {"ok": not missing, "skills_dir": str(base), "missing": missing, "fix": fix, "message": message}
+    if missing:
+        message = ("missing stage skills: " + ", ".join(missing) + f". This folder only has the bootstrap skills. Run `{fix}` in a "
+                   "terminal (add --update if it refuses), restart the client, then run start again.")
+        return {"ok": False, "skills_dir": str(base), "missing": missing, "fix": fix, "message": message, "guard": None}
+    root = Path(project_root) if project_root else Path.cwd()
+    age = guard_seen(root)
+    live = age is not None and age <= GUARD_FRESH_SECONDS
+    result = {"ok": True, "skills_dir": str(base), "missing": [], "fix": fix, "guard": "live" if live else "not running"}
+    if live:
+        result["message"] = "ok: all five stage skills are installed in " + str(base) + "; the read-only guard is running"
+        return result
+    reason = (allow_no_guard or "").strip()
+    if reason:
+        note = root / ".moda/no-guard.json"
+        note.parent.mkdir(parents=True, exist_ok=True)
+        note.write_text(json.dumps({"reason": reason, "client": client, "at": time.strftime("%Y-%m-%dT%H:%M:%S%z")}) + "\n", encoding="utf-8")
+        result.update(guard="not running (allowed)", message="ok: all five stage skills are installed; the read-only guard is NOT "
+                      f"running and the person allowed it: {reason}. Say so in the final message.")
+        return result
+    result.update(ok=False, fix=f"{fix} (registers the hooks), then {HOOK_TRUST.get(client, 'trust the hooks in the client')}",
+                  message=("the read-only guard did not run for this command, so an assessment would have no guard on its AWS "
+                           f"calls. Run `{fix}` in a terminal (it registers the hooks), {HOOK_TRUST.get(client, 'trust the hooks')}, "
+                           "restart the client, then start again. To run without the guard, start with "
+                           "allow-no-guard \"<reason>\"."))
+    return result
 
 
 def version():
@@ -278,6 +319,8 @@ def main():
     pf.add_argument("--skills-dir", type=Path)
     pf.add_argument("--client", default="kiro")
     pf.add_argument("--json", action="store_true")
+    pf.add_argument("--project-root", type=Path, default=Path.cwd())
+    pf.add_argument("--allow-no-guard", metavar="REASON", help="start without a live read-only guard; the reason is recorded")
     mc = sub.add_parser("model-check", help="advisory: does the session model and effort meet the recommendation?")
     mc.add_argument("--model", help="fallback model id, used only when the client's session records have none")
     mc.add_argument("--effort", help="fallback effort, used only when the session records have none")
@@ -297,9 +340,9 @@ def main():
         print(json.dumps(result, ensure_ascii=False) if args.json else result["message"])
         return 0  # advisory: the model check never stops a run
     if args.command == "preflight":
-        result = preflight(args.skills_dir, args.client)
+        result = preflight(args.skills_dir, args.client, args.project_root, args.allow_no_guard)
         print(json.dumps(result, ensure_ascii=False) if args.json else result["message"])
-        return 0 if result["ok"] else 4
+        return 0 if result["ok"] else (4 if result["missing"] else 5)
     if args.command == "version":
         print(f"moda-skill {version()}")
         return 0

@@ -116,6 +116,9 @@ class PackageInstallConfig(unittest.TestCase):
                 stamp = json.loads((project / skills_dir / "moda-skill/.moda-install.json").read_text())
                 self.assertEqual(stamp["version"], built["version"])
                 self.assertIn("knowledge-mcp.global.api.aws", (project / mcp).read_text())
+                # The read-only guard and the stop gate are registered by default (--no-hooks leaves them out).
+                self.assertIn(result["hooks"]["action"], {"install", "update"}, harness)
+                self.assertIn("moda-skill/scripts/hook.py", Path(result["hooks"]["path"]).read_text())
             again = json.loads(run_sh(launcher, "config", "--harness", "kiro", "--skip-companions", capture_output=True, text=True, env=env, cwd=project).stdout)
             self.assertTrue(all(a["action"] == "unchanged" for a in again["actions"]), "second config is idempotent")
             doctor = run_sh(launcher, "doctor", "--no-probe", capture_output=True, text=True, env=env, cwd=project)
@@ -131,9 +134,25 @@ class PackageInstallConfig(unittest.TestCase):
             self.assertIn("no earlier version", rollback.stderr)
             # Preflight: a configured project has all five stage skills; a bootstrap-only folder (zip or clone) does not.
             moda_py = project / ".kiro/skills/moda-skill/scripts/moda.py"
+            # Without a guard heartbeat (the hook did not run for the preflight command) a run does not start ...
+            pre = run_python(str(moda_py), "preflight", "--client", "kiro", capture_output=True, text=True, cwd=project)
+            self.assertEqual(pre.returncode, 5, pre.stdout)
+            self.assertIn("the read-only guard did not run", pre.stdout)
+            self.assertIn("trust the workspace", pre.stdout)
+            # ... unless the person gives a reason, which is recorded ...
+            pre = run_python(str(moda_py), "preflight", "--client", "kiro", "--allow-no-guard", "hooks are disabled by policy here",
+                             capture_output=True, text=True, cwd=project)
+            self.assertEqual(pre.returncode, 0, pre.stdout)
+            self.assertIn("NOT running", pre.stdout)
+            self.assertEqual(json.loads((project / ".moda/no-guard.json").read_text())["reason"], "hooks are disabled by policy here")
+            # ... and the guard hook running for the preflight command itself is the heartbeat.
+            hook_py = project / ".kiro/skills/moda-skill/scripts/hook.py"
+            event = json.dumps({"tool_name": "shell", "cwd": str(project), "tool_input": {"command": f'python3 "{moda_py}" preflight --client kiro'}})
+            self.assertEqual(run_python(str(hook_py), "guard", "--root", str(project), input=event, capture_output=True, text=True).returncode, 0)
             pre = run_python(str(moda_py), "preflight", "--client", "kiro", capture_output=True, text=True, cwd=project)
             self.assertEqual(pre.returncode, 0, pre.stdout)
             self.assertIn("all five stage skills", pre.stdout)
+            self.assertIn("the read-only guard is running", pre.stdout)
             bootstrap = Path(tmp) / "bootstrap-only/.kiro/skills"
             shutil.copytree(project / ".kiro/skills/moda-skill", bootstrap / "moda-skill")
             pre = run_python(str(bootstrap / "moda-skill/scripts/moda.py"), "preflight", "--client", "kiro", "--json", capture_output=True, text=True)
@@ -183,6 +202,165 @@ def find_pwsh():
 
 
 @unittest.skipUnless(find_pwsh(), "PowerShell 7 not available")
+class LaunchIsolation(unittest.TestCase):
+    """`moda-skill launch` gives the agent's commands an AWS config with the run's profile only, and no keys."""
+    CONFIG = """[default]
+region = us-east-1
+[profile run]
+role_arn = arn:aws:iam::000000000000:role/ReadOnly
+source_profile = base
+[profile base]
+region = us-west-2
+aws_secret_access_key = in-config-secret
+[profile other]
+region = eu-west-1
+[profile sso-run]
+sso_session = corp
+sso_account_id = 000000000000
+sso_role_name = ReadOnly
+[sso-session corp]
+sso_start_url = https://example.awsapps.com/start
+sso_region = us-east-1
+"""
+    CREDENTIALS = """[base]
+aws_access_key_id = AKIABASE
+aws_secret_access_key = base-secret
+[other]
+aws_access_key_id = AKIAOTHER
+aws_secret_access_key = other-secret
+[static]
+aws_access_key_id = AKIASTATIC
+aws_secret_access_key = static-secret
+aws_session_token = static-token
+"""
+
+    def setUp(self):
+        from unittest import mock
+        self.tmp = Path(tempfile.mkdtemp(prefix="moda-launch-")).resolve()
+        files = self.tmp / "machine"; files.mkdir()
+        (files / "config").write_text(self.CONFIG)
+        (files / "credentials").write_text(self.CREDENTIALS)
+        self.project = self.tmp / "project"
+        for folder in (".claude/skills", ".agents/skills", ".kiro/skills"):
+            scripts = self.project / folder / "moda-skill/scripts"
+            scripts.mkdir(parents=True)
+            (scripts.parent / "SKILL.md").write_text("---\nname: moda-skill\n---\n")
+            shutil.copy2(ROOT / "skills/moda-skill/scripts/export_credentials.py", scripts)
+        self.env = mock.patch.dict(os.environ, {"AWS_CONFIG_FILE": str(files / "config"),
+                                                "AWS_SHARED_CREDENTIALS_FILE": str(files / "credentials")})
+        self.env.start()
+        for key in ("CLAUDE_CODE_SHELL_PREFIX", "AWS_ACCESS_KEY_ID", "AWS_PROFILE"):
+            os.environ.pop(key, None)
+
+    def tearDown(self):
+        self.env.stop()
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def read_config(self, path):
+        import configparser
+        parser = configparser.RawConfigParser()
+        parser.read(path)
+        return parser
+
+    def no_secrets_in(self, folder):
+        for path in folder.rglob("*"):
+            if path.is_file():
+                text = path.read_text()
+                for secret in ("base-secret", "other-secret", "static-secret", "static-token", "in-config-secret", "AKIA"):
+                    self.assertNotIn(secret, text, path.name)
+
+    def test_only_the_runs_profile_chain_is_written_and_keys_are_never_copied(self):
+        exporter = self.project / ".claude/skills/moda-skill/scripts/export_credentials.py"
+        folder = self.project / ".moda/aws"
+        config_file, creds_file = cli.isolated_aws("run", folder, exporter)
+        config = self.read_config(config_file)
+        self.assertEqual(sorted(config.sections()), ["profile base", "profile run"], "the source_profile chain, nothing else")
+        self.assertEqual(config["profile run"]["role_arn"], "arn:aws:iam::000000000000:role/ReadOnly")
+        self.assertIn("export_credentials.py", config["profile base"]["credential_process"])
+        self.assertEqual(creds_file.read_text(), "")
+        self.assertEqual(json.loads((folder / "allowed.json").read_text())["profiles"], ["run", "base"])
+        self.no_secrets_in(folder)
+        if os.name != "nt":
+            self.assertEqual(oct(folder.stat().st_mode & 0o777), "0o700")
+            self.assertEqual(oct(config_file.stat().st_mode & 0o777), "0o600")
+        # The exporter answers the allowed profile in the AWS CLI's process-credential form and refuses any other.
+        creds = os.environ["AWS_SHARED_CREDENTIALS_FILE"]
+        ok = run_python(str(exporter), "--file", creds, "--profile", "base", "--allowed", str(folder / "allowed.json"),
+                        capture_output=True, text=True)
+        self.assertEqual(ok.returncode, 0, ok.stderr)
+        self.assertEqual(json.loads(ok.stdout), {"Version": 1, "AccessKeyId": "AKIABASE", "SecretAccessKey": "base-secret"})
+        no = run_python(str(exporter), "--file", creds, "--profile", "other", "--allowed", str(folder / "allowed.json"),
+                        capture_output=True, text=True)
+        self.assertEqual(no.returncode, 1)
+        self.assertIn("not allowed", no.stderr)
+        self.assertEqual(no.stdout, "")
+        # An SSO profile brings its sso-session; a profile kept only in the credentials file still gets an exporter entry.
+        config = self.read_config(cli.isolated_aws("sso-run", folder, exporter)[0])
+        self.assertEqual(sorted(config.sections()), ["profile sso-run", "sso-session corp"])
+        config = self.read_config(cli.isolated_aws("static", folder, exporter)[0])
+        self.assertEqual(config.sections(), ["profile static"])
+        self.assertEqual(json.loads((folder / "allowed.json").read_text())["profiles"], ["static"],
+                         "an earlier launch's profiles are dropped")
+        self.no_secrets_in(folder)
+        # Environment credentials: an empty config, so no profile on the machine resolves.
+        config_file, _ = cli.isolated_aws(None, folder, exporter)
+        self.assertEqual(config_file.read_text(), "")
+        self.assertEqual(json.loads((folder / "allowed.json").read_text())["profiles"], [])
+        with self.assertRaises(ValueError):
+            cli.isolated_aws("missing", folder, exporter)
+
+    def test_each_client_gets_the_isolated_files_for_its_commands(self):
+        config_path = str(self.project / ".moda/aws/config")
+        claude = cli.launch_plan("claude", "run", self.project, ["-p", "hi"])
+        self.assertEqual(claude["argv"], ["claude", "-p", "hi"])
+        self.assertEqual(set(claude["set"]), {"CLAUDE_CODE_SHELL_PREFIX"}, "the model keeps the person's credentials")
+        wrapper = Path(claude["set"]["CLAUDE_CODE_SHELL_PREFIX"])
+        if os.name != "nt":
+            seen = run_sh(str(wrapper), 'echo "$AWS_CONFIG_FILE|$AWS_SHARED_CREDENTIALS_FILE|$AWS_PROFILE"', capture_output=True, text=True)
+            self.assertEqual(seen.stdout.strip(), "|".join([config_path, str(self.project / ".moda/aws/credentials"), "run"]))
+        codex = cli.launch_plan("codex", "run", self.project, ["exec", "hi"])
+        self.assertEqual(codex["set"], {})
+        self.assertEqual(codex["argv"][:2], ["codex", "-c"])
+        self.assertIn(f"AWS_CONFIG_FILE = {json.dumps(config_path)}", codex["argv"][2])
+        self.assertIn('AWS_PROFILE = "run"', codex["argv"][2])
+        self.assertEqual(codex["argv"][3:], ["exec", "hi"])
+        kiro = cli.launch_plan("kiro", "run", self.project, ["chat"])
+        self.assertEqual(kiro["argv"], ["kiro-cli", "chat"])
+        self.assertEqual(kiro["set"]["AWS_PROFILE"], "run")
+        self.assertEqual(kiro["set"]["AWS_CONFIG_FILE"], config_path)
+        # Environment credentials: the profile variables are removed, and the shell's keys are required.
+        with self.assertRaises(ValueError):
+            cli.launch_plan("kiro", None, self.project, [])
+        os.environ["AWS_ACCESS_KEY_ID"] = "ASIATEST"
+        kiro = cli.launch_plan("kiro", None, self.project, [])
+        self.assertEqual(kiro["unset"], ["AWS_PROFILE", "AWS_DEFAULT_PROFILE"])
+        self.assertNotIn("AWS_PROFILE", kiro["set"])
+        codex = cli.launch_plan("codex", None, self.project, [])
+        self.assertEqual(codex["argv"][3:5], ["-c", 'shell_environment_policy.exclude=["AWS_PROFILE", "AWS_DEFAULT_PROFILE"]'])
+        claude = cli.launch_plan("claude", None, self.project, [])
+        self.assertIn("unset AWS_PROFILE AWS_DEFAULT_PROFILE", Path(claude["set"]["CLAUDE_CODE_SHELL_PREFIX"]).read_text())
+        # A folder without the entry skill is refused before any file is written.
+        with self.assertRaises(ValueError):
+            cli.launch_plan("kiro", "run", self.tmp, [])
+
+    def test_print_shows_the_plan_without_starting_the_client(self):
+        out = run_python(str(CLI), "launch", "kiro", "--profile", "run", "--print", "--", "chat", "--trust-all-tools",
+                         capture_output=True, text=True, cwd=self.project)
+        self.assertEqual(out.returncode, 0, out.stderr)
+        self.assertEqual(json.loads(out.stdout)["argv"], ["kiro-cli", "chat", "--trust-all-tools"])
+        self.no_secrets_in(self.project / ".moda/aws")
+
+    def test_config_no_hooks_leaves_the_hooks_out(self):
+        home = self.tmp / "home"; home.mkdir()
+        env = dict(os.environ, HOME=str(home), XDG_DATA_HOME=str(home / ".local/share"))
+        project = self.tmp / "plain"; project.mkdir()
+        out = run_python(str(CLI), "config", "--harness", "kiro", "--skip-mcp", "--skip-companions", "--no-hooks",
+                         capture_output=True, text=True, cwd=project, env=env)
+        self.assertEqual(out.returncode, 0, out.stderr)
+        self.assertIsNone(json.loads(out.stdout)["hooks"])
+        self.assertFalse((project / ".kiro/hooks/moda-skill.json").exists())
+
+
 class WindowsInstaller(unittest.TestCase):
     """install.ps1 under PowerShell 7 on this OS: download/verify/unpack/launcher logic is OS-neutral; the
     administrator check and the user PATH registry edit only run on Windows."""

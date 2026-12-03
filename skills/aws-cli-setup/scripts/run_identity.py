@@ -16,9 +16,6 @@ from pathlib import Path
 import shutil
 import subprocess  # nosec B404 - list-form `aws sts get-caller-identity` only
 
-PROFILE_VARIABLES = ("AWS_PROFILE", "AWS_DEFAULT_PROFILE")
-
-
 def run_of(path):
     """The run folder that holds `path`: the nearest folder (itself or a parent) with scope.json and 01-setup/."""
     path = Path(path).resolve()
@@ -62,10 +59,8 @@ def pin(path, profile, check_account=True):
         if profile:
             raise ValueError(f"this run verified the environment credentials in stage 1; --profile {profile} would use another "
                              "identity. Run the command without --profile.")
-        named = [v for v in PROFILE_VARIABLES if os.environ.get(v)]
-        if named:
-            raise ValueError(f"this run verified the environment credentials in stage 1; {named[0]} is set and could select "
-                             "another identity. Unset it for the run.")
+        # AWS_PROFILE may be set for the client itself (Claude Code on Amazon Bedrock reads it from its settings): the
+        # environment credentials win over it, and the account check below catches any other identity.
     elif profile != run_profile:
         raise ValueError(f"this run verified --profile {run_profile} in stage 1; this command uses "
                          f"{'--profile ' + profile if profile else 'no --profile'}. Use the run's profile.")

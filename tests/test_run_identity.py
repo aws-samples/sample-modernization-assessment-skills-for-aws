@@ -43,9 +43,13 @@ class RunIdentity(unittest.TestCase):
                 self.assertEqual(identity.pin(run / "05-modernization/list-prices.json", ""), run, "an empty --profile is no profile")
                 with self.assertRaisesRegex(ValueError, "--profile dev-other would use another identity"):
                     identity.pin(run / "05-modernization/list-prices.json", "dev-other")
-                with patch.dict(os.environ, {"AWS_PROFILE": "dev-other"}):
-                    with self.assertRaisesRegex(ValueError, "AWS_PROFILE is set"):
-                        identity.pin(run / "05-modernization", None)
+                # A client's own AWS_PROFILE (Claude Code on Amazon Bedrock) is fine while the identity is the run's.
+                with patch.dict(os.environ, {"AWS_PROFILE": "bedrock-models"}):
+                    self.assertEqual(identity.pin(run / "05-modernization", None), run)
+            other = Path(tmp) / "other"; other.mkdir()
+            with patch.dict(os.environ, {"PATH": f"{fake_aws(other, OTHER_ACCOUNT)}{os.pathsep}{os.environ['PATH']}", "AWS_PROFILE": "dev-other"}):
+                with self.assertRaisesRegex(ValueError, f"belong to account {OTHER_ACCOUNT}"):
+                    identity.pin(run / "05-modernization", None)
 
     def test_profile_run_refuses_another_profile_and_another_account(self):
         with tempfile.TemporaryDirectory() as tmp:
