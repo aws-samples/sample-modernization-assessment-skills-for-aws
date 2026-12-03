@@ -396,7 +396,12 @@ def brief_text(ctx, sid):
     run = ctx.run
     folder = ctx.folder(sid)
     language = ctx.scope.get("output_language") or "en"
-    profile = ((ctx.scope.get("auth") or {}).get("profile")) or "<profile>"
+    auth = ctx.scope.get("auth") or {}
+    # The run's own credentials: its verified profile, or none at all when stage 1 verified environment credentials
+    # (a placeholder here once made a reviewer pick another account's profile from the machine's AWS config).
+    profile_arg = f'--profile "{auth["profile"]}" ' if auth.get("profile") else ""
+    credentials = (f"the run's profile `{auth['profile']}`" if auth.get("profile") else
+                   "the environment credentials the run verified; never add --profile or AWS_PROFILE")
     workload = ctx.scope.get("workload_name") or ctx.inventory.get("workload") or "the workload"
     resources = [r for r in ctx.inventory.get("resources", []) if r.get("level") != "account" and (ctx.scope_ids is None or r["id"] in ctx.scope_ids) and in_domain(spec, r)]
     pattern = re.compile(spec["rules"])
@@ -522,8 +527,10 @@ Cite these ids in `list_prices`; look up anything else with the command below, i
 Prices: only from the read-only helper, into your own file so parallel reviewers do not collide:
 
 ```bash
-python3 "{SKILL_DIR}/scripts/list_price.py" --profile "{profile}" --id-prefix {ID_PREFIX[sid]} --output "{folder}/list-prices.json" rds|ec2|elasticache|eks ... --count N --label "..."
+python3 "{SKILL_DIR}/scripts/list_price.py" {profile_arg}--id-prefix {ID_PREFIX[sid]} --output "{folder}/list-prices.json" rds|ec2|elasticache|eks ... --count N --label "..."
 ```
+
+Credentials: {credentials}.
 
 ## Check before you reply
 

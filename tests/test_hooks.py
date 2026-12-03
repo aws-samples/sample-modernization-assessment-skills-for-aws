@@ -484,6 +484,30 @@ class HookWiring(unittest.TestCase):
             self.assertEqual(pinned.returncode, 2, pinned.stderr)
             self.assertIn("AWS_PROFILE must stay the run's profile", pinned.stderr)
 
+    def test_a_helper_keeps_the_runs_credentials(self):
+        """Field case: in a run on environment credentials a reviewer passed another account's profile from the
+        machine's AWS config to the price helper. The guard pins --profile on every command, not only the aws CLI."""
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp).resolve()
+            run = project / "artifacts/shop/20261115T000000Z"
+            (run / "01-setup").mkdir(parents=True)
+            def guard(command, auth):
+                (run / "scope.json").write_text(json.dumps({"auth": auth, "regions": ["us-east-1"]}))
+                event = json.dumps({"tool_name": "Bash", "cwd": str(project), "tool_input": {"command": command}})
+                return run_python(str(HOOK), "guard", "--root", str(project), input=event, capture_output=True, text=True, cwd=project)
+            helper = 'python3 "$S/scripts/list_price.py" {} --output out.json rds --engine postgres --instance-type db.r6g.large --label x'
+            env = {"mode": "environment"}
+            r = guard(helper.format("--profile dev-other"), env)
+            self.assertEqual(r.returncode, 2, r.stderr)
+            self.assertIn("environment credentials", r.stderr)
+            self.assertEqual(guard(helper.format(""), env).returncode, 0)
+            self.assertEqual(guard(helper.format('--profile ""'), env).returncode, 0, "an empty profile keeps the environment credentials")
+            prof = {"mode": "profile", "profile": "assessment"}
+            self.assertEqual(guard(helper.format("--profile assessment"), prof).returncode, 0)
+            r = guard(helper.format("--profile=dev-other"), prof)
+            self.assertEqual(r.returncode, 2, r.stderr)
+            self.assertIn("this command uses --profile dev-other", r.stderr)
+
     def test_a_run_installs_no_packages(self):
         """Field case: a Codex run whose translators stalled pip-installed a machine-translation package and downloaded
         its model, then translated the report with it. During a run the guard refuses package installs."""

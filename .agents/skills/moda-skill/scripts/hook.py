@@ -329,6 +329,24 @@ INSTALL = re.compile(r"^(?:sudo\s+)?(?:\S*/)?(?:(?:pip3?|pipx|conda|mamba|microm
                      r"(?:apt|apt-get|yum|dnf)\s+install\b)")
 
 
+def helper_profile_reason(tokens, ctx):
+    """During a run: a stage helper (or any program other than the aws CLI, which scope_reason judges) given a --profile
+    that is not the run's. A field run on environment credentials had a reviewer pass another account's profile to the
+    price helper."""
+    if not ctx or not tokens or os.path.basename(tokens[0]) in ("aws", "aws.exe"):
+        return None
+    values = [tokens[k + 1] for k, t in enumerate(tokens[:-1]) if t == "--profile"]
+    values += [t.split("=", 1)[1] for t in tokens if t.startswith("--profile=")]
+    for value in (v.strip("'\"") for v in values):
+        if not value or value.startswith("-"):  # --profile "" reaches here as the next option: no profile given
+            continue
+        if ctx["mode"] != "profile":
+            return "this run uses the environment credentials stage 1 verified; --profile would switch identities"
+        if value != ctx["profile"]:
+            return f"AWS calls in this run use --profile {ctx['profile']} (the profile stage 1 verified); this command uses --profile {value}"
+    return None
+
+
 def install_reason(tokens, ctx):
     """During a run: the reason a command installs a package, else None (npm is left to the toolkit's renderer setup)."""
     if not ctx or not tokens:
@@ -612,7 +630,7 @@ def plan_reason(form, ctx):
 
 
 # A shell command the guard looks at: AWS, encoded PowerShell, Kubernetes tools, or a path of the skills, hooks and run records.
-RELEVANT = re.compile(r"(?i)aws|boto|encodedcommand|-enc\b|\bpwsh\b|\bpowershell\b|\.kiro|\.claude|\.agents|\.codex|install|\badd\b|"
+RELEVANT = re.compile(r"(?i)aws|boto|encodedcommand|-enc\b|\bpwsh\b|\bpowershell\b|\.kiro|\.claude|\.agents|\.codex|install|\badd\b|--profile|"
                       r"kubectl|helm|k9s|eksctl|kubectx|kubens|\boc\b|k8s_export|kubernetes|\.kube|"
                       + re.escape(APPROVED_FILE) + "|access-check|scope\\.json|moda-skill")
 
@@ -660,7 +678,8 @@ def guard(event, project_root=None, pinned=False):
                 blocked.append("~/.aws/credentials and the credential caches hold secrets; the assessment never reads them")
         if not tokens:
             continue
-        reason = inline_code_reason(tokens) or kube_reason(tokens, ctx) or install_reason(tokens, ctx)
+        reason = (inline_code_reason(tokens) or kube_reason(tokens, ctx) or install_reason(tokens, ctx)
+                  or helper_profile_reason(tokens, ctx))
         if reason:
             blocked.append(reason)
             continue
