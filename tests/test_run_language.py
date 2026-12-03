@@ -77,10 +77,20 @@ class RunLanguageTests(unittest.TestCase):
             folder = Path(tmp) / "chunks"
             result = locale.chunks(plan, folder)
             self.assertEqual(result["units"], 2, "the glossary label is pre-filled and the identifier-only unit is kept")
-            self.assertTrue((folder / "BRIEF.md").is_file()); self.assertTrue((folder / "glossary.json").is_file())
-            src = json.loads((folder / "chunk-00.src.json").read_text())
-            targets = {k: ("\ud074\ub7ec\uc2a4\ud130\uc5d0 \ub77c\uc774\ud130 1\uac1c, \ub9ac\ub354 \uc5c6\uc74c." if "writer" in v else "f0001\uc5d0\uc11c 3\uac1c \ubb38\uc81c") for k, v in src.items()}
-            (folder / "chunk-00.ko.json").write_text(json.dumps(targets, ensure_ascii=False))
+            self.assertTrue((folder / "BRIEF.md").is_file()); self.assertTrue((folder / "chunk-00.glossary.json").is_file())
+            self.assertIn("chunk-check --file chunk-NN.ko.txt", (folder / "BRIEF.md").read_text())
+            lines = (folder / "chunk-00.src.txt").read_text().splitlines()
+            ids = json.loads((folder / "chunk-00.ids.json").read_text())
+            self.assertEqual([line.split("| ", 1)[0] for line in lines], ["1", "2"])
+            self.assertEqual([plan["units"][k]["source"] for k in ids], [line.split("| ", 1)[1] for line in lines])
+            targets = ["\ud074\ub7ec\uc2a4\ud130\uc5d0 \ub77c\uc774\ud130 1\uac1c, \ub9ac\ub354 \uc5c6\uc74c." if "writer" in line else "f0001\uc5d0\uc11c 3\uac1c \ubb38\uc81c" for line in lines]
+            out = folder / "chunk-00.ko.txt"
+            # A translator's own check lists the changed number by its line before the report checker sees it.
+            out.write_text("".join(f"{n}| {t}\n" for n, t in enumerate(targets, 1)))
+            problems, units = locale.chunk_check(out)
+            self.assertEqual(units, 2)
+            self.assertEqual(len(problems), 1, problems)
+            self.assertRegex(problems[0], r"^\d: translation changed protected identifiers")
             merged = locale.merge(plan, folder)
             self.assertEqual((merged["merged"], merged["missing"]), (2, []))
             problems = locale.check(plan)
@@ -105,6 +115,49 @@ class RunLanguageTests(unittest.TestCase):
             earlier = {"output_language": "ko", "units": {"b": {"source": "Run wall-clock: 23 h 39 min from the start", "target": "\uc2e4\ud589 \uc2dc\uac04 23\uc2dc\uac04 39\ubd84", "preserve": False}}}
             self.assertEqual(locale.reuse(shifted, earlier), 1)
             self.assertEqual(shifted["units"]["a"]["target"], "\uc2e4\ud589 \uc2dc\uac04 24\uc2dc\uac04 3\ubd84")
+
+    def test_chunk_files_numbered_lines_subset_glossary_and_invalid_numbering(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "06-assessment"; root.mkdir()
+            (root / "assessment.md").write_text("# Key issues\n\nThe cluster has 1 writer and no reader.\n\nThe NAT gateway serves two subnets.\n\nOne alarm has no subscriber.\n")
+            plan = locale.prepare(root, {"output_language": "ko", "language_source": "explicit"})
+            plan_path = Path(tmp) / "ko.plan.json"; plan_path.write_text(json.dumps(plan, ensure_ascii=False))
+            folder = Path(tmp) / "chunks"
+            r = run_python(str(ROOT / "skills/aws-mcp-setup/scripts/localize_artifacts.py"), "chunks", "--plan", str(plan_path), "--folder", str(folder), capture_output=True, text=True)
+            self.assertEqual(r.returncode, 0, r.stderr)
+            terms = json.loads((folder / "chunk-00.glossary.json").read_text())["terms"]
+            full = json.loads((folder / "chunks.json").read_text())["glossary"]["terms"]
+            self.assertLess(len(terms), len(full), "each translator reads only the terms its chunk uses")
+            self.assertTrue(all(t.lower() in (folder / "chunk-00.src.txt").read_text().lower() for t in terms))
+            count = len((folder / "chunk-00.src.txt").read_text().splitlines())
+            # A file that drops one number and repeats another: merge leaves the chunk out, names the numbers, exits 3.
+            out = folder / "chunk-00.ko.txt"
+            out.write_text("1| \ud074\ub7ec\uc2a4\ud130\uc5d0 \ub77c\uc774\ud130 1\uac1c, \ub9ac\ub354 \uc5c6\uc74c.\n1| \uc911\ubcf5\n")
+            r = run_python(str(ROOT / "skills/aws-mcp-setup/scripts/localize_artifacts.py"), "merge", "--plan", str(plan_path), "--folder", str(folder), capture_output=True, text=True)
+            self.assertEqual(r.returncode, 3, r.stdout + r.stderr)
+            invalid = json.loads(r.stdout)["invalid"]["chunk-00.ko.txt"]
+            self.assertIn("number 1 appears twice", invalid)
+            self.assertTrue(any(p.startswith("numbers missing: 2") for p in invalid), invalid)
+            r = run_python(str(ROOT / "skills/aws-mcp-setup/scripts/localize_artifacts.py"), "chunk-check", "--file", str(out), capture_output=True, text=True)
+            self.assertEqual(r.returncode, 3)
+            self.assertIn("numbers missing", r.stdout)
+            # Splitting again moves the earlier files aside, so an old translation never pairs with new numbers.
+            r = run_python(str(ROOT / "skills/aws-mcp-setup/scripts/localize_artifacts.py"), "chunks", "--plan", str(plan_path), "--folder", str(folder), capture_output=True, text=True)
+            self.assertEqual(r.returncode, 0, r.stderr)
+            self.assertFalse((folder / "chunk-00.ko.txt").exists())
+            self.assertTrue(list(folder.glob("replaced-*/chunk-00.ko.txt")))
+            self.assertEqual(len((folder / "chunk-00.src.txt").read_text().splitlines()), count)
+
+    def test_merge_still_reads_json_chunks_of_an_earlier_version(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "06-assessment"; root.mkdir()
+            (root / "assessment.md").write_text("# Key issues\n\nThe cluster has 1 writer and no reader.\n")
+            plan = locale.prepare(root, {"output_language": "ko", "language_source": "explicit"})
+            key = next(k for k, u in plan["units"].items() if "writer" in u["source"])
+            folder = Path(tmp) / "chunks"; folder.mkdir()
+            (folder / "chunk-00.src.json").write_text(json.dumps({key: plan["units"][key]["source"]}))
+            (folder / "chunk-00.ko.json").write_text(json.dumps({key: "\ud074\ub7ec\uc2a4\ud130\uc5d0 \ub77c\uc774\ud130 1\uac1c, \ub9ac\ub354 \uc5c6\uc74c."}, ensure_ascii=False))
+            self.assertEqual(locale.merge(plan, folder)["merged"], 1)
 
     def test_word_by_word_substitution_and_translated_identifiers_are_refused(self):
         bad = "Other \uc6cc\ud06c\ub85c\ub4dcs\uc5d0\uc11c the \uacc4\uc815 were \ud3c9\uac00 \uc804."

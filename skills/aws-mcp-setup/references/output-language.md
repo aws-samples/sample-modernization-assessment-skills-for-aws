@@ -44,13 +44,19 @@ The helper does not translate; the agent does, in parallel chunks, and the helpe
 
    ```bash
    python3 "$TOOLKIT_SKILL/scripts/localize_artifacts.py" chunks --plan "$LOCALIZATION_WORK/ko.plan.json" --folder "$LOCALIZATION_WORK/chunks"
-   # one sub-agent per chunk-NN.src.json, at low effort (see below for the model), at most four at a time (close the
+   # one sub-agent per chunk-NN.src.txt, at low effort (see below for the model), at most four at a time (close the
    # finished Specialist SA Agent and translator sub-agents first: clients cap open sub-agents), with this prompt:
-   #   Read $LOCALIZATION_WORK/chunks/BRIEF.md and follow it. Translate chunk-NN.src.json into chunk-NN.ko.json.
-   #   Run the validation line from the brief and reply with its output only.
+   #   Read $LOCALIZATION_WORK/chunks/BRIEF.md and follow it. Translate chunk-NN.src.txt into chunk-NN.ko.txt.
+   #   Run the check line from the brief and reply with its output only.
    python3 "$TOOLKIT_SKILL/scripts/localize_artifacts.py" merge --plan "$LOCALIZATION_WORK/ko.plan.json" --folder "$LOCALIZATION_WORK/chunks"
    python3 "$TOOLKIT_SKILL/scripts/localize_artifacts.py" check --plan "$LOCALIZATION_WORK/ko.plan.json"
    ```
+
+   A chunk is numbered lines (`12| <English>`) and its translation the same numbers with the target (`12| <Korean>`),
+   written with the file tool: the translator writes only the translations, not unit ids or a script. Each chunk
+   carries the glossary terms it uses (`chunk-NN.glossary.json`), and the translator's `chunk-check` applies the rules
+   of `check` to its own lines, so most refusals are fixed inside the translator. `merge` exits 3 and lists a chunk
+   under `invalid` when its numbers are missing, repeated or empty; start a translator again for that chunk only.
 
    Translation needs care with numbers and terms, not deep reasoning, and `check` refuses changed numbers and
    identifiers, avoided terms, English labels left in place and verb sentence endings, so the translators run at low
