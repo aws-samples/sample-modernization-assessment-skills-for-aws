@@ -269,11 +269,11 @@ class ReadOnlyGuard(unittest.TestCase):
 
 
 class StopGate(unittest.TestCase):
-    def make_run(self, root, complete=False, stale=False, draft=False):
+    def make_run(self, root, complete=False, stale=False, draft=False, language=None):
         run = root / "artifacts/shop/run1"
         (run / "01-setup").mkdir(parents=True)
         (run / "01-setup/access-check.json").write_text("{}")
-        (run / "scope.json").write_text("{}")
+        (run / "scope.json").write_text(json.dumps({"output_language": language} if language else {}))
         if complete:
             for rel in ("02-toolkit/toolkit-check.json", "03-as-is/inventory.json", "03-as-is-enriched/inventory.json", "04-review/findings.json",
                         "04-review/diagrams/as-is.aws.svg", "05-modernization/pathways.json", "06-assessment/assessment.html"):
@@ -300,6 +300,24 @@ class StopGate(unittest.TestCase):
                 self.assertTrue(payload["reason"].startswith("moda-skill keeps the run going (not an error)."), "Claude Code titles a block 'reported a problem'")
             self.assertEqual(decisions[3].stdout.strip(), "", "the gate gives up after MAX_CONTINUES")
             self.assertEqual((run / ".moda-stop-continues").read_text(), "3")
+
+    def test_a_korean_run_is_reminded_to_write_its_progress_in_korean(self):
+        """Field case (2.3.13-pr3): Korean runs wrote their stage 5 progress lines (specialists, synthesis, rendering,
+        translation) in English. Every continue reason of a non-English run names the run language."""
+        sentence = "Write your progress lines and messages to the person in the run language, Korean (ko)."
+        for complete in (False, True):
+            with self.subTest(complete=complete), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                self.make_run(root, complete=complete, language="ko")
+                reason = json.loads(run_hook("stop", {}, root).stdout)["reason"]
+                self.assertTrue(reason.startswith("moda-skill keeps the run going (not an error)."))
+                self.assertTrue(reason.endswith(sentence), reason)
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self.make_run(root, language="en")
+            reason = json.loads(run_hook("stop", {}, root).stdout)["reason"]
+            self.assertNotIn("progress lines", reason)
+            self.assertNotIn("run language", reason)
 
     def test_kiro_starts_the_waiting_refresher_at_any_stop_of_an_unfinished_run(self):
         """Field case (2.3.11-pr3): Kiro's stop gate continued a turn during collection, stages 3 to 5 then ran in that one
@@ -380,6 +398,9 @@ class HookWiring(unittest.TestCase):
             self.assertIn("that includes /tmp", rendered)
             self.assertIn("give the report path(s) as plain text", rendered)
             self.assertIn("in the run language (Korean for `lang ko`)", rendered)
+            # Field case (2.3.13-pr3): Claude Code left the model-check line inside a folded tool output.
+            self.assertIn("Your first reply text to the person starts with its one-line message, word for word, as plain text before anything else", rendered)
+            self.assertIn("not only inside a tool output", rendered)
         # Field case (2.3.7-pr3): a run left the recommendations "as generated" "given time constraints".
         self.assertIn("There is no time limit", rendered)
         codex = run_python(str(CLI), "render", "--harness", "codex", capture_output=True, text=True).stdout

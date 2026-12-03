@@ -329,7 +329,7 @@ def evaluate_workload(emit, resources, evidence, scoped, outside=None, context=N
         names = ", ".join(a["name"] for a in users[:5])
         emit("ALARM_NOTIFICATION_TARGET", "Operational Excellence", resource if resource and resource["id"] in scoped else None,
              "PASS" if count else "FAIL",
-             f"{len(users)} alarm(s) ({names}) notify {topic.rsplit(':', 1)[-1]}, which has {count} subscription(s)." +
+             f"{len(users)} alarm(s) ({names}) {'notifies' if len(users) == 1 else 'notify'} {topic.rsplit(':', 1)[-1]}, which has {count} subscription(s)." +
              ("" if count else " An alarm that fires reaches nobody."),
              "Subscribe the on-call channel (email, chat or incident tool) and send a test notification to confirm delivery.",
              "https://docs.aws.amazon.com/AmazonCloudWatch/latest/monitoring/Notify_Users_Alarm_Changes.html",

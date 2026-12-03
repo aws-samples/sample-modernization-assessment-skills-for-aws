@@ -301,6 +301,7 @@ class PlatformRules(unittest.TestCase):
                  observations={"summaries:0": {"status": "ok", "data": summaries, "evidence_id": "e2", "error_code": None}})
         by_rule, checks = self.evaluate([ta], calls)
         self.assertEqual(by_rule["TRUSTED_ADVISOR_ACCESS"]["status"], "PASS")
+        self.assertIn("2 check(s) flag resources", by_rule["TRUSTED_ADVISOR_ACCESS"]["observation"])
         flagged = [c for c in checks if c["rule_id"] == "TRUSTED_ADVISOR_FLAGGED"]
         self.assertEqual([(c["pillar"], c["severity"]) for c in flagged], [("Security", "HIGH"), ("Cost Optimization", "MEDIUM")])
         self.assertIn("3 flagged resource(s)", flagged[0]["observation"])

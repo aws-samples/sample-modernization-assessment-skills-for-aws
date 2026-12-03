@@ -746,6 +746,10 @@ def refresh_usage(run, event, delayed=False):
             pass
 
 
+# Names of common run languages for the stop gate's reminder; another code is named by its code.
+LANGUAGE_NAMES = {"ko": "Korean", "ja": "Japanese", "zh": "Chinese", "de": "German", "fr": "French", "es": "Spanish", "pt": "Portuguese", "it": "Italian"}
+
+
 def stop(event, project_root):
     run = latest_run(project_root)
     if run is None or (run / ".moda-paused").exists():
@@ -787,6 +791,12 @@ def stop(event, project_root):
         reason = (f"Run {info['workload']}/{info['run_id']} is not finished: stage {stage['stage']} is {stage['state']} "
                   f"(missing {', '.join(stage['missing'])}). Continue with that stage skill. If you stopped because the person must decide something, "
                   f"run `python3 <skills>/moda-skill/scripts/hook.py pause \"<what you need>\"` and ask them.")
+    language = str(info.get("language") or "en")
+    if language.split("-")[0] != "en":
+        # the gate fires during stage 5 (specialists, synthesis, rendering, translation), where progress lines drift into English
+        name = LANGUAGE_NAMES.get(language.split("-")[0].lower())
+        reason += (f" Write your progress lines and messages to the person in the run language, "
+                   f"{f'{name} ({language})' if name else language}.")
     counter = run / ".moda-stop-continues"
     try:
         count = int(counter.read_text().strip() or 0)

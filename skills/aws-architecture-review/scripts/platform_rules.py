@@ -286,7 +286,7 @@ def evaluate_platform(emit, resources, evidence, scoped, now=None):
                          for s in (item.get("data") or {}).get("summaries", [])]
             flagged = [s for s in summaries if s.get("status") in ("error", "warning")]
             emit("TRUSTED_ADVISOR_ACCESS", "Operational Excellence", ta, "PASS",
-                 f"Trusted Advisor available ({len(checks)} checks); {len(flagged)} check(s) flag resources.",
+                 f"Trusted Advisor available ({len(checks)} checks); {len(flagged)} check(s) {'flags' if len(flagged) == 1 else 'flag'} resources.",
                  "Review the flagged checks below with the account owner; Trusted Advisor runs continuously, so fix the cause rather than the symptom.",
                  "https://aws.amazon.com/premiumsupport/technology/trusted-advisor/", weight=1, severity="LOW", target=target, enablement="enabled")
             flagged.sort(key=lambda s: (0 if s["status"] == "error" else 1, -int((s.get("resourcesSummary") or {}).get("resourcesFlagged") or 0)))

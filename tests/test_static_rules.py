@@ -545,6 +545,29 @@ class GeneratedTemplateChanges(unittest.TestCase):
         self.assertEqual(next(c for c in merged if c["id"] == "m0001")["iac_changes"], own)
         self.assertNotIn(base["id"], {c["id"] for c in merged})
 
+    def test_alarm_notification_sentence_agrees_with_its_count(self):
+        class Records:
+            calls = {"e1": {"id": "e1", "service": "sns", "operation": "list-subscriptions-by-topic", "arguments": ["--topic-arn", TOPIC]}}
+
+            def records(self, service, operation):
+                return [c for c in self.calls.values() if (c["service"], c["operation"]) == (service, operation)]
+
+            def data(self, call):
+                return {"Subscriptions": []}
+
+            def arg(self, call, flag):
+                return TOPIC
+
+        def observation(n):
+            alarms = [{"id": f"a{i}", "type": "cloudwatch.alarm", "native_id": f"alarm-{i}", "name": f"alarm-{i}",
+                       "attributes": {"AlarmActions": [TOPIC]}, "evidence_ids": [f"e{i + 2}"]} for i in range(n)]
+            out = []
+            workload_rules.evaluate_workload(lambda rule, *args, **kw: out.append((rule, args)), alarms, Records(), {a["id"] for a in alarms})
+            return review.report_kit.plural_text(next(args[3] for rule, args in out if rule == "ALARM_NOTIFICATION_TARGET"))
+
+        self.assertTrue(observation(1).startswith("1 alarm (alarm-0) notifies alerts, which has 0 subscriptions."), observation(1))
+        self.assertTrue(observation(2).startswith("2 alarms (alarm-0, alarm-1) notify alerts,"), observation(2))
+
     def test_cli_reads_the_run_scope_next_to_the_snapshot(self):
         with tempfile.TemporaryDirectory() as tmp:
             run = Path(tmp)

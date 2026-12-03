@@ -915,7 +915,7 @@ def judge_eks(emit, comp, resource, label):
         emit("EKS_ADDON_VERSION", "Operational Excellence", resource, "WARN" if behind else "PASS",
              (f"{label}: add-on(s) {plain([a['name'] + ' ' + str(a['version']) + ' (default ' + str(a['default']) + ')' for a in behind])} are older than the "
               f"default version for Kubernetes {version}." if behind else
-              f"{label}: the {len(judged)} add-on(s) are at or above the default version for Kubernetes {version}."),
+              f"{label}: the {len(judged)} add-on(s) {'is' if len(judged) == 1 else 'are'} at or above the default version for Kubernetes {version}."),
              "Update the add-ons to the default version (one minor version at a time for vpc-cni) before or with the next cluster upgrade, "
              "checking the add-on's release notes for configuration changes.", URL["addon"], weight=1, severity="LOW", evidence=ids,
              subject=f"EKS {comp['name']} add-ons behind default" if behind else None)

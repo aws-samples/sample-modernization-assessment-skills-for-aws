@@ -21,8 +21,9 @@ advice for a review by a person; it is a draft the assessing architect confirms.
    with their configuration values, the findings that touch them with full text, dated items, the current diagram's nodes
    and groups, the list prices already looked up, its pathway drafts, a pre-filled `advice.json` skeleton and the three
    commands it runs. A specialist does not open `inventory.json`, `findings.json` or the raw evidence.
-2. Start the five Specialist SA Agents in parallel as sub-agents (Kiro `subagent`, Claude Code `Task`, Codex agent), one per ID, with this prompt
-   and nothing else, so every client gets the same instructions:
+2. Announce the step to the person in one line in the run language (`scope.json` `output_language`, Korean for `lang ko`).
+   Then start the five Specialist SA Agents in parallel as sub-agents (Kiro `subagent`, Claude Code `Task`, Codex agent), one per ID, with this prompt
+   and nothing else (it stays in English), so every client gets the same instructions:
 
    > You are the {role} on the AWS account team for the {workload} assessment. Read
    > `{RUN_DIR}/05-modernization/specialists/{id}/brief.md` once; it holds the rules, your domain guide and every piece of

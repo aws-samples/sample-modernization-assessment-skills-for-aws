@@ -493,7 +493,7 @@ def judge(emit, doc, document, cluster, call, run_scope):
             images.setdefault(image, []).append(r)
     mutable = {i: users for i, users in images.items() if (lambda p: (p[2] in (None, "latest")) and not p[3])(image_parts(i))}
     check("K8S_IMAGE_TAG", "Security", "WARN" if mutable else "PASS",
-          (f"{label}: {len(mutable)} image(s) are referenced by `latest` or without a tag ({plain(short_image(i) for i in mutable)}); which build runs cannot be read from "
+          (f"{label}: {len(mutable)} image(s) {'is' if len(mutable) == 1 else 'are'} referenced by `latest` or without a tag ({plain(short_image(i) for i in mutable)}); which build runs cannot be read from "
            "the manifest and a re-push changes what the next pod start pulls." if mutable else
            f"{label}: every image of the user workloads is referenced by a version tag or digest."),
           "Consider tagging images with the commit ID or deploying by digest, with tag immutability on the ECR repository, so each rollout names "
@@ -501,7 +501,7 @@ def judge(emit, doc, document, cluster, call, run_scope):
           subject=f"{len(mutable)} mutable image references in {label}")
     public = {i: users for i, users in images.items() if image_parts(i)[0] in PUBLIC_REGISTRIES}
     check("K8S_IMAGE_REGISTRY", "Security", "WARN" if public else "PASS",
-          (f"{label}: {len(public)} image(s) come from public registries outside Amazon ECR ({plain(short_image(i) for i in public)}); their availability, rate limits and "
+          (f"{label}: {len(public)} image(s) {'comes' if len(public) == 1 else 'come'} from public registries outside Amazon ECR ({plain(short_image(i) for i in public)}); their availability, rate limits and "
            "content are outside the account's control and Inspector does not scan them there." if public else
            f"{label}: every image of the user workloads comes from Amazon ECR (private or Public Gallery) or a non-public registry."),
           "Consider ECR pull-through cache rules for the public registries (Docker Hub, Quay, GitHub, registry.k8s.io) so images come from the "
@@ -514,7 +514,7 @@ def judge(emit, doc, document, cluster, call, run_scope):
               (f"{label}: {len(exposed)} of {len(balancers)} Services of type LoadBalancer may be internet-facing: "
                + "; ".join(f"{b['namespace']}/{b['name']} ({b['scheme']}, {b['basis']})" for b in exposed[:5])
                + ". The in-tree controller makes internet-facing load balancers by default; the AWS Load Balancer Controller and EKS Auto Mode default to internal."
-               if exposed else f"{label}: the {len(balancers)} Service(s) of type LoadBalancer are internal."),
+               if exposed else f"{label}: the {len(balancers)} Service(s) of type LoadBalancer {'is' if len(balancers) == 1 else 'are'} internal."),
               "Set `service.beta.kubernetes.io/aws-load-balancer-scheme: internal` on Services that only serve the VPC, and for public ones restrict "
               "`loadBalancerSourceRanges` or put CloudFront or an ALB with AWS WAF in front.", [URL["nlb"], URL["network"]], 2, "MEDIUM", (),
               target_text=f"Kubernetes LoadBalancer Services in {label}", subject=f"{len(exposed)} possibly internet-facing Services in {label}")
@@ -538,10 +538,10 @@ def judge(emit, doc, document, cluster, call, run_scope):
         nxt = next_minor(doc["kube_version"])
         upto = f"{nxt[0]}.{nxt[1]}" if nxt else "the next version"
         check("K8S_REMOVED_API_VERSION", "Operational Excellence", "WARN" if hits else "PASS",
-              (f"{label} (Kubernetes {doc['kube_version']}): {len(hits)} object(s) use API versions that are not served in {upto} or earlier: "
+              (f"{label} (Kubernetes {doc['kube_version']}): {len(hits)} object(s) {'uses' if len(hits) == 1 else 'use'} API versions that are not served in {upto} or earlier: "
                + "; ".join(f"{h[0]} {h[1]} {h[5]} {h[2]} (removed in {h[3]}, use {h[4]})" for h in hits[:5])
                + (f" and {len(hits) - 5} more" if len(hits) > 5 else "") + ". The next apply of such a manifest fails; EKS upgrade insights cover API calls, this covers the manifests."
-               if hits else f"{label} (Kubernetes {doc['kube_version']}): the {applied} object(s) last applied with kubectl use API versions served in {upto}; "
+               if hits else f"{label} (Kubernetes {doc['kube_version']}): the {applied} object(s) last applied with kubectl {'uses' if applied == 1 else 'use'} API versions served in {upto}; "
                "objects deployed by Helm or GitOps carry no apply record and are covered by EKS upgrade insights."),
               "Update the manifests, charts and pipelines to the replacement API versions before the next control plane upgrade, then check the "
               "cluster's upgrade insights.", [URL["deprecation"], URL["upgrades"]], 2, "MEDIUM", hit_rows,
