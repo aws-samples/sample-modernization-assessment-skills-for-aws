@@ -28,12 +28,13 @@ import doctor as doctor_module  # noqa: E402
 HARNESSES = {
     # name: (skills dir token, invoke prefix, product name)
     "claude": {"dir": ".claude/skills", "invoke": "/", "product": "Claude Code",
-               "translator": 'the Agent tool with `model: "haiku"` and `effort: "low"`',
+               "translator": 'the Agent tool with `model: "haiku"` and `effort: "low"` (`moda-skill config` maps `haiku` to '
+                             'Claude Haiku 5.5 in this project)',
                "subagent": "the Agent tool"},
     "codex": {"dir": ".agents/skills", "invoke": "$", "product": "Codex CLI",
-              "translator": '`spawn_agent` without `model` and with `reasoning_effort: "low"` (your own model at low effort: Codex '
-                            'passes the task message to a sub-agent in a form only the parent\'s model can read, so a Terra or Luna '
-                            'sub-agent starts without its task), and with `fork_turns: "none"`',
+              "translator": '`spawn_agent` with `model` set to the small model of your own family (your model id with `luna` in '
+                            'place of `sol` or `terra`, for example `openai.gpt-5.6-luna`), `reasoning_effort: "low"` and '
+                            '`fork_turns: "none"` (a sub-agent that does not fork your conversation receives its task on another model)',
               "subagent": '`spawn_agent` with `fork_turns: "none"`: the brief is the whole input, and a forked sub-agent starts '
                           'with your whole conversation, about 150,000 to 215,000 tokens of it, in every request'},
     "kiro": {"dir": ".kiro/skills", "invoke": "/", "product": "Kiro CLI",
@@ -167,10 +168,37 @@ def wire_hooks(harness, scope, project_root, dry_run=False):
 TRANSLATOR_AGENT = ROOT / "skills/aws-mcp-setup/assets/kiro-translator-agent.json"
 
 
+CLAUDE_HAIKU = "claude-haiku-5-5"
+
+
+def pin_claude_haiku(scope, project_root, update=False, dry_run=False):
+    """Claude Code's Agent tool names a model only by alias (`haiku`), which resolves through ANTHROPIC_DEFAULT_HAIKU_MODEL:
+    a machine that maps it to an older or disabled Haiku starts every translator on the fallback model. Map `haiku` to
+    Claude Haiku 5.5 in the project's settings (never the user's); a value someone set there is kept unless --update."""
+    if scope == "user":
+        return None
+    path = Path(project_root) / ".claude/settings.json"
+    data = json.loads(path.read_text(encoding="utf-8-sig")) if path.is_file() and path.read_text(encoding="utf-8-sig").strip() else {}
+    env = data.setdefault("env", {})
+    if not isinstance(env, dict):
+        raise ValueError(f"{path}: env must be an object")
+    current = env.get("ANTHROPIC_DEFAULT_HAIKU_MODEL")
+    action = "unchanged" if current == CLAUDE_HAIKU else ("kept" if current and not update else ("update" if current else "install"))
+    if not dry_run and action in {"install", "update"}:
+        env["ANTHROPIC_DEFAULT_HAIKU_MODEL"] = CLAUDE_HAIKU
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+    return {"action": action, "path": str(path), "model": CLAUDE_HAIKU if action != "kept" else current,
+            "note": "the report translators start with model haiku; this project maps haiku to this model"}
+
+
 def wire_agents(harness, scope, project_root, update=False, dry_run=False):
     """Kiro CLI sets a sub-agent's model only through an agent file, so install `moda-translator` (a small model) for the
-    report translation. Claude Code and Codex take the model and effort on the sub-agent call itself, so they need no
-    file. An agent file someone edited (another model) is kept unless --update."""
+    report translation. Claude Code takes the model alias on the sub-agent call, mapped to Haiku 5.5 in the project
+    settings; Codex takes the model id on the call itself. An agent file someone edited (another model) is kept unless
+    --update."""
+    if harness == "claude":
+        return pin_claude_haiku(scope, project_root, update=update, dry_run=dry_run)
     if harness != "kiro":
         return None
     root = Path.home() if scope == "user" else Path(project_root)

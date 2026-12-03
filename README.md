@@ -212,15 +212,15 @@ session's model and effort from the client's own records and prints the recommen
 line; the report records the model and says so when a small one was used. The tiers are in
 [models.json](skills/moda-skill/assets/models.json).
 
-The report translation runs at low effort by design. Claude Code uses Haiku and Kiro CLI the
-`moda-translator` agent (`claude-haiku-5.5`). Codex uses the session's own model, because it hands a
-sub-agent its task in a form only the parent's model can read. Translation needs care
+The report translation runs at low effort by design, on a small model: Claude Haiku 5.5 on Claude Code
+(`moda-skill config` maps the `haiku` alias to it in the project settings) and on Kiro CLI (the
+`moda-translator` agent), and the small model of the session's family on Codex (`gpt-5.6-luna` for a
+GPT-5.6 session), started without the parent conversation. Translation needs care
 with numbers and terms rather than deep reasoning. The translation checker refuses a changed number or
 identifier, an avoided term, an English label left in place, a verb sentence ending, and a sentence
 that still reads as English (the trace of word-by-word substitution, which Luna produced in a
 measured Codex run). When the chosen model is not available in your setup, the agent retries one
-size up. On Claude Code with Amazon Bedrock, check that the model your settings map to Haiku
-(`ANTHROPIC_DEFAULT_HAIKU_MODEL`) is enabled in the account.
+size up. On Claude Code with Amazon Bedrock, check that Claude Haiku 5.5 is enabled in the account.
 
 ## Permissions
 

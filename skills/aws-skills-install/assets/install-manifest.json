@@ -127,10 +127,10 @@
     {
       "name": "aws-mcp-setup",
       "source": "skills/aws-mcp-setup",
-      "digest": "6cbe8b2ebfcd0860c6f55ba73aa0e71e048d73e89a2fa0cbbdd344c4feaca746",
+      "digest": "df54103f8ab9592488fb7a2e760de20ec43896631c250c4b159adb736e11e64d",
       "stamp": {
         "package": "moda-skills",
-        "sha256": "6cbe8b2ebfcd0860c6f55ba73aa0e71e048d73e89a2fa0cbbdd344c4feaca746"
+        "sha256": "df54103f8ab9592488fb7a2e760de20ec43896631c250c4b159adb736e11e64d"
       },
       "files": [
         {
@@ -165,8 +165,8 @@
         },
         {
           "path": "references/output-language.md",
-          "bytes": 12471,
-          "sha256": "0bc729e30a639a01340a8c7299f59de87700f64b988c95f6f9b2af917d1177ed"
+          "bytes": 12601,
+          "sha256": "0221e610a75e2fc89c297d880bbc27fb9f9af3e589a4e17a689dd6b1aa9e015e"
         },
         {
           "path": "references/run-metadata.md",

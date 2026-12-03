@@ -381,10 +381,19 @@ class HookWiring(unittest.TestCase):
             self.assertEqual(config("kiro")["action"], "kept", "a model the person chose stays")
             self.assertEqual(json.loads((project / ".kiro/agents/moda-translator.json").read_text())["model"], "gpt-5.6-luna")
             self.assertEqual(config("kiro", "--update")["action"], "update")
-            for harness in ("claude", "codex"):
-                self.assertIsNone(config(harness), "Claude Code and Codex set the model on the sub-agent call")
+            self.assertIsNone(config("codex"), "Codex sets the model on the sub-agent call")
+            # Claude Code names a model only by alias: the project maps haiku to Haiku 5.5, and keeps a value set there.
+            claude = config("claude")
+            self.assertEqual((claude["action"], claude["model"]), ("install", "claude-haiku-5-5"))
+            self.assertEqual(json.loads((project / ".claude/settings.json").read_text())["env"]["ANTHROPIC_DEFAULT_HAIKU_MODEL"], "claude-haiku-5-5")
+            self.assertEqual(config("claude")["action"], "unchanged")
+            settings = json.loads((project / ".claude/settings.json").read_text())
+            settings["env"]["ANTHROPIC_DEFAULT_HAIKU_MODEL"] = "my-haiku"
+            (project / ".claude/settings.json").write_text(json.dumps(settings))
+            self.assertEqual(config("claude")["action"], "kept")
+            self.assertEqual(config("claude", "--update")["action"], "update")
         # Each client's entry skill names how to start a translator on a small model at low effort.
-        for harness, words in (("claude", 'model: "haiku"'), ("codex", 'without `model` and with `reasoning_effort: "low"`'), ("kiro", "moda-translator")):
+        for harness, words in (("claude", 'model: "haiku"'), ("codex", '`luna` in place of `sol` or `terra`'), ("kiro", "moda-translator")):
             rendered = run_python(str(CLI), "render", "--harness", harness, capture_output=True, text=True).stdout
             self.assertIn("at low effort", rendered)
             self.assertIn(words, rendered)
