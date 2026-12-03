@@ -475,6 +475,33 @@ class HookWiring(unittest.TestCase):
             self.assertEqual(pinned.returncode, 2, pinned.stderr)
             self.assertIn("AWS_PROFILE must stay the run's profile", pinned.stderr)
 
+    def test_a_run_installs_no_packages(self):
+        """Field case: a Codex run whose translators stalled pip-installed a machine-translation package and downloaded
+        its model, then translated the report with it. During a run the guard refuses package installs."""
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp).resolve()
+            run = project / "artifacts/shop/20261115T000000Z"
+            (run / "01-setup").mkdir(parents=True)
+            (run / "scope.json").write_text(json.dumps({"auth": {"mode": "profile", "profile": "assessment"}, "regions": ["us-east-1"]}))
+            def guard(command):
+                event = json.dumps({"tool_name": "Bash", "cwd": str(project), "tool_input": {"command": command}})
+                return run_python(str(HOOK), "guard", "--root", str(project), input=event, capture_output=True, text=True, cwd=project)
+            for command in ('d=.work/argos; python3 -m pip install --quiet --target "$d" argostranslate==1.11.0',
+                            "pip install deep-translator", "pip3 install --user googletrans", "uv pip install argostranslate",
+                            "brew install translate-shell", "cd /tmp && sudo apt-get install -y translate-shell"):
+                with self.subTest(command=command):
+                    r = guard(command)
+                    self.assertEqual(r.returncode, 2, r.stderr)
+                    self.assertIn("installs no packages", r.stderr)
+            for command in ("grep -n 'pip install' notes.md", "echo 'run npm install in the folder'", "npm install --no-save playwright",
+                            "python3 scripts/doctor.py --target claude", "git add -A"):
+                with self.subTest(command=command):
+                    self.assertEqual(guard(command).returncode, 0, command)
+            with tempfile.TemporaryDirectory() as elsewhere:
+                outside = json.dumps({"tool_name": "Bash", "cwd": elsewhere, "tool_input": {"command": "pip install certifi"}})
+                self.assertEqual(run_python(str(HOOK), "guard", input=outside, capture_output=True, text=True, cwd=elsewhere).returncode, 0,
+                                 "outside a run the guard leaves installs alone")
+
 
 
 class DelayedUsageRefreshTests(unittest.TestCase):

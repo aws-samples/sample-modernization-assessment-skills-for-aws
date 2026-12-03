@@ -80,7 +80,7 @@ The helper does not translate; the agent does, in parallel chunks, and the helpe
    English word glued to the translation), the trace of word-by-word substitution; translate those units again as whole
    sentences. `check` exits 3 with every remaining problem and its reason (a changed number or ID, a glossary
    phrase to avoid, an English label left in place); fix those targets in the plan and run `check` again until it
-   passes. Without a sub-agent tool, translate the chunks yourself one after another.
+   passes. Without a sub-agent tool, translate the chunks yourself one after another. When a translator does not deliver its chunk, start it again once, then translate that chunk yourself; never use a translation package, engine or service, and install nothing (the guard refuses package installs during a run).
 4. Apply into a fresh directory outside the canonical source (running `apply` again after a fix replaces its earlier
    output, which moves to `localization-work/replaced-<UTC time>/`; do not delete it by hand):
 

@@ -322,6 +322,23 @@ def kube_reason(tokens, ctx):
     return None
 
 
+# Package installs during a run: the stage helpers bring what an assessment needs, and nothing else is installed from the
+# internet (a field run pip-installed a machine-translation package and its model when its translators stalled).
+INSTALL = re.compile(r"^(?:sudo\s+)?(?:\S*/)?(?:(?:pip3?|pipx|conda|mamba|micromamba|brew|gem|port)\s+(?:install|add)\b|"
+                     r"python[0-9.]*\s+-m\s+pip\s+install\b|uv\s+(?:pip\s+install|add|tool\s+install)\b|"
+                     r"(?:apt|apt-get|yum|dnf)\s+install\b)")
+
+
+def install_reason(tokens, ctx):
+    """During a run: the reason a command installs a package, else None (npm is left to the toolkit's renderer setup)."""
+    if not ctx or not tokens:
+        return None
+    if INSTALL.search(" ".join(tokens)):
+        return ("an assessment installs no packages: the stage helpers bring what the run needs, and a report is "
+                "translated by the translators themselves, never by a translation package, engine or service")
+    return None
+
+
 # Programs whose arguments are text or file names, never a command they start: `grep -n aws doctor.py` or `echo aws`
 # names the word, it does not run the CLI. `find` runs a command only after -exec/-execdir/-ok/-okdir.
 TEXT_PROGRAMS = {"grep", "egrep", "fgrep", "rg", "ag", "ack", "sed", "awk", "gawk", "cat", "echo", "printf", "head", "tail",
@@ -595,7 +612,7 @@ def plan_reason(form, ctx):
 
 
 # A shell command the guard looks at: AWS, encoded PowerShell, Kubernetes tools, or a path of the skills, hooks and run records.
-RELEVANT = re.compile(r"(?i)aws|boto|encodedcommand|-enc\b|\bpwsh\b|\bpowershell\b|\.kiro|\.claude|\.agents|\.codex|"
+RELEVANT = re.compile(r"(?i)aws|boto|encodedcommand|-enc\b|\bpwsh\b|\bpowershell\b|\.kiro|\.claude|\.agents|\.codex|install|\badd\b|"
                       r"kubectl|helm|k9s|eksctl|kubectx|kubens|\boc\b|k8s_export|kubernetes|\.kube|"
                       + re.escape(APPROVED_FILE) + "|access-check|scope\\.json|moda-skill")
 
@@ -643,7 +660,7 @@ def guard(event, project_root=None, pinned=False):
                 blocked.append("~/.aws/credentials and the credential caches hold secrets; the assessment never reads them")
         if not tokens:
             continue
-        reason = inline_code_reason(tokens) or kube_reason(tokens, ctx)
+        reason = inline_code_reason(tokens) or kube_reason(tokens, ctx) or install_reason(tokens, ctx)
         if reason:
             blocked.append(reason)
             continue
