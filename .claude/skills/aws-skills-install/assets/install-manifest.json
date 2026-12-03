@@ -203,16 +203,16 @@
     {
       "name": "aws-as-is-analysis",
       "source": "skills/aws-as-is-analysis",
-      "digest": "3852e023cb127a3377c280657c03f07eb08dc81589ec9b4a8e7475d04571ad8c",
+      "digest": "0661ef319ba76b0f2161538168413478aad9610770d716decf0affeba5f30456",
       "stamp": {
         "package": "moda-skills",
-        "sha256": "3852e023cb127a3377c280657c03f07eb08dc81589ec9b4a8e7475d04571ad8c"
+        "sha256": "0661ef319ba76b0f2161538168413478aad9610770d716decf0affeba5f30456"
       },
       "files": [
         {
           "path": "SKILL.md",
-          "bytes": 12563,
-          "sha256": "f6b8a3084759d48416b064b5e89f1e58c3d470f4d232f0d705df92ab98a95d00"
+          "bytes": 12760,
+          "sha256": "2558dd3b26709f0864e6881eba43d17804f56c0ecac49ab7b8078cf36008f66d"
         },
         {
           "path": "agents/openai.yaml",
@@ -226,8 +226,8 @@
         },
         {
           "path": "references/data-contract.md",
-          "bytes": 15752,
-          "sha256": "7f1687342b39af11f64db6bf751918eb02314e378a529d7e8612d37f3a3ff13b"
+          "bytes": 15840,
+          "sha256": "f4aea6571646dd2fa847deefd1cc90584865cfc583b2a7bc08b7e5b23c7f7bf0"
         },
         {
           "path": "references/host-inspection.md",
@@ -241,8 +241,8 @@
         },
         {
           "path": "references/workload-evidence.md",
-          "bytes": 8872,
-          "sha256": "ff01dddf9cbff0c22a344f97c5b79ec4a7c093319c9708b5445402073c79bc81"
+          "bytes": 8890,
+          "sha256": "b9b7a502cdfd769eaa69b84f799df00411c45d8dae05992d944d29154b506c2b"
         },
         {
           "path": "scripts/_host_probe.py",

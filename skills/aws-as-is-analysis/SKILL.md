@@ -64,7 +64,9 @@ Collect one account per snapshot. For multiple accounts, repeat into separate di
    ```
 
    The enriched snapshot carries `scope-resources.json`, which the review and the diagram audit use. Do not write per-run collection scripts for what this helper covers; if a material question needs another read-only call, add it as a supplementary record in the same format and say why. Then follow [workload evidence enrichment](references/workload-evidence.md) before declaring application, database or delivery evidence unavailable. Trace scoped resources to their stacks, bootstrap/deployment definitions and repositories. Inspect relevant authorized evidence; record denied, unavailable, excluded and budget-limited branches of discovery. An inventory-only request may stop after inventory.
-6. Write `as-is-report.md` using the [template](assets/as-is-report.template.md), from the snapshot digest:
+6. Write the current-state report to `$RUN_DIR/03-as-is-enriched/as-is-report.md` (the merge leaves a short note there;
+   replace it with the whole report; for an inventory-only run, `$RUN_DIR/03-as-is/as-is-report.md`) using the
+   [template](assets/as-is-report.template.md), from the snapshot digest:
 
    ```bash
    python3 "$SKILL_DIR/scripts/as_is_digest.py" --run-dir "$RUN_DIR"

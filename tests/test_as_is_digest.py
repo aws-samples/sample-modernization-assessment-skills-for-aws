@@ -94,6 +94,9 @@ class SnapshotDigest(unittest.TestCase):
         text = (ROOT / "skills/aws-as-is-analysis/SKILL.md").read_text(encoding="utf-8")
         self.assertIn("as_is_digest.py", text)
         self.assertIn("Do not print or read whole run files", text)
+        # Field case: clients wrote the report to 03-as-is/ or the run folder, which left the enriched snapshot with the
+        # merge's short note only; the skill names one path.
+        self.assertIn("`$RUN_DIR/03-as-is-enriched/as-is-report.md`", text)
         entry = (ROOT / "skills/moda-skill/SKILL.template.md").read_text(encoding="utf-8")
         self.assertIn("Do not print or read whole run files", entry)
 

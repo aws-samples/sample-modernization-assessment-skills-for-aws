@@ -6,7 +6,8 @@ A run directory contains one assessment's related files. Never overwrite a colle
 RUN_DIR/
   01-setup/access-check.json
   02-toolkit/toolkit-check.json
-  03-as-is/{collection-manifest.json,inventory.json,raw/,as-is-report.md}
+  03-as-is/{collection-manifest.json,inventory.json,raw/}
+  03-as-is-enriched/{collection-manifest.json,inventory.json,raw/,scope-resources.json,as-is-report.md}
   04-review/{findings.json,scorecard.json,review.md,review.html,diagrams/}
   05-modernization/{pathways.json,recommendations.md,recommendations.html,diagrams/}
 ```
