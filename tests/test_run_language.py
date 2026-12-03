@@ -148,6 +148,16 @@ class RunLanguageTests(unittest.TestCase):
             self.assertTrue(list(folder.glob("replaced-*/chunk-00.ko.txt")))
             self.assertEqual(len((folder / "chunk-00.src.txt").read_text().splitlines()), count)
 
+    def test_a_zone_label_left_in_english_is_refused(self):
+        """Field case: a Codex translator returned both 'AZ us-east-1a' and 'AZ us-east-1b' unchanged, so no unit of the
+        form was translated and the Korean diagram kept six English zone labels."""
+        glossary = json.loads((ROOT / "skills/aws-mcp-setup/assets/glossary.ko.json").read_text(encoding="utf-8"))
+        plan = {"output_language": "ko", "glossary": {"terms": glossary["terms"], "avoid": glossary.get("avoid", {}),
+                                                      "target_patterns": glossary.get("target_patterns", [])}}
+        self.assertIn("report label 'AZ' must be translated", locale.unit_error(plan, {"source": "AZ us-east-1a", "preserve": True, "target": None}, "ko") or "")
+        self.assertIsNone(locale.unit_error(plan, {"source": "AZ us-east-1a", "preserve": False, "target": "\uac00\uc6a9 \uc601\uc5ed us-east-1a"}, "ko"))
+        self.assertIsNone(locale.unit_error(plan, {"source": "shopnow-db-1", "preserve": True, "target": None}, "ko"))
+
     def test_merge_still_reads_json_chunks_of_an_earlier_version(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp) / "06-assessment"; root.mkdir()

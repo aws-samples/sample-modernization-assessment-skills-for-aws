@@ -506,6 +506,10 @@ def untranslated_label(source, terms, language):
     text = PROTECTED.sub(" ", source).strip(" :·-*|()[]")
     if text in terms and terms[text] != text:
         return text
+    # A label around a name or an ID ("AZ us-east-1a", "NAT gateway nat-0a1b"): the words without the identifiers.
+    words = re.sub(r"\s+", " ", CODE_TOKEN.sub(" ", text)).strip(" :·-*|()[]")
+    if words != text and words in terms and terms[words] != words:
+        return words
     # A report label in front of text written in the target language ("**Suggestion** ...", "Alternatives: ...").
     lead = re.match(r"^[\s*_#>-]*([A-Z][A-Za-z &/-]{1,40}?)(?:\*\*|:)(?:\s|$)", source)
     if lead and lead.group(1) in terms and terms[lead.group(1)] != lead.group(1):
