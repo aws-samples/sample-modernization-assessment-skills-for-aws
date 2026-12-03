@@ -104,7 +104,7 @@ class ScopeDiscoveryTests(unittest.TestCase):
 
 class ScopeDefaultTests(unittest.TestCase):
     def test_stacks_named_after_the_workload_are_the_default(self):
-        """Field case (2.3.6-pr3): the request named workload shopnow and seven shopnow-* stacks existed, but the default was
+        """Field case: the request named workload shopnow and seven shopnow-* stacks existed, but the default was
         the whole account because no single stack identified the workload."""
         discovery = load("scope_discovery_defaults", "skills/aws-cli-setup/scripts/scope_discovery.py")
         regions = {"us-east-1": {"status": "ok", "resources": 600}}

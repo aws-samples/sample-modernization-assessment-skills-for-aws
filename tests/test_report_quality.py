@@ -388,7 +388,7 @@ class NextStepsCatalog(unittest.TestCase):
 
 
     def test_agent_source_checks_rename_correct_or_drop_selected_services(self):
-        """Field case (2.3.5-pr3): the agents re-checked the selected services (Security Hub renamed to Security Hub CSPM,
+        """Field case: the agents re-checked the selected services (Security Hub renamed to Security Hub CSPM,
         a new source page) but had nowhere to record it: one wrote a note the report never read, another wrapped
         recommend.py to swap catalog text. next-steps-checks.json is that place, and the report applies it."""
         inventory = {"resources": [{"id": "r1", "type": "rds.cluster", "attributes": {"Engine": "aurora-postgresql"}, "name": "db"}]}
@@ -431,7 +431,7 @@ class NextStepsCatalog(unittest.TestCase):
 
 
     def test_source_checks_do_not_rewrite_the_reason_and_explain_a_change(self):
-        """Field case (2.3.6-pr3): one client marked every service 'changed' and rewrote the text for the workload; a
+        """Field case: one client marked every service 'changed' and rewrote the text for the workload; a
         change is now only what the page says differently, with a note, and the reason stays as selected."""
         for bad, why in (({"status": "changed", "official_description": "x"}, "without a note"),
                          ({"status": "changed", "official_description": "x", "why": "tailored", "note": "n"}, "not a source fact"),
@@ -574,7 +574,7 @@ class UsageAutoImport(unittest.TestCase):
             self.assertIn("- Kiro credits: 4.25", (run / "06-assessment/assessment.md").read_text())
             self.assertIn("4.25", (run / "06-assessment-ko/assessment.md").read_text())
             self.assertEqual(json.loads((run / "06-assessment/assessment-summary.json").read_text())["run_metadata"]["totals"]["requests"], 6)
-            # Field case (2.3.5-pr3): only the English summary was refreshed; the Korean one kept a snapshot from mid-run.
+            # Field case: only the English summary was refreshed; the Korean one kept a snapshot from mid-run.
             ko_summary = json.loads((run / "06-assessment-ko/assessment-summary.json").read_text())
             self.assertEqual((ko_summary["run_metadata"]["totals"]["requests"], ko_summary["language"]), (6, "ko"))
             self.assertEqual(sorted(first["summaries"]), ["06-assessment-ko/assessment-summary.json", "06-assessment/assessment-summary.json"])

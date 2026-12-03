@@ -173,7 +173,7 @@ class ReadOnlyGuard(unittest.TestCase):
                 self.assertFalse(blocked(command), command)
 
     def test_the_word_aws_in_text_or_a_json_key_is_not_a_call(self):
-        """Field case (2.3.6-pr3): `grep -n -i "aws" doctor.out` was refused for using no --profile, and inline Python that
+        """Field case: `grep -n -i "aws" doctor.out` was refused for using no --profile, and inline Python that
         read d['aws'] from toolkit-check.json was refused as AWS code."""
         def blocked(command):
             return run_hook("guard", {"tool_name": "shell", "tool_input": {"command": command}}, ROOT).returncode == 2
@@ -193,7 +193,7 @@ class ReadOnlyGuard(unittest.TestCase):
                 self.assertTrue(blocked(command), command)
 
     def test_here_documents_are_input_not_shell(self):
-        """Field case (2.3.7-pr3): `python3 - <<'PY'` with `shutil.which('aws')` in the body was refused as an aws call: the
+        """Field case: `python3 - <<'PY'` with `shutil.which('aws')` in the body was refused as an aws call: the
         body was parsed as shell. A body is now checked as what reads it: shell, inline code or data."""
         def blocked(command):
             return run_hook("guard", {"tool_name": "shell", "tool_input": {"command": command}}, ROOT).returncode == 2
@@ -212,7 +212,7 @@ class ReadOnlyGuard(unittest.TestCase):
                 self.assertTrue(blocked(command), command)
 
     def test_kubernetes_words_in_labels_or_urls_are_not_cluster_calls(self):
-        """Field case (2.3.8-pr3): inline Python that wrote a diagram label "bastion (kubectl)" or a translation with the URL
+        """Field case: inline Python that wrote a diagram label "bastion (kubectl)" or a translation with the URL
         text "get-helm-3" was refused as Kubernetes code, and one client moved the code to a file to get past the guard."""
         ctx = {"root": Path("/tmp/project"), "run": Path("/tmp/project/run"), "mode": "profile", "profile": "assessment", "regions": []}
         def reason(code):
@@ -228,7 +228,7 @@ class ReadOnlyGuard(unittest.TestCase):
                 self.assertIn("calls Kubernetes", reason(code) or "")
 
     def test_the_sdk_named_in_text_is_not_an_sdk_call(self):
-        """Field case (2.3.10-pr3): inline Python that edited advice.json with the text "AWS SDK for Python (Boto3)" was
+        """Field case: inline Python that edited advice.json with the text "AWS SDK for Python (Boto3)" was
         refused as AWS code, twice."""
         def blocked(command):
             return run_hook("guard", {"tool_name": "shell", "tool_input": {"command": command}}, ROOT).returncode == 2
@@ -302,7 +302,7 @@ class StopGate(unittest.TestCase):
             self.assertEqual((run / ".moda-stop-continues").read_text(), "3")
 
     def test_a_korean_run_is_reminded_to_write_its_progress_in_korean(self):
-        """Field case (2.3.13-pr3): Korean runs wrote their stage 5 progress lines (specialists, synthesis, rendering,
+        """Field case: Korean runs wrote their stage 5 progress lines (specialists, synthesis, rendering,
         translation) in English. Every continue reason of a non-English run names the run language."""
         sentence = "Write your progress lines and messages to the person in the run language, Korean (ko)."
         for complete in (False, True):
@@ -320,7 +320,7 @@ class StopGate(unittest.TestCase):
             self.assertNotIn("run language", reason)
 
     def test_kiro_starts_the_waiting_refresher_at_any_stop_of_an_unfinished_run(self):
-        """Field case (2.3.11-pr3): Kiro's stop gate continued a turn during collection, stages 3 to 5 then ran in that one
+        """Field case: Kiro's stop gate continued a turn during collection, stages 3 to 5 then ran in that one
         turn, and no Stop hook ran at its end; the report kept 44 of 207 requests. A stop at any stage now starts the
         refresher, which waits for the report."""
         from unittest.mock import patch
@@ -388,20 +388,20 @@ class HookWiring(unittest.TestCase):
             rendered = run_python(str(CLI), "render", "--harness", harness, capture_output=True, text=True).stdout
             self.assertIn("at low effort", rendered)
             self.assertIn(words, rendered)
-            # Field cases (2.3.5-pr3): Kiro saved run notes to its own memory, and a final message counted 18 open
+            # Field cases: Kiro saved run notes to its own memory, and a final message counted 18 open
             # questions where the report listed 11.
             self.assertIn("Do not use the client's own memory", rendered)
             self.assertIn("do not look anything up in it, at the start or later", rendered)
             self.assertIn("take every count from `06-assessment/assessment-summary.json` `counts`", rendered)
-            # Field cases (2.3.6-pr3): sub-agents and the main agent wrote scratch files with account data to /tmp, a
+            # Field cases: sub-agents and the main agent wrote scratch files with account data to /tmp, a
             # final message gave the report only as a link, and Korean runs reported progress in English.
             self.assertIn("that includes /tmp", rendered)
             self.assertIn("give the report path(s) as plain text", rendered)
             self.assertIn("in the run language (Korean for `lang ko`)", rendered)
-            # Field case (2.3.13-pr3): Claude Code left the model-check line inside a folded tool output.
+            # Field case: Claude Code left the model-check line inside a folded tool output.
             self.assertIn("Your first reply text to the person starts with its one-line message, word for word, as plain text before anything else", rendered)
             self.assertIn("not only inside a tool output", rendered)
-        # Field case (2.3.7-pr3): a run left the recommendations "as generated" "given time constraints".
+        # Field case: a run left the recommendations "as generated" "given time constraints".
         self.assertIn("There is no time limit", rendered)
         codex = run_python(str(CLI), "render", "--harness", "codex", capture_output=True, text=True).stdout
         self.assertNotIn("Terra model", codex, "a Terra sub-agent cannot read the task Codex hands it")
@@ -440,7 +440,7 @@ class HookWiring(unittest.TestCase):
             codex = json.loads((project / ".codex/hooks.json").read_text())
             self.assertIn("Stop", codex["hooks"])
             self.assertIn(f"{root}/.agents/skills/moda-skill/scripts/hook.py", codex["hooks"]["PreToolUse"][0]["hooks"][0]["command"])
-            # Field case (2.3.5-pr3): on a loaded host the guard reached a 20 s limit and the client ran the tool unchecked.
+            # Field case: on a loaded host the guard reached a 20 s limit and the client ran the tool unchecked.
             # The guard answers in about 0.1 s; the limits leave room for a busy machine.
             self.assertEqual({h["timeout"] for h in guards}, {60})
             self.assertEqual(next(h for h in kiro["hooks"] if h["trigger"] == "Stop")["timeout"], 90)
@@ -496,14 +496,14 @@ class DelayedUsageRefreshTests(unittest.TestCase):
                 self.assertEqual(later.call_count, 1)
                 argv = later.call_args[0][0]
                 self.assertIn("time.sleep", argv[2]); self.assertIn("refresh-usage", argv)
-                # Field case (2.3.10-pr3): the final Kiro turn ended minutes after the report and no Stop hook ran then;
+                # Field case: the final Kiro turn ended minutes after the report and no Stop hook ran then;
                 # one refresher per run now keeps refreshing for about half an hour.
                 self.assertIn(".moda-refresh.pid", argv[2]); self.assertIn("300, 300", argv[2])
                 self.assertEqual(argv[3], str(run / "06-assessment/assessment.html"), "the delayed refresh waits for the report")
                 self.assertTrue(later.call_args[1]["start_new_session"], "detached: the stop is never held up")
                 hook.refresh_usage(run, {"transcript_path": "/x.jsonl"})
                 self.assertEqual(later.call_count, 1, "Claude Code and Codex: the refresh at the stop is enough")
-                # field case (2.3.4-pr3): the Kiro turn ended while the report was still rendering in the background
+                # field case: the Kiro turn ended while the report was still rendering in the background
                 (run / "06-assessment/assessment.html").unlink()
                 now.reset_mock()
                 hook.refresh_usage(run, {}, delayed=True)
@@ -511,7 +511,7 @@ class DelayedUsageRefreshTests(unittest.TestCase):
                 self.assertEqual(later.call_count, 2, "but the delayed refresh is scheduled and waits for the report")
 
     def test_a_slow_usage_refresh_finishes_in_the_background(self):
-        """Field case (2.3.6-pr3): on a loaded machine the refresh at the last stop did not finish in 20 s, and the report
+        """Field case: on a loaded machine the refresh at the last stop did not finish in 20 s, and the report
         kept the usage from before the translation."""
         import subprocess
         from unittest.mock import patch

@@ -206,7 +206,7 @@ class ReaderFeedbackTests(unittest.TestCase):
         self.assertEqual(self.report.rule_words("ALARM_NOTIFICATION_TARGET"), "Alarm notification target")
         self.assertEqual(self.report.rule_words("EKS_ADMIN_IAM_USER"), "EKS admin IAM user")
         self.assertEqual(self.report.rule_words("GENAI_INVOCATION_LOGGING"), "GenAI invocation logging")
-        # Field case (2.3.5-pr3): "Elasticache" in a rule label; service names keep their AWS spelling.
+        # Field case: "Elasticache" in a rule label; service names keep their AWS spelling.
         self.assertEqual(self.report.rule_words("ELASTICACHE_MULTI_AZ"), "ElastiCache multi AZ")
         self.assertEqual(self.report.rule_words("ALARM_CLOUDWATCH_DYNAMODB"), "Alarm CloudWatch DynamoDB")
         plural = self.report.kit.plural_text
@@ -215,7 +215,7 @@ class ReaderFeedbackTests(unittest.TestCase):
                          "3 runs, 1 failed; 0 backup plans; 2 EC2 instances; 2 policies; 4 indexes")
         self.assertEqual(plural("check the topic(s) of 1,200 resource(s)"), "check the topic(s) of 1,200 resources")
         self.assertEqual(self.report.plain_words("<b>1 open question(s)</b>"), "<b>1 open question</b>")
-        # Field case (2.3.6-pr3): two account checks share the support-plan question; replacing the first one's target read
+        # Field case: two account checks share the support-plan question; replacing the first one's target read
         # "The the resources listed and Health APIs answered ...".
         question = "Which AWS Support plan does this account have? The Trusted Advisor and Health APIs answered 'subscription required'."
         shared = [{"id": "f1", "rule_id": "TRUSTED_ADVISOR_ACCESS", "status": "UNKNOWN", "target": "Trusted Advisor", "question": question, "recommendation": "x"},
@@ -224,7 +224,7 @@ class ReaderFeedbackTests(unittest.TestCase):
         per_resource = [{"id": f"f{i}", "rule_id": "ALARM_NOTIFICATION_TARGET", "status": "UNKNOWN", "target": name,
                          "question": f"Who receives the alarms of {name}?", "recommendation": "x"} for i, name in enumerate(("orders-db", "catalog-db"))]
         self.assertEqual(self.report.question_groups(per_resource)[0][0], "Who receives the alarms of the resources listed?")
-        # Field case (2.3.10-pr3): "an IAM user signs in" became "an IAM user s*** in"; with the account's user names known,
+        # Field case: "an IAM user signs in" became "an IAM user s*** in"; with the account's user names known,
         # only those are masked.
         self.report.KNOWN_USERS.clear(); self.report.KNOWN_USERS.add("jdoe")
         try:
@@ -327,7 +327,7 @@ class ReaderFeedbackTests(unittest.TestCase):
         self.assertIn("3 items; 1 component kept unchanged", table); self.assertIn("Replace, then retire", table); self.assertIn("Aurora reader (1a)", table)
         self.assertEqual(self.report.to_be_changes_html(None), "")
         self.assertIn("Run wall-clock", self.report.run_clock_html({"run_id": "20260101T000000Z"}))
-        # Field case (2.3.7-pr3): a Korean report's wall-clock read 42 min for a 62-minute run; the figure stops at the
+        # Field case: a Korean report's wall-clock read 42 min for a 62-minute run; the figure stops at the
         # English report, and a run that will be translated now says so.
         self.report.WALL_CLOCK["language"] = "ko"
         try:
@@ -511,7 +511,7 @@ class UnifiedReportTests(unittest.TestCase):
             self.assertIn("### Key improvements", md)
             self.assertIn("| Security | Fix first |", md)
             self.assertIn("### A. Evidence", md)
-            # Field case (2.3.7-pr3): the Markdown had no appendix D and repeated the reference heading.
+            # Field case: the Markdown had no appendix D and repeated the reference heading.
             self.assertIn("### D. Account-level services and query scope", md)
             self.assertIn("### E. Reference material", md)
             self.assertNotIn("\n## Reference material", md)
