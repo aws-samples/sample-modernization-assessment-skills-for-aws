@@ -214,8 +214,9 @@ line; the report records the model and says so when a small one was used. The ti
 
 The report translation runs at low effort by design, on a small model: Claude Haiku 5.5 on Claude Code
 (`moda-skill config` maps the `haiku` alias to it in the project settings) and on Kiro CLI (the
-`moda-translator` agent), and the small model of the session's family on Codex (`gpt-5.6-luna` for a
-GPT-5.6 session), started without the parent conversation. Translation needs care
+`moda-translator` agent). Codex uses the session's own model at low effort, started without the parent
+conversation, because it hands a sub-agent its task in a form only the parent's model can read.
+Translation needs care
 with numbers and terms rather than deep reasoning. The translation checker refuses a changed number or
 identifier, an avoided term, an English label left in place, a verb sentence ending, and a sentence
 that still reads as English (the trace of word-by-word substitution, which Luna produced in a

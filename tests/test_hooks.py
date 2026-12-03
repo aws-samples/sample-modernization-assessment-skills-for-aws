@@ -393,7 +393,7 @@ class HookWiring(unittest.TestCase):
             self.assertEqual(config("claude")["action"], "kept")
             self.assertEqual(config("claude", "--update")["action"], "update")
         # Each client's entry skill names how to start a translator on a small model at low effort.
-        for harness, words in (("claude", 'model: "haiku"'), ("codex", '`luna` in place of `sol` or `terra`'), ("kiro", "moda-translator")):
+        for harness, words in (("claude", 'model: "haiku"'), ("codex", 'without `model`, with `reasoning_effort: "low"` and `fork_turns: "none"`'), ("kiro", "moda-translator")):
             rendered = run_python(str(CLI), "render", "--harness", harness, capture_output=True, text=True).stdout
             self.assertIn("at low effort", rendered)
             self.assertIn(words, rendered)

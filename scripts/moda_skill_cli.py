@@ -32,9 +32,10 @@ HARNESSES = {
                              'Claude Haiku 5.5 in this project)',
                "subagent": "the Agent tool"},
     "codex": {"dir": ".agents/skills", "invoke": "$", "product": "Codex CLI",
-              "translator": '`spawn_agent` with `model` set to the small model of your own family (your model id with `luna` in '
-                            'place of `sol` or `terra`, for example `openai.gpt-5.6-luna`), `reasoning_effort: "low"` and '
-                            '`fork_turns: "none"` (a sub-agent that does not fork your conversation receives its task on another model)',
+              "translator": '`spawn_agent` without `model`, with `reasoning_effort: "low"` and `fork_turns: "none"`: your own model '
+                            'at low effort, from the brief alone, also when you start a translator again (Codex hands a sub-agent '
+                            'its task in a form only your model reads, so a Luna or Terra translator under another model starts with '
+                            'an empty task, and a forked one carries your whole conversation)',
               "subagent": '`spawn_agent` with `fork_turns: "none"`: the brief is the whole input, and a forked sub-agent starts '
                           'with your whole conversation, about 150,000 to 215,000 tokens of it, in every request'},
     "kiro": {"dir": ".kiro/skills", "invoke": "/", "product": "Kiro CLI",

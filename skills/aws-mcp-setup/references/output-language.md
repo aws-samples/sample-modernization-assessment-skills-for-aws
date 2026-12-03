@@ -67,7 +67,7 @@ The helper does not translate; the agent does, in parallel chunks, and the helpe
    | Client | How to start each translator |
    |---|---|
    | Claude Code | Agent tool with `model: "haiku"` and `effort: "low"`; `moda-skill config` maps `haiku` to Claude Haiku 5.5 in the project settings (`ANTHROPIC_DEFAULT_HAIKU_MODEL`, a value already set there is kept) |
-   | Codex | `spawn_agent` with `model` set to the small model of your own family (your model id with `luna` in place of `sol` or `terra`, for example `openai.gpt-5.6-luna`), `reasoning_effort: "low"` and `fork_turns: "none"`: a sub-agent that starts from the brief alone receives its task on another model (a forked one on another model does not) |
+   | Codex | `spawn_agent` without `model`, with `reasoning_effort: "low"` and `fork_turns: "none"`: your own model at low effort, from the brief alone, also when a translator is started again. Codex hands a sub-agent its task in a form only the parent's model reads: a Luna or Terra translator under a Sol session reported an empty task, and a forked translator starts with the whole parent conversation (about 235,000 tokens) in every request |
    | Kiro CLI | the sub-agent `moda-translator`, which `moda-skill config` installs in `.kiro/agents/` pinned to `claude-haiku-5.5` (edit its `model` to use another model); when it is missing or does not start, the default sub-agent |
 
    When the small model is not available in the client's setup (the first translators fail at once with a model error),
