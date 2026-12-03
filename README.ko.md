@@ -23,7 +23,7 @@ Codex** 중 하나에 설치하고 에이전트에게 계정과 워크로드를 
 
 ![Specialist SA Agent의 검토: 지금 보이는 것, 지금은 하지 않을 것과 그 이유, 현재 상태·제안하는 변경·기대 효과가 붙은 제언](docs/img/ko/report-specialist.png)
 
-스크린샷은 버전 2.3.13-pr3을 Claude Code로 데모 워크로드 `shopnow`(CloudFormation 스택 7개, 리소스 71개)에 실행한
+스크린샷은 데모 워크로드 `shopnow`(CloudFormation 스택 7개, 리소스 71개)를 Claude Code로 평가한
 결과입니다. 이 워크로드의 보고서 전체는 [docs/examples/assessment-shopnow-ko.html](docs/examples/assessment-shopnow-ko.html)
 (한국어, `lang ko`)과 [docs/examples/assessment-shopnow-en.html](docs/examples/assessment-shopnow-en.html)(영어)에
 있습니다. 내려받아 브라우저로 여시면 됩니다. 계정 ID, 사용자와 프로필 이름, 리소스 ID, 로드 밸런서 ID, 조직 ID, 공인
@@ -265,7 +265,7 @@ ID와 리소스 ARN이 그대로 나오고, IAM 사용자 이름만 가려집니
 
 ## 테스트한 클라이언트
 
-2026-12-03에 버전 2.3.13-pr3로 클라이언트마다 같은 데모 워크로드(CloudFormation 스택 7개, us-east-1의 리소스 71개)의
+2026-12-03에 클라이언트마다 같은 데모 워크로드(CloudFormation 스택 7개, us-east-1의 리소스 71개)의
 평가를 영어로 한 번, 한국어(`lang ko`)로 한 번, effort high로 끝까지 실행했습니다.
 
 ![여섯 번 실행의 소요 시간과 입력 토큰: Kiro CLI 43분·60분, Claude Code 35분·66분, Codex 31분·40분(영어·한국어), Claude Code와 Codex는 입력 토큰과 캐시 사용분, Kiro CLI는 크레딧](docs/img/ko/tested-clients.svg)

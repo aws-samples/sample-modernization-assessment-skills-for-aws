@@ -25,8 +25,8 @@ the same every time: collection, checks, grading, diagrams, rendering and valida
 
 ![A Specialist SA Agent's review: what it sees, what it would leave for now and why, and each recommendation with the current state, the proposed change and its value](docs/img/en/report-specialist.png)
 
-The screenshots come from a Claude Code run of version 2.3.13-pr3 against the demo workload `shopnow` (7
-CloudFormation stacks, 71 resources). The complete reports of that workload are in
+The screenshots come from a Claude Code run against the demo workload `shopnow` (7 CloudFormation stacks,
+71 resources). The complete reports of that workload are in
 [docs/examples/assessment-shopnow-en.html](docs/examples/assessment-shopnow-en.html) (English) and
 [docs/examples/assessment-shopnow-ko.html](docs/examples/assessment-shopnow-ko.html) (Korean, `lang ko`). Download
 one and open it in a browser. The account ID, the user and profile names, resource IDs, load balancer IDs, the
@@ -284,8 +284,8 @@ role is the control that holds in every case. Details: [docs/SAFETY.md](docs/SAF
 
 ## Tested clients
 
-On 2026-12-03, version 2.3.13-pr3 ran the full assessment of the same demo workload (7 CloudFormation stacks,
-71 resources in us-east-1) on each client, once in English and once in Korean (`lang ko`), at effort high.
+On 2026-12-03, the full assessment of the same demo workload (7 CloudFormation stacks, 71 resources in us-east-1)
+ran on each client, once in English and once in Korean (`lang ko`), at effort high.
 
 ![Run time and input tokens of the six runs: Kiro CLI 43 and 60 minutes, Claude Code 35 and 66, Codex 31 and 40 (English and Korean); Claude Code and Codex input tokens with the cached part, Kiro CLI in credits](docs/img/en/tested-clients.svg)
 
