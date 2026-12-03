@@ -121,6 +121,20 @@ class InstallationTests(unittest.TestCase):
             self.assertTrue(all(a["action"] == "unchanged" for a in json.loads(second.stdout)["actions"]))
 
 
+    def test_a_slow_version_probe_says_why(self):
+        """Field case (2.3.6-pr3): `aws --version` took longer than 15 s on a loaded machine and read as "aws: failed"."""
+        import subprocess
+        from unittest.mock import patch
+        import sys
+        sys.path.insert(0, str(ROOT / "skills/aws-mcp-setup/scripts"))
+        doctor = load("doctor_probe", "skills/aws-mcp-setup/scripts/doctor.py")
+        self.assertGreaterEqual(doctor.PROBE_SECONDS, 60)
+        with patch.object(doctor.shutil, "which", return_value="/usr/local/bin/aws"), \
+                patch.dict(doctor.VERSION_PROBES, {"aws": lambda: (_ for _ in ()).throw(subprocess.TimeoutExpired("aws", 90))}):
+            result = doctor.inspect_binary("aws")
+        self.assertEqual(result["status"], "failed")
+        self.assertIn("machine may be busy", result["reason"])
+
     def test_doctor_reports_core_skills_and_plain_next_actions(self):
         """`prepare moda-skill` starts with doctor.py: it must tell an empty machine what is missing in
         words, and recognise an unmanaged copy without calling it installed."""
@@ -480,13 +494,15 @@ class AssessmentTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             recommend.rank(candidates, {"r1"}, {"f1"})
         devops.update(resource_ids=["r1"], finding_ids=["f1"], blockers=["Rollback drill pending"])
-        rated = recommend.rank(candidates, {"r1"}, {"f1"})[-1]
+        def rated_devops():
+            return next(c for c in recommend.rank(candidates, {"r1"}, {"f1"}) if c["pathway"] == "modern-devops")
+        rated = rated_devops()
         self.assertEqual(rated["score"], 80)
         self.assertIsNone(rated["rank"])
         devops["blockers"] = []
-        self.assertEqual(recommend.rank(candidates, {"r1"}, {"f1"})[-1]["rank"], 1)
+        self.assertEqual(rated_devops()["rank"], 1)
         devops["criteria"]["cost_confidence"]["score"] = None
-        self.assertIsNone(recommend.rank(candidates, {"r1"}, {"f1"})[-1]["rank"])
+        self.assertIsNone(rated_devops()["rank"])
 
     def test_ai_catalog_starts_unselected_and_unassessed(self):
         candidates = recommend.bootstrap()
@@ -670,9 +686,9 @@ class AssessmentTests(unittest.TestCase):
                                        capture_output=True, text=True)
             self.assertEqual(generated.returncode, 0, generated.stderr)
             pathways = json.loads((root/"05-modernization/pathways.json").read_text())
-            self.assertEqual(len(pathways["candidates"]), 7)
-            self.assertEqual(pathways["pathway_catalog_version"], "2.0")
-            self.assertEqual(pathways["candidates"][-1]["pathway"], "modern-devops")
+            # Seven directions, then the two foundations (catalog 3.0 added Managed services and Open source).
+            self.assertEqual([c["pathway"] for c in pathways["candidates"]], list(recommend.DIRECTIONS) + list(recommend.FOUNDATIONS))
+            self.assertEqual(pathways["pathway_catalog_version"], "3.0")
             self.assertEqual(pathways["ai_option_catalog_version"], "1.0")
             self.assertEqual(pathways["platform_option_catalog_version"], "1.0")
             self.assertEqual(len(next(c for c in pathways["candidates"] if c["pathway"] == "genai")["ai_options"]), 12)
@@ -701,7 +717,7 @@ class AssessmentTests(unittest.TestCase):
             self.assertEqual(run.returncode, 0, run.stderr)
             self.assertEqual(source.read_bytes(), original)
             result = json.loads((root/"reports/pathways.json").read_text())
-            self.assertEqual(len(result["candidates"]), 7)
+            self.assertEqual(len(result["candidates"]), len(recommend.PATHWAYS))
             self.assertEqual(len(result["input_notes"]), 3)
             self.assertIsNone(result["candidates"][-1]["rank"])
             for extension in ("md", "html"):
@@ -713,6 +729,30 @@ class AssessmentTests(unittest.TestCase):
                 self.assertIn("Observability", text)
                 self.assertIn("Amazon MSK", text)
 
+
+
+class AccessCheckRerunTests(unittest.TestCase):
+    def test_rerun_after_the_pause_reuses_the_check_and_a_failed_one_is_retried(self):
+        """Field case: after the stage-1 pause the agent ran verify_access.py again and it stopped with "output exists";
+        a first call that failed on an argument left access-check.json without the expected account for good."""
+        import subprocess, sys  # noqa: E401
+        script = ROOT / "skills/aws-cli-setup/scripts/verify_access.py"
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp) / "01-setup/access-check.json"
+            out.parent.mkdir()
+            base = [sys.executable, str(script), "--profile", "p1", "--region", "us-east-1", "--output", str(out)]
+            out.write_text(json.dumps({"profile": "p1", "region": "us-east-1", "auth_mode": "profile", "status": "verified",
+                                       "expected_account": "111122223333", "write_capability": {"status": "yes"}}))
+            r = subprocess.run(base + ["--expected-account", "111122223333"], capture_output=True, text=True)
+            self.assertEqual(r.returncode, 0, r.stderr)
+            self.assertTrue(json.loads(r.stdout)["reused"])
+            r = subprocess.run([sys.executable, str(script), "--profile", "p2", "--region", "us-east-1", "--output", str(out)], capture_output=True, text=True)
+            self.assertNotEqual(r.returncode, 0)
+            self.assertIn("another profile", r.stderr, "a switched profile still needs a fresh run")
+            out.write_text(json.dumps({"profile": "p1", "region": "us-east-1", "auth_mode": "profile", "status": "failed", "expected_account": None}))
+            env = dict(os.environ, PATH="/nonexistent")  # no aws CLI: the retry runs and records its own result
+            r = subprocess.run(base + ["--expected-account", "111122223333"], capture_output=True, text=True, env=env)
+            self.assertEqual(json.loads(out.read_text())["expected_account"], "111122223333", "a failed check is retried, not kept")
 
 if __name__ == "__main__":
     unittest.main()

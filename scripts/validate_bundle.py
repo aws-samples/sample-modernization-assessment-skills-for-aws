@@ -51,6 +51,16 @@ def validate(root=ROOT):
                     ast.parse(file.read_text(encoding="utf-8"))
                 except SyntaxError as exc:
                     errors.append(f"{file.relative_to(root)}: {exc}")
+    # .gitattributes checks *.ps1 out with CRLF and the rest with LF; the working copy must hold the same bytes, or the
+    # install manifest (hashed here) differs from a fresh checkout and every install reads the file as modified.
+    for file in list((root / "skills").rglob("*")) + list((root / "scripts").rglob("*")):
+        if file.is_file() and file.suffix in {".ps1", ".sh", ".py", ".md", ".json"} and "__pycache__" not in file.parts:
+            data = file.read_bytes()
+            crlf, lf = data.count(b"\r\n"), data.count(b"\n")
+            if file.suffix == ".ps1" and crlf != lf:
+                errors.append(f"{file.relative_to(root)}: line endings must be CRLF (.gitattributes); a fresh checkout would not match the manifest")
+            elif file.suffix != ".ps1" and crlf:
+                errors.append(f"{file.relative_to(root)}: line endings must be LF (.gitattributes)")
     for file in list((root / "skills").rglob("*.md")) + [p for p in (root / "README.md", root / "README.ko.md") if p.is_file()]:
         text = file.read_text(encoding="utf-8")
         for target in re.findall(r"\[[^\]]*\]\(([^)]+)\)", text):

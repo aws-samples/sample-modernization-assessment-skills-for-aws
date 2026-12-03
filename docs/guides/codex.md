@@ -78,17 +78,13 @@ About the options in the command:
 
 ## 3. The model check
 
-The model guidance in `moda-skill/assets/models.json` lists Claude models only. With an OpenAI
-model, `$moda-skill start` stops and says the model is not in the guidance. Reply that you want to
-continue with the current model, for example:
+Codex has no Claude models, so the recommendation is a mid-level or larger GPT model (not a mini,
+nano or luna model) at effort `high` or above. The method was tested with `openai.gpt-6-astra` at
+`high`, as in the command above.
 
-```text
-Continue with the current model (openai.gpt-6-astra, effort high).
-```
-
-![Codex stops at the model check and asks whether to continue](../img/en/guides/codex-model-check.png)
-
-The decision is recorded in the run's notes.
+`$moda-skill start` reads the model and effort from the Codex session record
+(`~/.codex/sessions/<date>/rollout-*.jsonl`), so the check does not depend on what the agent says
+about itself. It prints the recommendation in one line and continues; it never stops the run.
 
 ## 4. Start the assessment
 
@@ -113,6 +109,10 @@ Yes, 111122223333 is the account to assess. Continue with this profile. Reason: 
 
 The reason is stored in `scope.json`, and the collecting helpers do not start until it is there.
 
+To skip this pause, give the reason when you start, for example
+`$moda-skill start profile assessment region us-east-1 write-ok "my own PoC account"`. The
+agent still says in one line what the profile can do, then continues.
+
 **Scope.** In the test run Codex took the scope from the earlier replies and did not ask the
 scope question separately; it recorded the environment and operator from the wording of the
 reason. The skill now tells the agent to ask for anything the person did not state. To be sure of
@@ -124,13 +124,16 @@ check the scope the agent reports before stage 3. With the change, the agent ask
 ## 6. While it runs, and after
 
 The agent runs the five stages without further questions. The report is in
-`artifacts/<workload>/<run id>/06-assessment/assessment.html`, and the localized copy in
-`06-assessment-<lang>/`.
+`artifacts/<workload>/<run id>/06-assessment/assessment.html` (executive summary with the key improvements, AS-IS architecture,
+recommendations by Well-Architected pillar and modernization recommendations, with the evidence in the appendix). The report
+is English unless you start with `lang ko`; then the Korean report is in `06-assessment-ko/assessment.html`.
 
 - `$moda-skill status` shows the stage the run is in; `$moda-skill resume` continues an
   interrupted run. After you quit, `codex resume` lists the conversation to reopen.
-- The report's provenance section imports usage from Codex's session files, including the
-  sub-agents' files.
+- The report's provenance section imports usage from Codex's session file and from the session
+  files of the sub-agents it started, one record per model response. Most of the input tokens are
+  cache reads, the context Codex re-sends with every request; the provenance section shows that
+  share. Codex records no price.
 - The write audit at the end lists every change CloudTrail recorded for the profile's IAM
   principal during the run. Other work done with the same principal shows up there too; in the
   test run it found 108 changes, and the ones checked came from a deployment running in another
@@ -144,7 +147,7 @@ The agent runs the five stages without further questions. The report is in
 | | |
 |---|---|
 | Stage 1 to the last stage file | 46 minutes |
-| Usage from the session files | 63.6M input tokens (cache reads included), 264K output tokens, 443 requests, across the main session and 6 sub-agents |
+| Usage from the session files | 88.5M input tokens, of which 86.0M cache reads; 0.31M output tokens; 532 requests across the main session and 6 sub-agents (recounted per response; the run's own report said 63.6M because its importer counted only part of the session) |
 | Report | Final, 6 key issues, 5 specialist reviews |
 | Read-only guard | 9 of 9 checks behaved as expected (below) |
 

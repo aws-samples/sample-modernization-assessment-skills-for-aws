@@ -68,8 +68,10 @@ claude --dangerously-skip-permissions --effort xhigh
 
 ## 3. 모델과 effort 설정
 
-`/model`로 Opus를 선택합니다. 이 평가는 effort `high` 이상에서 테스트했습니다. 시작할 때
-`--effort high`(또는 `xhigh`)를 지정하거나, `~/.claude/settings.json`의 `effortLevel`로 설정합니다.
+`/model`로 Sonnet 이상의 Claude 모델을 선택합니다. 테스트는 Opus로 했습니다. 권장 effort는 `high` 이상이며, 세션 안에서
+`/effort high`(또는 `xhigh`)를 입력하거나, 시작할 때 `--effort high`를 지정하거나,
+`~/.claude/settings.json`의 `effortLevel`로 설정합니다. 모델 확인은 대화 기록에서 세션의 마지막 요청에 쓰인
+effort를 읽으므로, Claude Code가 실제로 보낸 값을 알려 줍니다. 권장 사항만 알려 주고 평가를 멈추지는 않습니다.
 
 ## 4. 평가 시작
 
@@ -88,6 +90,10 @@ Claude Code는 탭으로 나뉜 입력 양식으로 질문합니다. 화살표 �
 something."이나 에이전트가 따로 묻는 메시지에 이유를 직접 한 줄로 적어 주세요. 이유는
 `scope.json`에 기록되며, 기록되기 전까지 수집 헬퍼는 실행되지 않습니다.
 
+이 확인에서 멈추지 않으려면 시작할 때 이유를 함께 적어 주세요. 예:
+`/moda-skill start profile assessment region us-east-1 write-ok "개인 PoC 계정"`. 에이전트는 프로필로
+할 수 있는 작업을 한 줄로 알려 준 뒤 그대로 진행합니다.
+
 ![변경 권한이 있는 프로필에 대해 묻는 Claude Code의 질문 양식](../img/ko/guides/claude-write-check.png)
 
 **평가 범위.** 두 번째 양식에서는 워크로드(에이전트가 찾은 스택 또는 계정 전체), 호스트 점검,
@@ -102,13 +108,15 @@ something."이나 에이전트가 따로 묻는 메시지에 이유를 직접 �
 ## 6. 실행 중과 실행 후
 
 이후에는 추가 질문 없이 다섯 단계가 진행됩니다. 보고서는
-`artifacts/<workload>/<run id>/06-assessment/assessment.html`에 생기고, 다른 언어를 요청했다면
-`06-assessment-<lang>/`에도 만들어집니다.
+`artifacts/<workload>/<run id>/06-assessment/assessment.html`(핵심 요약과 주요 개선 사항, AS-IS 아키텍처, Well-Architected
+영역별 제언, 현대화 제언, 그리고 근거를 담은 부록)에 생깁니다. 보고서는 기본적으로 영어이며, `lang ko`로 시작하면 한국어
+보고서가 `06-assessment-ko/assessment.html`에 만들어집니다.
 
 - `/moda-skill status`로 진행 중인 단계를 확인하고, `/moda-skill resume`으로 중단된 실행을 이어갈 수
   있습니다. 종료 후에는 종료할 때 출력되는 `claude --resume <id>`로 대화를 다시 열 수 있습니다.
-- 보고서의 작성 정보에는 메인 세션 기록에서 가져온 사용량이 들어갑니다. Claude Code가 다이어그램이나
-  검토를 위해 띄운 하위 에이전트는 그 기록에 없으므로, 전체 사용량은 `/cost`에서 확인해 주세요.
+- 보고서의 작성 정보에는 세션 기록과, Claude Code가 다이어그램과 검토를 위해 띄운 하위 에이전트의 기록에서
+  가져온 사용량이 함께 들어갑니다. 테스트에서는 하위 에이전트가 토큰의 절반 이상을 썼습니다. 클라이언트가 계산한
+  비용은 `/cost`에서 확인할 수 있습니다.
 - 마지막의 쓰기 감사는 실행 동안 CloudTrail에 기록된, 프로필의 IAM 주체가 만든 변경을 모두
   보여 줍니다. 같은 주체로 한 다른 작업도 함께 나타납니다. 테스트에서 나온 변경은 같은 시각 다른
   세션에서 진행된 배포였습니다. 평가에만 쓰는 프로필을 사용하면 이 확인 결과가 깨끗하게 나옵니다.
@@ -151,6 +159,5 @@ something."이나 에이전트가 따로 묻는 메시지에 이유를 직접 �
 |---|---|
 | `/moda-skill start`가 단계 스킬이 없다고 안내함 | 이 폴더에서 `moda-skill config --harness claude`를 실행하고 Claude Code를 다시 시작한 뒤 시도해 주세요. |
 | `/hooks`에 `[Project]` 항목이 없음 | 폴더를 신뢰하지 않았거나 `config`를 `--hooks` 없이 실행한 경우입니다. `moda-skill config --harness claude --hooks`를 실행하고 Claude Code를 다시 시작해 주세요. |
-| 모델 확인 단계에서 멈춤 | Opus로 바꾸거나 effort를 높여 다시 시작하거나, 현재 설정으로 계속하겠다고 답합니다. |
 | 다이어그램이 PNG 없이 SVG로만 남음 | 프로젝트 폴더에 Playwright가 없습니다. "시작하기 전에"의 방법으로 설치한 뒤 에이전트에게 PNG를 다시 내보내 달라고 요청해 주세요. |
 | 프로젝트 폴더를 옮긴 뒤 가드가 동작하지 않음 | 훅 명령에 폴더의 절대 경로가 들어 있습니다. 새 위치에서 `moda-skill config --harness claude --hooks`를 실행하고 클라이언트를 다시 시작해 주세요. |

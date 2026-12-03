@@ -4,7 +4,9 @@ import argparse
 import hashlib
 import importlib.util
 import json
+import os
 from pathlib import Path
+import re
 import sys
 import tempfile
 import unittest
@@ -293,20 +295,21 @@ class ReportGuards(unittest.TestCase):
             self.assertEqual(run.returncode, 0, run.stderr)
             self.assertTrue(json.loads(run.stdout)["report_status"].startswith("Draft - diagram does not cover"), "no coverage audit, no final")
             html = (root / "06-assessment/assessment.html").read_text()
+            details = html  # the appendix is part of the one report file
             self.assertIn("SEC03-BP02 Grant least privilege access", html, "curated Well-Architected reference")
-            # Evidence IDs link to an appendix row that names the call behind them; count tiles open their lists.
-            self.assertIn('id="ev-s0002"', html)
-            self.assertIn('href="#ev-s0002"', html)
-            self.assertIn("aws iam get-role-policy", html)
+            # Evidence IDs link to a details-page row that names the call behind them; count tiles open their lists.
+            self.assertIn('id="ev-s0002"', details)
+            self.assertIn('href="#ev-s0002"', details)
+            self.assertIn("aws iam get-role-policy", details)
             self.assertIn('class="kpi fail kpi-list"', html)
-            self.assertIn(f"#{iam['id']}", html)
+            self.assertIn(f'href="#{iam["id"]}"', html)
             md = (root / "06-assessment/assessment.md").read_text()
-            self.assertIn("## Evidence", md)
+            self.assertIn("### A. Evidence", md)
             self.assertIn("| s0002 | `aws iam get-role-policy`", md)
-            self.assertNotIn('id="questions"', html)
-            self.assertIn("RTO/RPO", html, "open questions stay in their pillar")
-            self.assertIn("Evidence table (", html); self.assertIn("f0001 = a finding from an automated check", html)
-            self.assertNotIn("Service Screener", html)
+            self.assertNotIn('id="questions"', html); self.assertNotIn('id="questions"', details)
+            self.assertIn("RTO/RPO", details, "open questions stay in their pillar")
+            self.assertIn("Evidence table (", details); self.assertIn("f0001 = a finding from an automated check", html)
+            self.assertNotIn("Service Screener", html); self.assertNotIn("Service Screener", details)
             md = (root / "06-assessment/assessment.md").read_text()
             self.assertIn("**References**", md)
             issues.write_text(json.dumps({"issues": [{"title": "t", "problem": "p", "impact": "i", "action": 'Spreading the database over two Availability Zones would keep it serving if one zone fails. If cost is the reason for a single instance, right-size it first with Compute Optimizer, then add the replica.', "urgency": "now",
@@ -384,6 +387,61 @@ class NextStepsCatalog(unittest.TestCase):
                 self.assertTrue(item["because"], item["id"])
 
 
+    def test_agent_source_checks_rename_correct_or_drop_selected_services(self):
+        """Field case (2.3.5-pr3): the agents re-checked the selected services (Security Hub renamed to Security Hub CSPM,
+        a new source page) but had nowhere to record it: one wrote a note the report never read, another wrapped
+        recommend.py to swap catalog text. next-steps-checks.json is that place, and the report applies it."""
+        inventory = {"resources": [{"id": "r1", "type": "rds.cluster", "attributes": {"Engine": "aurora-postgresql"}, "name": "db"}]}
+        checks = [{"id": "f1", "rule_id": "AURORA_SINGLE_INSTANCE", "status": "FAIL", "severity": "HIGH"},
+                  {"id": "f2", "rule_id": "SECURITYHUB_ENABLED", "status": "WARN", "severity": "MEDIUM"}]
+        cands = [{"pathway": "managed-database", "status": "conditional", "problem": "", "rationale": "", "finding_ids": ["f1"]},
+                 {"pathway": "modern-devops", "status": "candidate", "problem": "", "rationale": "", "finding_ids": ["f2"]}]
+        sel = self.ns.select(cands, checks, inventory)
+        devops = {s["id"]: s for s in sel["modern-devops"]["services"]}
+        self.assertEqual(devops["security-hub"]["name"], "AWS Security Hub CSPM", "the catalog carries the current name")
+        self.assertIn("wa-tool", devops)
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            self.assertIsNone(self.ns.load_checks(folder), "no file yet: the catalog text stands")
+            (folder / "next-steps-checks.json").write_text(json.dumps({"checked_at": "2027-01-05", "services": {
+                "aurora": {"status": "verified"},
+                "security-hub": {"status": "changed", "official_description": "New wording from the page.", "note": "page rewritten"},
+                "wa-tool": {"status": "removed", "note": "page not found"},
+                "dms": {"status": "verified"}}}))
+            applied = self.ns.apply_checks(sel, self.ns.load_checks(folder))
+            self.assertEqual(self.ns.apply_checks(applied, self.ns.load_checks(folder)), applied, "applying twice changes nothing")
+        db = {s["id"]: s for s in applied["managed-database"]["services"]}
+        self.assertEqual(db["aurora"]["source_checked_at"], "2027-01-05")
+        devops = {s["id"]: s for s in applied["modern-devops"]["services"]}
+        self.assertNotIn("wa-tool", devops, "a service that could not be verified is dropped")
+        hub = devops["security-hub"]
+        self.assertEqual((hub["official_description"], hub["source_checked_at"]), ("New wording from the page.", "2027-01-05"))
+        self.assertNotIn("official_description", hub["ko"], "the old Korean text does not outlive a corrected English one")
+        self.assertIn("why", hub["ko"], "text the check did not change keeps its Korean rendering")
+        self.assertEqual(self.ns.localized(hub, "ko")["official_description"], "New wording from the page.")
+        untouched = {s["id"]: s for s in sel["modern-devops"]["services"]}["security-hub"]
+        self.assertNotEqual(untouched["official_description"], "New wording from the page.", "the selection itself is not modified")
+        for bad in ({"checked_at": "soon", "services": {}}, {"checked_at": "2027-01-05", "services": {"aurora": {"status": "fine"}}},
+                    {"checked_at": "2027-01-05", "services": {"aurora": {"status": "changed"}}},
+                    {"checked_at": "2027-01-05", "services": {"aurora": {"status": "changed", "source": "http://example.com"}}}):
+            with tempfile.TemporaryDirectory() as tmp, self.subTest(bad=bad):
+                (Path(tmp) / "next-steps-checks.json").write_text(json.dumps(bad))
+                with self.assertRaises(ValueError):
+                    self.ns.load_checks(Path(tmp))
+
+
+    def test_source_checks_do_not_rewrite_the_reason_and_explain_a_change(self):
+        """Field case (2.3.6-pr3): one client marked every service 'changed' and rewrote the text for the workload; a
+        change is now only what the page says differently, with a note, and the reason stays as selected."""
+        for bad, why in (({"status": "changed", "official_description": "x"}, "without a note"),
+                         ({"status": "changed", "official_description": "x", "why": "tailored", "note": "n"}, "not a source fact"),
+                         ({"status": "removed"}, "without a note")):
+            with tempfile.TemporaryDirectory() as tmp, self.subTest(bad=bad):
+                (Path(tmp) / "next-steps-checks.json").write_text(json.dumps({"checked_at": "2027-01-05", "services": {"aurora": bad}}))
+                with self.assertRaisesRegex(ValueError, why):
+                    self.ns.load_checks(Path(tmp))
+
+
 class RunMetadataImport(unittest.TestCase):
     def test_kiro_session_import_reads_credits_requests_elapsed_and_model(self):
         rm = load("rq_run_metadata", "skills/aws-mcp-setup/scripts/run_metadata.py")
@@ -391,7 +449,7 @@ class RunMetadataImport(unittest.TestCase):
             home, project = Path(tmp) / "home", Path(tmp) / "proj"
             sess = home / ".kiro/sessions/abc/sess_1"
             (sess / "sub-executions").mkdir(parents=True); project.mkdir()
-            (sess / "session.json").write_text(json.dumps({"workspacePaths": [str(project)], "title": "moda run", "lastModifiedAt": "2026-11-09T08:00:00Z"}))
+            (sess / "session.json").write_text(json.dumps({"workspacePaths": [str(project)], "title": "Configure profile for Jane Doe", "lastModifiedAt": "2026-11-09T08:00:00Z"}))
             lines = [{"timestamp": "2026-11-09T07:30:00Z", "payload": {"type": "assistant", "reasoningModelId": "qdev::claude-opus-5.5"}},
                      {"timestamp": "2026-11-09T07:31:00Z", "payload": {"type": "usage_summary", "elapsedTime": 90000, "requestIds": ["a", "b"], "promptTurnSummaries": [{"usage": 1.5}]}},
                      {"timestamp": "2026-11-09T07:40:00Z", "payload": {"type": "usage_summary", "elapsedTime": 30000, "requestIds": ["c"], "promptTurnSummaries": [{"usage": 0.5}]}}]
@@ -405,30 +463,217 @@ class RunMetadataImport(unittest.TestCase):
             self.assertEqual(result["sessions"][0]["credits"], 2.25)
             self.assertEqual(result["sessions"][0]["elapsed_seconds"], 126.0)
             self.assertEqual(result["sessions"][0]["models"], ["claude-opus-5.5"])
+            recorded = json.loads(file.read_text())["entries"][0]["label"]
+            self.assertEqual(recorded, "stages 1-5 (sess_1)", "the session title is written from the conversation and can name the person")
             kit = load("rq_kit", "skills/aws-modernization-pathway/scripts/report_kit.py")
             meta = kit.load_run_metadata(file)
             self.assertEqual(meta["totals"]["requests"], 4)
             self.assertIsNone(meta["totals"]["total_tokens"], "Kiro V3 records no tokens; never estimated")
             self.assertIn(("Kiro credits", "2.2"), kit.run_metadata_rows(meta))
+            # Kiro records a turn's usage only when the turn ends. The import made before the long turn ended under-counts;
+            # importing the same session again replaces that entry instead of adding to it (the live run double-counted).
+            lines.append({"timestamp": "2026-11-09T09:00:00Z", "payload": {"type": "usage_summary", "elapsedTime": 3600000, "requestIds": [f"r{i}" for i in range(300)], "promptTurnSummaries": [{"usage": 400.0}]}})
+            (sess / "messages.jsonl").write_text("\n".join(json.dumps(x) for x in lines))
+            with unittest.mock.patch.object(rm.Path, "home", return_value=home):
+                rm.cmd_import_kiro_session(argparse.Namespace(file=str(file), project_root=str(project), label="assessment", since=None, until=None, last=1))
+            meta = kit.load_run_metadata(file)
+            self.assertEqual(len(meta["entries"]), 1, "the same session is one entry")
+            self.assertEqual(meta["totals"]["requests"], 304)
+            self.assertIn(("Kiro credits", "402.2"), kit.run_metadata_rows(meta))
+
+
+class UsageAutoImport(unittest.TestCase):
+    """The report records the AI tool, model and tokens (or Kiro credits) from the client's own session files: no agent
+    step, no estimate, and a re-import after every turn never double-counts."""
+
+    @staticmethod
+    def kiro(home, project, name, records, modified="2020-01-01T09:00:00Z"):
+        sess = home / f".kiro/sessions/h/{name}"
+        sess.mkdir(parents=True)
+        (sess / "session.json").write_text(json.dumps({"workspacePaths": [str(project)], "title": "moda", "lastModifiedAt": modified}))
+        (sess / "messages.jsonl").write_text("\n".join(json.dumps(r) for r in records))
+        return sess
+
+    @staticmethod
+    def turn(stamp, credits, requests=1, ms=60000):
+        return {"timestamp": stamp, "payload": {"type": "usage_summary", "elapsedTime": ms, "requestIds": [f"{stamp}{i}" for i in range(requests)],
+                                                "promptTurnSummaries": [{"usage": credits}]}}
+
+    def test_each_client_is_found_from_the_run_folder(self):
+        rm = load("ua_run_metadata", "skills/aws-mcp-setup/scripts/run_metadata.py")
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp) / "home"
+            # Kiro CLI: two sessions (the run was resumed), and a later run of the same workload bounds the window.
+            kiro_project = Path(tmp) / "kiro-proj"; run = kiro_project / "artifacts/shop/20200101T070000Z"; run.mkdir(parents=True)
+            (kiro_project / "artifacts/shop/20200101T080000Z").mkdir()
+            model = {"timestamp": "2020-01-01T07:01:00Z", "payload": {"type": "assistant", "reasoningModelId": "qdev::model-k"}}
+            self.kiro(home, kiro_project, "sess_a", [model, self.turn("2020-01-01T07:10:00Z", 10.0, 3)])
+            self.kiro(home, kiro_project, "sess_b", [self.turn("2020-01-01T07:40:00Z", 5.5, 2), self.turn("2020-01-01T08:30:00Z", 99.0, 50)])
+            self.kiro(home, kiro_project, "sess_old", [self.turn("2019-12-31T07:00:00Z", 77.0)], modified="2019-12-31T08:00:00Z")
+            # Claude Code: the project folder name with every non-alphanumeric character as '-'.
+            claude_project = Path(tmp) / "claude.proj"; claude_run = claude_project / "artifacts/shop/20200101T070000Z"; claude_run.mkdir(parents=True)
+            folder = home / ".claude/projects" / "".join(c if c.isalnum() else "-" for c in str(claude_project.resolve())); folder.mkdir(parents=True)
+            (folder / "s1.jsonl").write_text(json.dumps({"type": "assistant", "uuid": "a1", "timestamp": "2020-01-01T07:05:00Z",
+                                                         "message": {"id": "m1", "model": "model-c", "usage": {"input_tokens": 100, "cache_read_input_tokens": 900, "output_tokens": 40}}}) + "\n")
+            # Codex: rollouts whose session_meta cwd is the project; another project's rollout is ignored.
+            codex_project = Path(tmp) / "codex-proj"; codex_run = codex_project / "artifacts/shop/20200101T070000Z"; codex_run.mkdir(parents=True)
+            day = home / ".codex/sessions/2020/01/01"; day.mkdir(parents=True)
+            for name, cwd, tokens in (("rollout-a.jsonl", codex_project, 1000), ("rollout-b.jsonl", Path(tmp) / "elsewhere", 99999)):
+                lines = [{"timestamp": "2020-01-01T07:00:00Z", "type": "session_meta", "payload": {"id": name, "cwd": str(cwd), "source": "cli"}},
+                         {"timestamp": "2020-01-01T07:00:01Z", "type": "turn_context", "payload": {"model": "model-x"}},
+                         {"timestamp": "2020-01-01T07:02:00Z", "type": "token_usage_record", "payload": {"response_id": "r1", "usage": {"input_tokens": tokens, "cached_input_tokens": 0, "output_tokens": 7}}}]
+                (day / name).write_text("\n".join(json.dumps(x) for x in lines) + "\n")
+            args = lambda run_dir: argparse.Namespace(run_dir=str(run_dir), file=None, project_root=None, since=None, transcript=None, client=None, label=None)
+            with patch.object(rm.Path, "home", return_value=home):
+                first = rm.cmd_import_auto(args(run))
+                again = rm.cmd_import_auto(args(run))
+                claude = rm.cmd_import_auto(args(claude_run))
+                codex = rm.cmd_import_auto(args(codex_run))
+                with self.assertRaisesRegex(ValueError, "not a run folder"):
+                    rm.cmd_import_auto(args(Path(tmp) / "kiro-proj"))
+            self.assertEqual((first["client"], sorted(first["sessions"]), first["until"]), ("kiro-cli", ["sess_a", "sess_b"], "2020-01-01T08:00:00Z"))
+            meta = rm.report_kit.load_run_metadata(run / "run-metadata.json")
+            self.assertEqual(len(meta["entries"]), 2, "two sessions, each imported once although import-auto ran twice")
+            self.assertEqual(again["totals"]["requests"], 5, "the next run's turn and the earlier day's session are not counted")
+            self.assertEqual(sum(e["breakdown"]["credits"] for e in meta["entries"]), 15.5)
+            self.assertEqual((meta["agent_client"], meta["models_seen"]), ("kiro-cli", ["model-k"]))
+            c = rm.report_kit.load_run_metadata(claude_run / "run-metadata.json")
+            self.assertEqual((claude["client"], c["totals"]["input_tokens"], c["totals"]["output_tokens"], c["models_seen"]), ("claude-code", 1000, 40, ["model-c"]))
+            x = rm.report_kit.load_run_metadata(codex_run / "run-metadata.json")
+            self.assertEqual((codex["client"], x["totals"]["input_tokens"], codex["sessions"]), ("codex", 1000, ["rollout-a.jsonl"]))
+
+    def test_usage_block_in_each_language_and_refresh_after_the_last_turn(self):
+        report = load("ua_assessment_report", "skills/aws-modernization-pathway/scripts/assessment_report.py")
+        kit = report.kit
+        with tempfile.TemporaryDirectory() as tmp:
+            home, project = Path(tmp) / "home", Path(tmp) / "proj"
+            run = project / "artifacts/shop/20200101T070000Z"
+            sess = self.kiro(home, project, "sess_a", [{"timestamp": "2020-01-01T07:01:00Z", "payload": {"type": "assistant", "reasoningModelId": "model-k"}},
+                                                       self.turn("2020-01-01T07:10:00Z", 1.25, 2, ms=126000)])
+            stale = "<!--moda-usage-->stale<!--/moda-usage-->"
+            for folder in ("06-assessment", "06-assessment-ko"):
+                (run / folder).mkdir(parents=True)
+                (run / folder / "assessment.html").write_text(f"<html><body><p>before</p>{stale}<p>after</p></body></html>")
+                (run / folder / "assessment.md").write_text(f"# r\n\n{stale}\n\nafter\n")
+            (run / "06-assessment/assessment-summary.json").write_text(json.dumps({"status": "complete", "run_metadata": None}))
+            (run / "06-assessment-ko/assessment-summary.json").write_text(json.dumps({"status": "complete", "language": "ko", "run_metadata": None}))
+            with patch.object(Path, "home", return_value=home):
+                first = report.refresh_usage(run)
+                # the final turn ends after the report was written: the next refresh counts it
+                (sess / "messages.jsonl").write_text((sess / "messages.jsonl").read_text() + "\n" + json.dumps(self.turn("2020-01-01T07:50:00Z", 3.0, 4)))
+                report.refresh_usage(run)
+            self.assertEqual(len(first["reports"]), 4)
+            en = (run / "06-assessment/assessment.html").read_text()
+            self.assertNotIn("stale", en); self.assertIn("<p>after</p>", en)
+            for text in ("Kiro CLI", "model-k", "4.25", "Kiro credits", "Model requests", "Kiro CLI records credits, not tokens."):
+                self.assertIn(text, en)
+            ko = (run / "06-assessment-ko/assessment.html").read_text()
+            for text in ("AI \ub3c4\uad6c", "Kiro \ud06c\ub808\ub527", "\ubaa8\ub378 \uc694\uccad \uc218", "4.25"):
+                self.assertIn(text, ko)
+            self.assertNotIn("Model requests", ko); self.assertNotIn("min", ko.replace("<!--", ""), "durations use the glossary units")
+            self.assertIn("- Kiro credits: 4.25", (run / "06-assessment/assessment.md").read_text())
+            self.assertIn("4.25", (run / "06-assessment-ko/assessment.md").read_text())
+            self.assertEqual(json.loads((run / "06-assessment/assessment-summary.json").read_text())["run_metadata"]["totals"]["requests"], 6)
+            # Field case (2.3.5-pr3): only the English summary was refreshed; the Korean one kept a snapshot from mid-run.
+            ko_summary = json.loads((run / "06-assessment-ko/assessment-summary.json").read_text())
+            self.assertEqual((ko_summary["run_metadata"]["totals"]["requests"], ko_summary["language"]), (6, "ko"))
+            self.assertEqual(sorted(first["summaries"]), ["06-assessment-ko/assessment-summary.json", "06-assessment/assessment-summary.json"])
+        tokens = {"entries": [{"breakdown": {"cache_read_input": 900}, "recorded_at": "2020-01-01T08:00:00Z"}], "totals": {"input_tokens": 1000, "output_tokens": 40, "requests": 3,
+                  "inference_seconds": 3725}, "models_seen": ["model-c"], "agent_client": "claude-code"}
+        html = kit.usage_block_html(tokens)
+        self.assertIn("1,000 (900 of which cached)", html); self.assertIn("Claude Code", html); self.assertIn("1 h 2 min", html)
+        self.assertNotIn("records credits", html)
+        self.assertIn("Usage of the AI assistant: not recorded", kit.usage_block_markdown(None))
+
+    def test_stop_hook_refreshes_the_usage_of_a_finished_run(self):
+        hook = load("ua_hook", "skills/moda-skill/scripts/hook.py")
+        with tempfile.TemporaryDirectory() as tmp:
+            run = Path(tmp) / "artifacts/shop/20200101T070000Z"
+            (run / "06-assessment").mkdir(parents=True)
+            transcript = Path(tmp) / "t.jsonl"; transcript.write_text("{}\n")
+            calls = []
+            with patch("subprocess.run", side_effect=lambda command, **kw: calls.append(command)):
+                hook.refresh_usage(run, {"transcript_path": str(transcript)})  # no report yet: nothing to refresh
+                (run / "06-assessment/assessment.html").write_text("<html></html>")
+                hook.refresh_usage(run, {"transcript_path": str(transcript)})
+            self.assertEqual(len(calls), 1)
+            self.assertEqual(calls[0][2:5], ["refresh-usage", "--run-dir", str(run)])
+            self.assertEqual(calls[0][-2:], ["--transcript", str(transcript)])
+            with patch("subprocess.run", side_effect=OSError("boom")):
+                hook.refresh_usage(run, {})  # never fails the stop
 
 
 class ModelGuidance(unittest.TestCase):
-    def test_tiers_and_exit_codes(self):
+    def test_tiers_and_advice(self):
         moda = load("rq_moda", "skills/moda-skill/scripts/moda.py")
-        self.assertEqual(moda.model_tier("claude-opus-5.5"), "frontier")
-        self.assertEqual(moda.model_tier("claude-sonnet-4.6"), "reduced")
-        self.assertEqual(moda.model_tier("claude-haiku-4.5"), "unsuitable")
-        self.assertEqual(moda.model_tier("something-new"), "unknown")
-        self.assertTrue(moda.model_check("claude-opus-5.5", "high", "kiro-cli")["ok"])
-        low = moda.model_check("claude-sonnet-4.6", "high", "kiro-cli")
-        self.assertFalse(low["ok"]); self.assertIn("claude-opus-5.5", low["message"]); self.assertIn("shallower", low["message"])
-        effort = moda.model_check("claude-opus-5.5", "medium", "kiro-cli")
-        self.assertFalse(effort["ok"]); self.assertIn("Effort is 'medium'", effort["message"])
-        run = run_python(str(ROOT / "skills/moda-skill/scripts/moda.py"), "model-check", "--model", "claude-sonnet-4.6", capture_output=True, text=True)
-        self.assertEqual(run.returncode, 3)
+        for model in ("claude-opus-5.5", "claude-sonnet-5.5", "claude-fable-5.1", "openai.gpt-6-astra", "gpt-5.6-terra", "gpt-5.6-sol", "gpt-5.5"):
+            self.assertEqual(moda.model_tier(model), "mid_or_above", model)
+        for model in ("claude-haiku-5.5", "gpt-5.4-mini", "gpt-5.6-luna", "gpt-6-nano"):
+            self.assertEqual(moda.model_tier(model), "small", model)
+        for model in ("something-new", "gemini-3-pro", "minimax-m2.5", "auto"):
+            self.assertEqual(moda.model_tier(model), "unknown", f"{model}: markers match whole id segments")
+        ok = moda.model_check("claude-sonnet-5.5", "high", "claude")
+        self.assertTrue(ok["ok"]); self.assertIn("meets the recommendation", ok["message"])
+        codex = moda.model_check("openai.gpt-6-astra", "high", "codex")
+        self.assertTrue(codex["ok"]); self.assertIn("GPT model", moda.model_check("claude-haiku-5.5", "high", "codex")["message"])
+        small = moda.model_check("gpt-5.4-mini", "high", "codex")
+        self.assertFalse(small["ok"]); self.assertIn("small model", small["message"]); self.assertIn("gpt-6-astra", small["message"])
+        effort = moda.model_check("claude-opus-5-5", "medium", "claude")
+        self.assertFalse(effort["ok"]); self.assertIn("Effort is 'medium'", effort["message"]); self.assertIn("/effort high", effort["message"])
+        for result in (ok, codex, small, effort, moda.model_check("brand-new-model", "low", "kiro"), moda.model_check(None, None, "codex")):
+            self.assertTrue(result["message"].endswith("The run continues."), "the check is advisory")
         kit = load("rq_kit2", "skills/aws-modernization-pathway/scripts/report_kit.py")
-        self.assertEqual(kit.model_tier("claude-sonnet-4.6"), "reduced")
-        self.assertEqual(kit.MODEL_RECOMMENDED, moda.MODELS["recommended"][0], "report_kit and models.json agree on the recommended model")
+        self.assertEqual(kit.model_tier("claude-sonnet-5.5"), "mid_or_above")
+        self.assertEqual(kit.model_tier("claude-opus-5-5, claude-haiku-4-5"), "mid_or_above", "a side model does not lower the run's tier")
+        self.assertEqual(kit.model_tier("claude-haiku-4-5"), "small")
+        self.assertEqual({t: set(f) for t, f in kit.MODEL_TIERS.items()}, {t: set(v["match"]) for t, v in moda.MODELS["tiers"].items()},
+                         "report_kit and models.json agree on the tiers")
+        self.assertEqual(set(moda.MODELS["clients"]), {"kiro-cli", "claude-code", "codex"})
+
+    def test_model_and_effort_come_from_the_session_records(self):
+        moda = load("rq_moda_sessions", "skills/moda-skill/scripts/moda.py")
+        with tempfile.TemporaryDirectory() as tmp:
+            home, project = Path(tmp) / "home", Path(tmp) / "project"
+            project.mkdir()
+            lines = lambda *records: "\n".join(json.dumps(r) for r in records) + "\n"
+            claude = home / ".claude/projects" / re.sub(r"[^A-Za-z0-9]", "-", str(project.resolve()))
+            claude.mkdir(parents=True)
+            (claude / "s1.jsonl").write_text(lines(
+                {"type": "api-request", "querySource": "repl_main_thread", "params": {"model": "global.anthropic.claude-opus-5-5", "output_config": {"effort": "medium"}}},
+                {"type": "assistant", "message": {"model": "claude-opus-5-5"}},
+                {"type": "api-request", "querySource": "side_question", "params": {"model": "claude-haiku-4-5", "output_config": {"effort": "low"}}},
+                {"type": "api-request", "querySource": "repl_main_thread", "params": {"output_config": {"effort": "xhigh"}}}), encoding="utf-8")
+            self.assertEqual(moda.claude_session_model(project, home), ("claude-opus-5-5", "xhigh"), "the last main-thread request wins")
+            day = home / ".codex/sessions/2026/12/01"
+            day.mkdir(parents=True)
+            (day / "rollout-a.jsonl").write_text(lines(
+                {"type": "session_meta", "payload": {"id": "a", "cwd": str(project)}},
+                {"type": "turn_context", "payload": {"model": "openai.gpt-6-astra", "effort": "high"}}), encoding="utf-8")
+            (day / "rollout-b.jsonl").write_text(lines(
+                {"type": "session_meta", "payload": {"id": "b", "cwd": str(project), "source": {"subagent": {"thread_spawn": {"parent_thread_id": "a"}}}}},
+                {"type": "turn_context", "payload": {"model": "gpt-5.4-mini", "effort": "low"}}), encoding="utf-8")
+            (day / "rollout-c.jsonl").write_text(lines(
+                {"type": "session_meta", "payload": {"id": "c", "cwd": str(Path(tmp) / "elsewhere")}},
+                {"type": "turn_context", "payload": {"model": "gpt-5.4-mini", "effort": "low"}}), encoding="utf-8")
+            self.assertEqual(moda.codex_session_model(project, home), ("openai.gpt-6-astra", "high"), "sub-agent and other-folder rollouts are skipped")
+            for name, workspace, model, effort, stamp in (("sess_home", str(home), "claude-opus-5.5", "medium", "2026-12-01T09:00:00Z"),
+                                                          ("sess_here", str(project), "claude-opus-5.5", "high", "2026-12-01T08:00:00Z"),
+                                                          ("sess_empty", str(project), None, None, "2026-12-01T10:00:00Z")):
+                folder = home / ".kiro/sessions/h" / name
+                folder.mkdir(parents=True)
+                (folder / "session.json").write_text(json.dumps({"workspacePaths": [workspace], "modelId": model, "effortLevel": effort, "lastModifiedAt": stamp}), encoding="utf-8")
+            self.assertEqual(moda.kiro_session_model(project, home), ("claude-opus-5.5", "high"),
+                             "the folder's own session wins over a newer one in a parent folder; a session without a model is skipped")
+            script = str(ROOT / "skills/moda-skill/scripts/moda.py")
+            env = {**os.environ, "HOME": str(home)}
+            recorded = run_python(script, "model-check", "--client", "codex", "--model", "gpt-6", "--effort", "low", "--project-root", str(project), "--json",
+                                  capture_output=True, text=True, env=env)
+            self.assertEqual(recorded.returncode, 0, recorded.stdout + recorded.stderr)
+            self.assertEqual(json.loads(recorded.stdout)["source"], "session record", "the record wins over what the agent reports")
+            reported = run_python(script, "model-check", "--client", "codex", "--model", "gpt-5.4-mini", "--effort", "low", "--project-root", str(Path(tmp) / "elsewhere-too"),
+                                  capture_output=True, text=True, env=env)
+            self.assertEqual(reported.returncode, 0, "advisory: even a small model at low effort does not stop the run")
+            self.assertIn("as reported by the agent", reported.stdout); self.assertIn("small model", reported.stdout)
 
 
 class LocalizationLabels(unittest.TestCase):

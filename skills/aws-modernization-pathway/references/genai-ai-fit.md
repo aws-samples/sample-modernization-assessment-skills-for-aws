@@ -18,7 +18,7 @@ Unknown business value means not_assessed. Verified mismatch or a better simple 
 | Option | Existing workload fit | Verify | Reasons to defer |
 |---|---|---|---|
 | AWS Security Agent | Repeated application design/code/security validation work | Supported inputs/stack, code transfer, misses/false positives, authorized test scope | Existing scanners/expert review suffice |
-| AWS DevOps Agent | Release-risk/testing and incident-investigation burden | Integrations/data, permitted testing, RCA evidence/reproducibility | Missing data or simpler gates/runbooks suffice |
+| AWS Ops Agent (formerly AWS DevOps Agent) | Release-risk/testing and incident-investigation burden | Integrations/data, permitted testing, RCA evidence/reproducibility | Missing data or simpler gates/runbooks suffice |
 | Amazon Bedrock | Generation, summarization, conversation, RAG, document understanding | Model/modality, retrieval authorization, grounding, quality/latency/cost | Deterministic rules or task APIs fit better |
 | Bedrock AgentCore | Runtime, tools, identities and state operations for agents | Needed components, framework/hosting, session/user isolation | Single model call or fixed workflow |
 | Textract | Scanned text, forms and tables | Language/format/quality, field accuracy/confidence | Structured source data already exists |
@@ -32,9 +32,9 @@ Unknown business value means not_assessed. Verified mismatch or a better simple 
 
 ## Preserve product and layer distinctions
 
-Security/DevOps Agent initially refer to the requested AWS products; custom agents are separate alternatives. Recheck names, availability and supported capabilities during assessment. On 2026-10-20, the Security Agent documentation described it as now part of AWS Continuum. Keep security-agent as the stable input ID and explain the current product mapping.
+Security Agent and Ops Agent (formerly DevOps Agent) initially refer to the requested AWS products; custom agents are separate alternatives. Recheck names, availability and supported capabilities during assessment. On 2026-10-20, the Security Agent documentation described it as now part of AWS Continuum. Keep security-agent as the stable input ID and explain the current product mapping.
 
-Security Agent is not a presumed replacement for runtime detection or security certification. DevOps Agent is not the CI/CD pipeline itself or unrestricted remediation authorization. Separate delivery maturity from agent value and do not double-count benefits.
+Security Agent is not a presumed replacement for runtime detection or security certification. Ops Agent is not the CI/CD pipeline itself or unrestricted remediation authorization. Separate delivery maturity from agent value and do not double-count benefits.
 
 Bedrock addresses model use and associated features; compare Bedrock Agents orchestration and custom agents as appropriate. AgentCore addresses modular agent operations, not the model itself. Do not require every component or assume Bedrock Agents and AgentCore must always be combined.
 

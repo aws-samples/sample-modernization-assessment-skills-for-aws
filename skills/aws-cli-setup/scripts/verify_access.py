@@ -198,11 +198,26 @@ def main():
         parser.error("--expected-account must be 12 digits")
     if not re.fullmatch(r"[a-z]{2}(?:-[a-z]+)+-\d+", args.region):
         parser.error("invalid region")
+    previous = None
     if args.output.exists():
-        parser.error("output exists; use a new run path")
-    result = verify(args)
+        try:
+            previous = json.loads(args.output.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            parser.error("output exists and is not a readable access check; use a new run path")
+        same = (previous.get("profile") == args.profile and previous.get("region") == args.region
+                and previous.get("auth_mode") == ("profile" if args.profile else "environment"))
+        if not same:
+            parser.error("output exists for another profile or region; a switched profile needs a new run path")
+        complete = previous.get("status") == "verified" and (not args.expected_account or previous.get("expected_account") == args.expected_account)
+        if complete:
+            # A rerun after the stage-1 pause or a resume: the recorded check stands; nothing is called again.
+            print(json.dumps({"status": previous["status"], "output": str(args.output), "reused": True,
+                              "error_code": previous.get("error_code"), "principal_type": previous.get("principal_type"),
+                              "write_capability": (previous.get("write_capability") or {}).get("status")}, ensure_ascii=False))
+            return 0
+    result = verify(args)  # first check, or a retry of a failed one / one that did not name the account
     args.output.parent.mkdir(parents=True, exist_ok=True)
-    with args.output.open("x", encoding="utf-8") as file:
+    with args.output.open("w" if previous is not None else "x", encoding="utf-8") as file:
         json.dump(result, file, ensure_ascii=False, indent=2)
         file.write("\n")
     try:

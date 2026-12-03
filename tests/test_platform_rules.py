@@ -301,6 +301,7 @@ class PlatformRules(unittest.TestCase):
                  observations={"summaries:0": {"status": "ok", "data": summaries, "evidence_id": "e2", "error_code": None}})
         by_rule, checks = self.evaluate([ta], calls)
         self.assertEqual(by_rule["TRUSTED_ADVISOR_ACCESS"]["status"], "PASS")
+        self.assertIn("2 check(s) flag resources", by_rule["TRUSTED_ADVISOR_ACCESS"]["observation"])
         flagged = [c for c in checks if c["rule_id"] == "TRUSTED_ADVISOR_FLAGGED"]
         self.assertEqual([(c["pillar"], c["severity"]) for c in flagged], [("Security", "HIGH"), ("Cost Optimization", "MEDIUM")])
         self.assertIn("3 flagged resource(s)", flagged[0]["observation"])
@@ -450,6 +451,27 @@ class SupplementScope(unittest.TestCase):
         self.assertFalse(any(t.startswith(("securityhub", "discovery")) for t in natives))
 
 
+    def test_a_stack_resource_maps_only_to_inventory_resources_of_its_service(self):
+        """Field case: the ECS cluster and the EKS cluster were both named "shopnow", and each was attributed to both the
+        shopnow-ecs and the shopnow-eks stack because physical IDs were matched by name alone."""
+        supplement = load("supplement_platform_types", "skills/aws-as-is-analysis/scripts/supplement.py")
+        ecs_arn = f"arn:aws:ecs:{REGION}:{ACCOUNT}:cluster/shopnow"
+        inventory = {"account_id": ACCOUNT, "run_id": "r1", "resources": [
+            res("ecs.cluster", ecs_arn, {"clusterName": "shopnow"}, ["e1"], name="shopnow"),
+            res("eks.cluster", "shopnow", {"name": "shopnow"}, ["e1"], name="shopnow")]}
+        job = supplement.Supplement.__new__(supplement.Supplement)
+        job.inventory, job.scope = inventory, {"workload": {"type": "stack", "stack_names": ["shopnow-ecs", "shopnow-eks"], "exclude_stacks": []}}
+        job.by_native = {}
+        for r in inventory["resources"]:
+            for key in supplement.Supplement.identifiers(r):
+                job.by_native.setdefault(key, []).append(r["id"])
+        resolved = job.resolve_scope(["shopnow-ecs", "shopnow-eks"], [
+            {"StackName": "shopnow-ecs", "LogicalResourceId": "Cluster", "PhysicalResourceId": "shopnow", "ResourceType": "AWS::ECS::Cluster"},
+            {"StackName": "shopnow-eks", "LogicalResourceId": "Cluster", "PhysicalResourceId": "shopnow", "ResourceType": "AWS::EKS::Cluster"}])
+        reasons = {x["id"].split(":")[2]: sorted(x.get("reasons") or []) for x in resolved["resources"]}
+        self.assertEqual(reasons["ecs.cluster"], ["stack:shopnow-ecs/Cluster"])
+        self.assertEqual(reasons["eks.cluster"], ["stack:shopnow-eks/Cluster"])
+
 class DiagramPlacement(unittest.TestCase):
     def test_multi_subnet_resources_and_pod_targets_are_placed_in_their_subnets(self):
         diagram = sys.modules.get("diagram_platform") or load("diagram_platform", "skills/aws-architecture-review/scripts/diagram.py")
@@ -477,13 +499,13 @@ class DiagramPlacement(unittest.TestCase):
         self.assertEqual(span[0]["subnet_ids"], ["subnet-a", "subnet-b"])
         self.assertEqual(groups[span[0]["parent"]]["kind"], "vpc")
         by_label = {n["label"]: n for n in graph["nodes"]}
-        self.assertEqual(by_label["ELBV2 internal"]["group"], span[0]["id"])
-        self.assertEqual(by_label["ECS catalog"]["group"], span[0]["id"])
-        self.assertIn("subnets app-a, app-b", by_label["ECS catalog"]["detail"])
+        self.assertEqual(by_label["Load balancer internal"]["group"], span[0]["id"])
+        self.assertEqual(by_label["ECS service catalog"]["group"], span[0]["id"])
+        self.assertIn("subnets app-a, app-b", by_label["ECS service catalog"]["detail"])
         pods = by_label["Kubernetes pods behind k8s-shop-storefront × 2"]
         self.assertEqual((pods["group"], pods["state"], pods["type"]), (span[0]["id"], "observed", "elbv2.ip-targets"))
         self.assertIn("2/2 healthy", pods["detail"])
         self.assertFalse(any(n["label"].startswith("IP targets of shop-catalog") for n in graph["nodes"]), "ECS-owned target group is the service node")
-        self.assertTrue(any(e["target"] == pods["id"] and e["label"] == "registered_target" for e in graph["edges"]))
+        self.assertTrue(any(e["target"] == pods["id"] and e["label"] == "registered target" for e in graph["edges"]))
         # the subnet groups still own their subnets, so the audit does not see them as undrawn
         self.assertEqual(diagram.coverage(graph, inventory, None)["subnets_or_vpcs_not_drawn_as_groups"], [])

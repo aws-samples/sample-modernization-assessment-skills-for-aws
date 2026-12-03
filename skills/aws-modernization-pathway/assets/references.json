@@ -298,6 +298,46 @@
   "cw_logs_what_is": {
    "title": "What is Amazon CloudWatch Logs?",
    "url": "https://docs.aws.amazon.com/AmazonCloudWatch/latest/logs/WhatIsCloudWatchLogs.html"
+  },
+  "eks_bp_application": {
+   "title": "EKS Best Practices: Running highly-available applications",
+   "url": "https://docs.aws.amazon.com/eks/latest/best-practices/application.html"
+  },
+  "eks_bp_pod_security": {
+   "title": "EKS Best Practices: Pod Security",
+   "url": "https://docs.aws.amazon.com/eks/latest/best-practices/pod-security.html"
+  },
+  "eks_bp_network_security": {
+   "title": "EKS Best Practices: Network security",
+   "url": "https://docs.aws.amazon.com/eks/latest/best-practices/network-security.html"
+  },
+  "eks_bp_image_security": {
+   "title": "EKS Best Practices: Image security",
+   "url": "https://docs.aws.amazon.com/eks/latest/best-practices/image-security.html"
+  },
+  "eks_bp_karpenter": {
+   "title": "EKS Best Practices: Karpenter",
+   "url": "https://docs.aws.amazon.com/eks/latest/best-practices/karpenter.html"
+  },
+  "eks_bp_compute": {
+   "title": "EKS Best Practices: Compute and Autoscaling (cost optimization)",
+   "url": "https://docs.aws.amazon.com/eks/latest/best-practices/cost-opt-compute.html"
+  },
+  "eks_bp_upgrades": {
+   "title": "EKS Best Practices for Cluster Upgrades",
+   "url": "https://docs.aws.amazon.com/eks/latest/best-practices/cluster-upgrades.html"
+  },
+  "eks_hpa": {
+   "title": "Scale pod deployments with Horizontal Pod Autoscaler",
+   "url": "https://docs.aws.amazon.com/eks/latest/userguide/horizontal-pod-autoscaler.html"
+  },
+  "eks_nlb": {
+   "title": "Route TCP and UDP traffic with Network Load Balancers",
+   "url": "https://docs.aws.amazon.com/eks/latest/userguide/network-load-balancing.html"
+  },
+  "eks_network_policy": {
+   "title": "Limit Pod traffic with Kubernetes network policies",
+   "url": "https://docs.aws.amazon.com/eks/latest/userguide/cni-network-policy.html"
   }
  },
  "rules": {
@@ -486,6 +526,86 @@
    "wa_rel11_bp01",
    "eks_ci_addon",
    "container_insights"
+  ],
+  "PACKAGE_VULNERABILITIES": [
+   "wa_sec06_bp01",
+   "ecr_scan"
+  ],
+  "VULNERABILITY_SCAN_COVERAGE": [
+   "wa_sec06_bp01",
+   "ecr_scan"
+  ],
+  "ECS_CONTAINER_PRIVILEGE": [
+   "sh_ecs"
+  ],
+  "ECS_SECRETS_IN_ENVIRONMENT": [
+   "wa_sec02_bp05",
+   "sh_ecs"
+  ],
+  "ECS_READONLY_ROOT_FILESYSTEM": [
+   "sh_ecs"
+  ],
+  "ECS_CONTAINER_HEALTH_CHECK": [
+   "wa_rel11_bp01"
+  ],
+  "RUNTIME_END_OF_SUPPORT": [
+   "wa_sec06_bp01"
+  ],
+  "AWS_SDK_END_OF_SUPPORT": [
+   "wa_sec06_bp01"
+  ],
+  "K8S_SINGLE_REPLICA": [
+   "wa_rel10_bp01",
+   "eks_bp_application"
+  ],
+  "K8S_DISRUPTION_BUDGET": [
+   "eks_bp_application"
+  ],
+  "K8S_HEALTH_PROBES": [
+   "eks_bp_application"
+  ],
+  "K8S_ZONE_SPREAD": [
+   "wa_rel10_bp01",
+   "eks_bp_application"
+  ],
+  "K8S_RESOURCE_REQUESTS": [
+   "eks_bp_compute",
+   "eks_bp_karpenter"
+  ],
+  "K8S_MEMORY_LIMITS": [
+   "eks_bp_application"
+  ],
+  "K8S_AUTOSCALING": [
+   "eks_hpa"
+  ],
+  "K8S_PRIVILEGED_CONTAINER": [
+   "eks_bp_pod_security"
+  ],
+  "K8S_HOST_NAMESPACE": [
+   "eks_bp_pod_security"
+  ],
+  "K8S_PRIVILEGE_ESCALATION": [
+   "eks_bp_pod_security"
+  ],
+  "K8S_RUN_AS_NON_ROOT": [
+   "eks_bp_pod_security"
+  ],
+  "K8S_IMAGE_TAG": [
+   "eks_bp_image_security"
+  ],
+  "K8S_IMAGE_REGISTRY": [
+   "eks_bp_image_security"
+  ],
+  "K8S_LOAD_BALANCER_SCHEME": [
+   "eks_nlb",
+   "eks_bp_network_security"
+  ],
+  "K8S_NETWORK_POLICY": [
+   "eks_network_policy",
+   "eks_bp_network_security"
+  ],
+  "K8S_REMOVED_API_VERSION": [
+   "eks_bp_upgrades"
   ]
  }
 }

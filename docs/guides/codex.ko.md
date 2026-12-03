@@ -79,17 +79,12 @@ codex -m openai.gpt-6-astra -c model_reasoning_effort=high -a never -s danger-fu
 
 ## 3. 모델 확인
 
-`moda-skill/assets/models.json`의 모델 기준에는 Claude 모델만 있습니다. 그래서 OpenAI 모델로
-`$moda-skill start`를 실행하면 기준에 없는 모델이라는 안내와 함께 멈춥니다. 현재 모델로 계속하겠다고
-답해 주세요.
+Codex에는 Claude 모델이 없으므로 중간 수준 이상의 GPT 모델(mini, nano, luna 제외)을 effort `high` 이상으로
+쓰시길 권합니다. 테스트는 위 명령처럼 `openai.gpt-6-astra`, effort `high`로 했습니다.
 
-```text
-현재 모델(openai.gpt-6-astra, effort high)로 계속 진행해 주세요.
-```
-
-![모델 확인에서 멈추고 계속할지 묻는 Codex 화면](../img/ko/guides/codex-model-check.png)
-
-이 결정은 실행 기록의 노트에 남습니다.
+`$moda-skill start`는 Codex 세션 기록(`~/.codex/sessions/<날짜>/rollout-*.jsonl`)에서 모델과 effort를
+읽습니다. 그래서 에이전트가 스스로 말하는 값에 의존하지 않습니다. 권장 사항을 한 줄로 알려 준 뒤 그대로
+진행하며, 평가를 멈추지는 않습니다.
 
 ## 4. 평가 시작
 
@@ -113,6 +108,10 @@ $moda-skill start profile assessment region us-east-1 workload shopnow lang ko
 
 이유는 `scope.json`에 기록되며, 기록되기 전까지 수집 헬퍼는 실행되지 않습니다.
 
+이 확인에서 멈추지 않으려면 시작할 때 이유를 함께 적어 주세요. 예:
+`$moda-skill start profile assessment region us-east-1 write-ok "개인 PoC 계정"`. 에이전트는 프로필로
+할 수 있는 작업을 한 줄로 알려 준 뒤 그대로 진행합니다.
+
 **평가 범위.** 테스트에서 Codex는 앞선 답변을 근거로 범위를 정하고 범위 질문을 따로 하지
 않았습니다. 환경과 운영 주체도 이유 문구에서 추정해 기록했습니다. 지금은 사람이 말하지 않은 항목은
 묻도록 스킬에 명시했습니다. 범위를 확실히 하려면 시작 명령에 범위를 지정하고(`stack <이름>`,
@@ -123,12 +122,15 @@ $moda-skill start profile assessment region us-east-1 workload shopnow lang ko
 ## 6. 실행 중과 실행 후
 
 이후에는 추가 질문 없이 다섯 단계가 진행됩니다. 보고서는
-`artifacts/<workload>/<run id>/06-assessment/assessment.html`에, 요청한 언어로 만든 보고서는
-`06-assessment-<lang>/`에 생깁니다.
+`artifacts/<workload>/<run id>/06-assessment/assessment.html`(핵심 요약과 주요 개선 사항, AS-IS 아키텍처, Well-Architected
+영역별 제언, 현대화 제언, 그리고 근거를 담은 부록)에 생깁니다. 보고서는 기본적으로 영어이며, `lang ko`로 시작하면 한국어
+보고서가 `06-assessment-ko/assessment.html`에 만들어집니다.
 
 - `$moda-skill status`로 진행 중인 단계를 확인하고, `$moda-skill resume`으로 중단된 실행을 이어갈 수
   있습니다. 종료 후에는 `codex resume`에서 대화를 골라 다시 열 수 있습니다.
-- 보고서의 작성 정보에는 하위 에이전트를 포함한 Codex 세션 파일의 사용량이 들어갑니다.
+- 보고서의 작성 정보에는 Codex 세션 파일과 그 세션이 띄운 하위 에이전트 세션 파일의 사용량이 모델 응답 단위로
+  들어갑니다. 입력 토큰의 대부분은 캐시 읽기, 즉 요청마다 다시 보내는 컨텍스트이며, 작성 정보에 그 비율이
+  표시됩니다. Codex는 비용을 기록하지 않습니다.
 - 마지막의 쓰기 감사는 실행 동안 CloudTrail에 기록된, 프로필의 IAM 주체가 만든 변경을 모두
   보여 줍니다. 같은 주체로 한 다른 작업도 함께 나타납니다. 테스트에서는 108건이 나왔고, 확인한
   이벤트는 같은 시각 다른 세션에서 진행된 배포였습니다. 평가에만 쓰는 프로필을 사용하면 이 확인
@@ -142,7 +144,7 @@ $moda-skill start profile assessment region us-east-1 workload shopnow lang ko
 | | |
 |---|---|
 | 1단계부터 마지막 단계 파일까지 | 46분 |
-| 세션 파일 기준 사용량 | 입력 63.6M 토큰(캐시 읽기 포함), 출력 264K 토큰, 요청 443회(메인 세션과 하위 에이전트 6개) |
+| 세션 파일 기준 사용량 | 입력 88.5M 토큰(그중 캐시 읽기 86.0M), 출력 0.31M 토큰, 요청 532회(메인 세션과 하위 에이전트 6개). 응답 단위로 다시 집계한 값이며, 당시 보고서의 63.6M은 세션 일부만 집계한 수치였습니다 |
 | 보고서 | Final, 핵심 문제 6개, 분야별 검토 5개 |
 | 읽기 전용 가드 | 9개 항목 모두 의도대로 동작(아래) |
 

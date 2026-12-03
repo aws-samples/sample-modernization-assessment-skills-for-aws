@@ -39,7 +39,7 @@ moda-skill doctor
 ```
 
 `config`는 스킬을 `.kiro/skills`에 복사하고, AWS Knowledge MCP 서버를 추가하고, 보조 스킬 두 개를
-내려받습니다. `--hooks`를 지정하면 `.kiro/hooks/moda-skill.json`도 만듭니다. `doctor` 결과에
+내려받습니다. 보고서 번역에 쓰는 소형 모델 에이전트 `moda-translator`(`.kiro/agents/moda-translator.json`)도 설치합니다. `--hooks`를 지정하면 `.kiro/hooks/moda-skill.json`도 만듭니다. `doctor` 결과에
 `local_prerequisites_ready`와 `mcp: connected`가 나오면 준비가 끝난 것입니다.
 
 ## 2. Kiro 실행과 훅 확인
@@ -69,8 +69,9 @@ kiro-cli chat
 
 ## 3. 모델과 effort 설정
 
-상태 표시줄에 `claude-opus-5.5 · medium`처럼 모델과 effort가 나옵니다. 이 평가는 effort `high`
-이상에서 테스트했습니다.
+상태 표시줄에 `claude-opus-5.5 · medium`처럼 모델과 effort가 나옵니다. 권장 구성은 Sonnet 이상의
+Claude 모델이나 중간 수준 이상의 GPT 모델을 effort `high` 이상으로 쓰는 것입니다. 아래 절차는 테스트한
+구성인 `claude-opus-5.5`, effort `high`로 맞추는 방법입니다.
 
 1. `/model`을 실행하고 `claude-opus-5.5`를 선택한 상태로 둡니다.
 2. Tab으로 "Settings for selected model" 영역으로 이동하면 커서가 `effort`에 있습니다.
@@ -108,6 +109,10 @@ kiro-cli chat
 
 이유는 `scope.json`에 기록되며, 기록되기 전까지 수집 헬퍼는 실행되지 않습니다.
 
+이 확인에서 멈추지 않으려면 시작할 때 이유를 함께 적어 주세요. 예:
+`/moda-skill start profile assessment region us-east-1 write-ok "개인 PoC 계정"`. 에이전트는 프로필로
+할 수 있는 작업을 한 줄로 알려 준 뒤 그대로 진행합니다.
+
 **평가 범위.** 에이전트가 계정을 읽기 전용으로 둘러본 뒤, 리전, 워크로드(스택, 태그 또는 계정
 전체), 호스트 점검, 보고서 언어, 배경 정보(환경, 운영 주체, Support 플랜)를 번호를 매긴 메시지
 하나로 보여 줍니다. 바꿀 항목만 적어 답하면 됩니다. 예를 들어
@@ -119,8 +124,9 @@ kiro-cli chat
 ## 6. 실행 중과 실행 후
 
 이후에는 추가 질문 없이 다섯 단계가 진행됩니다. 보고서는
-`artifacts/<workload>/<run id>/06-assessment/assessment.html`에, 요청한 언어로 만든 보고서는
-`06-assessment-<lang>/`에 생깁니다.
+`artifacts/<workload>/<run id>/06-assessment/assessment.html`(핵심 요약과 주요 개선 사항, AS-IS 아키텍처, Well-Architected
+영역별 제언, 현대화 제언, 그리고 근거를 담은 부록)에 생깁니다. 보고서는 기본적으로 영어이며, `lang ko`로 시작하면 한국어
+보고서가 `06-assessment-ko/assessment.html`에 만들어집니다.
 
 - `/moda-skill status`로 진행 중인 단계를 확인하고, `/moda-skill resume`으로 중단된 실행을 이어갈 수
   있습니다. 종료 후에는 종료할 때 출력되는 `kiro-cli chat --resume-id <id>`로 대화를 다시 열 수
@@ -171,6 +177,5 @@ kiro-cli chat
 |---|---|
 | 셸 명령이 "Command timed out after 120000ms"로 끝남 | 명령이 셸 도구의 제한 시간(테스트 환경에서 120초)을 넘었습니다. 리소스가 많은 계정에서는 범위 탐색이 이 시간을 넘기곤 했는데, 지금은 호출을 병렬로 실행해 리전 하나에 약 20초, 기본 리전 전체에 약 45초가 걸렸습니다. `start`에서 리전을 지정하면 더 짧아집니다. |
 | `/moda-skill start`가 단계 스킬이 없다고 안내함 | 이 폴더에서 `moda-skill config --harness kiro`를 실행하고 Kiro를 다시 시작한 뒤 시도해 주세요. `~/.kiro/skills`의 스킬을 복사해 쓰지 마세요. |
-| 모델 확인 단계에서 멈춤 | 3단계처럼 모델이나 effort를 바꾸고 다시 시작하거나, 현재 설정으로 계속하겠다고 답합니다. |
 | `/config hooks`에 moda-skill 훅이 없음 | 폴더를 신뢰하지 않았거나 `config`를 `--hooks` 없이 실행한 경우입니다. `moda-skill config --harness kiro --hooks`를 실행하고 Kiro를 다시 시작해 주세요. |
 | 프로젝트 폴더를 옮긴 뒤 가드가 동작하지 않음 | 훅 명령에 폴더의 절대 경로가 들어 있습니다. 새 위치에서 `moda-skill config --harness kiro --hooks`를 실행하고 클라이언트를 다시 시작해 주세요. |

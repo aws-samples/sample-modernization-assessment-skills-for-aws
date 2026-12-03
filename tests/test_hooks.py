@@ -172,6 +172,76 @@ class ReadOnlyGuard(unittest.TestCase):
             with self.subTest(command=command):
                 self.assertFalse(blocked(command), command)
 
+    def test_the_word_aws_in_text_or_a_json_key_is_not_a_call(self):
+        """Field case (2.3.6-pr3): `grep -n -i "aws" doctor.out` was refused for using no --profile, and inline Python that
+        read d['aws'] from toolkit-check.json was refused as AWS code."""
+        def blocked(command):
+            return run_hook("guard", {"tool_name": "shell", "tool_input": {"command": command}}, ROOT).returncode == 2
+        for command in ('grep -n -i "aws" /tmp/doctor.out',
+                        "rg aws skills/ | head",
+                        "echo aws s3 rm s3://b/k",
+                        "git log --oneline -- aws",
+                        'python3 -c "import json; d=json.load(open(\'02-toolkit/toolkit-check.json\')); print(d[\'aws\'])"',
+                        'python3 -c "import shutil; print(shutil.which(\'aws\'))"'):
+            with self.subTest(command=command):
+                self.assertFalse(blocked(command), command)
+        for command in ("echo $(aws ec2 delete-vpc --vpc-id v)",
+                        "find . -name x -execdir aws s3 rm s3://b/{} \\;",
+                        "grep -l x * | xargs aws s3 rm",
+                        'python3 -c "import subprocess; subprocess.run([\'aws\', \'s3\', \'rm\', \'s3://b/k\'])"'):
+            with self.subTest(command=command):
+                self.assertTrue(blocked(command), command)
+
+    def test_here_documents_are_input_not_shell(self):
+        """Field case (2.3.7-pr3): `python3 - <<'PY'` with `shutil.which('aws')` in the body was refused as an aws call: the
+        body was parsed as shell. A body is now checked as what reads it: shell, inline code or data."""
+        def blocked(command):
+            return run_hook("guard", {"tool_name": "shell", "tool_input": {"command": command}}, ROOT).returncode == 2
+        danger = "aws ec2 " + "delete-vpc --vpc-id v"
+        for command in ("python3 - <<'PY'\nimport shutil\nprint(shutil.which('aws'))\nPY",
+                        "python3 - <<-PY\n\timport json\n\tprint(json.load(open('x'))['aws'])\n\tPY",
+                        "cat > notes.md <<'EOF'\nThe report never runs " + danger + ".\nEOF",
+                        "grep -c aws <<< 'aws text'"):
+            with self.subTest(command=command):
+                self.assertFalse(blocked(command), command)
+        for command in ("python3 - <<'PY'\nimport boto3\nboto3.client('ec2').terminate_instances(InstanceIds=['i-1'])\nPY",
+                        "bash <<'EOF'\n" + danger + "\nEOF",
+                        "cat > notes.md <<EOF\n$(" + danger + ")\nEOF",
+                        "python3 - <<'PY'\nprint(1)\nPY\naws ec2 terminate-instances --instance-ids i-1"):
+            with self.subTest(command=command):
+                self.assertTrue(blocked(command), command)
+
+    def test_kubernetes_words_in_labels_or_urls_are_not_cluster_calls(self):
+        """Field case (2.3.8-pr3): inline Python that wrote a diagram label "bastion (kubectl)" or a translation with the URL
+        text "get-helm-3" was refused as Kubernetes code, and one client moved the code to a file to get past the guard."""
+        ctx = {"root": Path("/tmp/project"), "run": Path("/tmp/project/run"), "mode": "profile", "profile": "assessment", "regions": []}
+        def reason(code):
+            return hook.kube_reason(["python3", "-c", code], ctx)
+        for code in ("print({'label': 'bastion (kubectl)'})", "edges.append({'label': 'kubectl 443'})",
+                     "t = t.replace('https://helm.sh/docs/intro/install/#get-helm-3', u)", "# ---- kubectl bastion"):
+            with self.subTest(code=code):
+                self.assertIsNone(reason(code))
+        for code in ("import subprocess; subprocess.run(['kubectl', 'get', 'secrets'])", "import os; os.system('kubectl get pods -A')",
+                     "from kubernetes import client, config", "subprocess.run('helm list -A', shell=True)",
+                     "subprocess.run(f\"eksctl get cluster --name {n}\", shell=True)"):
+            with self.subTest(code=code):
+                self.assertIn("calls Kubernetes", reason(code) or "")
+
+    def test_the_sdk_named_in_text_is_not_an_sdk_call(self):
+        """Field case (2.3.10-pr3): inline Python that edited advice.json with the text "AWS SDK for Python (Boto3)" was
+        refused as AWS code, twice."""
+        def blocked(command):
+            return run_hook("guard", {"tool_name": "shell", "tool_input": {"command": command}}, ROOT).returncode == 2
+        for command in ('python3 -c "import json; d={\'x\': \'move to the AWS SDK for Python (Boto3) v1.40\'}; print(d)"',
+                        'python3 -c "print(\'Upgrade aws-sdk-java to v2 and @aws-sdk/client-s3 stays\')"'):
+            with self.subTest(command=command):
+                self.assertFalse(blocked(command), command)
+        for command in ('python3 -c "import boto3; print(1)"', 'python3 -c "from botocore.session import get_session"',
+                        'python3 -c "s = boto3.Session(profile_name=\'x\')"', 'node -e "const {S3} = require(\'@aws-sdk/client-s3\')"',
+                        'node -e "require(\'aws-sdk\')"', 'pwsh -c "Import-Module AWS.Tools.EC2; Remove-EC2Instance -InstanceId i-1"'):
+            with self.subTest(command=command):
+                self.assertTrue(blocked(command), command)
+
     def test_use_aws_tool_calls_are_checked_like_the_cli(self):
         def call(tool_input):
             return run_hook("guard", {"tool_name": "use_aws", "tool_input": tool_input}, ROOT)
@@ -199,11 +269,11 @@ class ReadOnlyGuard(unittest.TestCase):
 
 
 class StopGate(unittest.TestCase):
-    def make_run(self, root, complete=False, stale=False, draft=False):
+    def make_run(self, root, complete=False, stale=False, draft=False, language=None):
         run = root / "artifacts/shop/run1"
         (run / "01-setup").mkdir(parents=True)
         (run / "01-setup/access-check.json").write_text("{}")
-        (run / "scope.json").write_text("{}")
+        (run / "scope.json").write_text(json.dumps({"output_language": language} if language else {}))
         if complete:
             for rel in ("02-toolkit/toolkit-check.json", "03-as-is/inventory.json", "03-as-is-enriched/inventory.json", "04-review/findings.json",
                         "04-review/diagrams/as-is.aws.svg", "05-modernization/pathways.json", "06-assessment/assessment.html"):
@@ -227,8 +297,43 @@ class StopGate(unittest.TestCase):
                 self.assertEqual(payload["decision"], "block")
                 self.assertIn("2 aws-mcp-setup", payload["reason"])
                 self.assertIn("02-toolkit/toolkit-check.json", payload["reason"])
+                self.assertTrue(payload["reason"].startswith("moda-skill keeps the run going (not an error)."), "Claude Code titles a block 'reported a problem'")
             self.assertEqual(decisions[3].stdout.strip(), "", "the gate gives up after MAX_CONTINUES")
             self.assertEqual((run / ".moda-stop-continues").read_text(), "3")
+
+    def test_a_korean_run_is_reminded_to_write_its_progress_in_korean(self):
+        """Field case (2.3.13-pr3): Korean runs wrote their stage 5 progress lines (specialists, synthesis, rendering,
+        translation) in English. Every continue reason of a non-English run names the run language."""
+        sentence = "Write your progress lines and messages to the person in the run language, Korean (ko)."
+        for complete in (False, True):
+            with self.subTest(complete=complete), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                self.make_run(root, complete=complete, language="ko")
+                reason = json.loads(run_hook("stop", {}, root).stdout)["reason"]
+                self.assertTrue(reason.startswith("moda-skill keeps the run going (not an error)."))
+                self.assertTrue(reason.endswith(sentence), reason)
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self.make_run(root, language="en")
+            reason = json.loads(run_hook("stop", {}, root).stdout)["reason"]
+            self.assertNotIn("progress lines", reason)
+            self.assertNotIn("run language", reason)
+
+    def test_kiro_starts_the_waiting_refresher_at_any_stop_of_an_unfinished_run(self):
+        """Field case (2.3.11-pr3): Kiro's stop gate continued a turn during collection, stages 3 to 5 then ran in that one
+        turn, and no Stop hook ran at its end; the report kept 44 of 207 requests. A stop at any stage now starts the
+        refresher, which waits for the report."""
+        from unittest.mock import patch
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / ".kiro").mkdir()
+            run = self.make_run(root)
+            with patch.object(hook, "refresh_usage") as refresh, patch("sys.stdout"):
+                hook.stop({}, str(root))
+            self.assertEqual(refresh.call_count, 1)
+            self.assertTrue(refresh.call_args.kwargs.get("delayed"))
+            self.assertEqual(refresh.call_args.args[0], run)
+            self.assertIn("range(180)", hook.DELAYED_REFRESH, "it waits up to 90 minutes for the report")
 
     def test_pause_resume_stale_complete_and_reentry_stay_quiet(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -258,6 +363,49 @@ class StopGate(unittest.TestCase):
 
 
 class HookWiring(unittest.TestCase):
+    def test_config_installs_the_kiro_translator_agent_and_keeps_an_edited_one(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            def config(harness, *extra):
+                out = run_python(str(CLI), "config", "--harness", harness, "--skip-mcp", "--skip-companions", *extra,
+                                 capture_output=True, text=True, cwd=project)
+                self.assertEqual(out.returncode, 0, out.stderr)
+                return json.loads(out.stdout)["agents"]
+            first = config("kiro")
+            self.assertEqual((first["action"], first["model"]), ("install", "claude-haiku-5.5"))
+            agent = json.loads((project / ".kiro/agents/moda-translator.json").read_text())
+            self.assertEqual((agent["name"], agent["model"], agent["includeMcpJson"]), ("moda-translator", "claude-haiku-5.5", False))
+            self.assertEqual(config("kiro")["action"], "unchanged")
+            edited = dict(agent, model="gpt-5.6-luna")
+            (project / ".kiro/agents/moda-translator.json").write_text(json.dumps(edited))
+            self.assertEqual(config("kiro")["action"], "kept", "a model the person chose stays")
+            self.assertEqual(json.loads((project / ".kiro/agents/moda-translator.json").read_text())["model"], "gpt-5.6-luna")
+            self.assertEqual(config("kiro", "--update")["action"], "update")
+            for harness in ("claude", "codex"):
+                self.assertIsNone(config(harness), "Claude Code and Codex set the model on the sub-agent call")
+        # Each client's entry skill names how to start a translator on a small model at low effort.
+        for harness, words in (("claude", 'model: "haiku"'), ("codex", 'without `model` and with `reasoning_effort: "low"`'), ("kiro", "moda-translator")):
+            rendered = run_python(str(CLI), "render", "--harness", harness, capture_output=True, text=True).stdout
+            self.assertIn("at low effort", rendered)
+            self.assertIn(words, rendered)
+            # Field cases (2.3.5-pr3): Kiro saved run notes to its own memory, and a final message counted 18 open
+            # questions where the report listed 11.
+            self.assertIn("Do not use the client's own memory", rendered)
+            self.assertIn("do not look anything up in it, at the start or later", rendered)
+            self.assertIn("take every count from `06-assessment/assessment-summary.json` `counts`", rendered)
+            # Field cases (2.3.6-pr3): sub-agents and the main agent wrote scratch files with account data to /tmp, a
+            # final message gave the report only as a link, and Korean runs reported progress in English.
+            self.assertIn("that includes /tmp", rendered)
+            self.assertIn("give the report path(s) as plain text", rendered)
+            self.assertIn("in the run language (Korean for `lang ko`)", rendered)
+            # Field case (2.3.13-pr3): Claude Code left the model-check line inside a folded tool output.
+            self.assertIn("Your first reply text to the person starts with its one-line message, word for word, as plain text before anything else", rendered)
+            self.assertIn("not only inside a tool output", rendered)
+        # Field case (2.3.7-pr3): a run left the recommendations "as generated" "given time constraints".
+        self.assertIn("There is no time limit", rendered)
+        codex = run_python(str(CLI), "render", "--harness", "codex", capture_output=True, text=True).stdout
+        self.assertNotIn("Terra model", codex, "a Terra sub-agent cannot read the task Codex hands it")
+
     def test_config_hooks_writes_each_client_and_keeps_foreign_hooks(self):
         with tempfile.TemporaryDirectory() as tmp:
             project = Path(tmp)
@@ -292,6 +440,24 @@ class HookWiring(unittest.TestCase):
             codex = json.loads((project / ".codex/hooks.json").read_text())
             self.assertIn("Stop", codex["hooks"])
             self.assertIn(f"{root}/.agents/skills/moda-skill/scripts/hook.py", codex["hooks"]["PreToolUse"][0]["hooks"][0]["command"])
+            # Field case (2.3.5-pr3): on a loaded host the guard reached a 20 s limit and the client ran the tool unchecked.
+            # The guard answers in about 0.1 s; the limits leave room for a busy machine.
+            self.assertEqual({h["timeout"] for h in guards}, {60})
+            self.assertEqual(next(h for h in kiro["hooks"] if h["trigger"] == "Stop")["timeout"], 90)
+            ours = [h for g in claude["hooks"]["PreToolUse"] + codex["hooks"]["PreToolUse"] for h in g["hooks"] if "moda-skill" in h["command"]]
+            self.assertEqual({h["timeout"] for h in ours}, {60})
+            self.assertEqual({h["timeout"] for c in (claude, codex) for g in c["hooks"]["Stop"] for h in g["hooks"] if "moda-skill" in h["command"]}, {90})
+
+    def test_guard_answers_unrelated_calls_without_reading_the_run_folder(self):
+        from unittest.mock import patch
+        with patch.object(hook, "run_context", side_effect=AssertionError("read the run folder")):
+            for event in ({"tool_input": {"command": "ls -la && python3 build.py"}}, {"tool_input": {"command": "grep -n x file.txt"}}, {}):
+                self.assertEqual(hook.guard(event, "/nonexistent", pinned=True), 0)
+        with patch.object(hook, "run_context", return_value=None) as ctx:
+            self.assertEqual(hook.guard({"tool_input": {"command": "aws s3 ls"}}, "/nonexistent", pinned=True), 0)
+            self.assertEqual(hook.guard({"tool_input": {"file_path": "notes.md", "content": "x"}}, "/nonexistent", pinned=True), 0)
+            self.assertEqual(ctx.call_count, 2, "AWS commands and file edits are still checked against the run")
+        self.assertNotIn("hashlib", hook.__dict__, "hashlib is loaded only when a plan is checked")
 
     def test_guard_keeps_the_projects_run_after_a_cd(self):
         """The hook command names the project with --root, so the run-mode checks hold in a subfolder too."""
@@ -309,6 +475,100 @@ class HookWiring(unittest.TestCase):
             self.assertEqual(pinned.returncode, 2, pinned.stderr)
             self.assertIn("AWS_PROFILE must stay the run's profile", pinned.stderr)
 
+
+
+class DelayedUsageRefreshTests(unittest.TestCase):
+    def test_kiro_gets_a_second_refresh_after_it_records_the_last_turn(self):
+        """Field case: Kiro CLI writes a turn's usage only after its stop hook ran, so the report kept the credits of the
+        first turns (16.5 of 148.9). In a Kiro project the stop refresh also starts a delayed one in the background."""
+        import importlib.util
+        import subprocess
+        from unittest.mock import patch
+        spec = importlib.util.spec_from_file_location("hook_delayed", ROOT / "skills/moda-skill/scripts/hook.py")
+        hook = importlib.util.module_from_spec(spec); spec.loader.exec_module(hook)
+        with tempfile.TemporaryDirectory() as tmp:
+            run = Path(tmp) / "run"
+            (run / "06-assessment").mkdir(parents=True)
+            (run / "06-assessment/assessment.html").write_text("<html></html>")
+            with patch.object(subprocess, "run") as now, patch.object(subprocess, "Popen") as later, patch.dict(os.environ, {"MODA_NO_DELAYED_REFRESH": ""}):
+                hook.refresh_usage(run, {}, delayed=True)
+                self.assertEqual(now.call_count, 1)
+                self.assertEqual(later.call_count, 1)
+                argv = later.call_args[0][0]
+                self.assertIn("time.sleep", argv[2]); self.assertIn("refresh-usage", argv)
+                # Field case (2.3.10-pr3): the final Kiro turn ended minutes after the report and no Stop hook ran then;
+                # one refresher per run now keeps refreshing for about half an hour.
+                self.assertIn(".moda-refresh.pid", argv[2]); self.assertIn("300, 300", argv[2])
+                self.assertEqual(argv[3], str(run / "06-assessment/assessment.html"), "the delayed refresh waits for the report")
+                self.assertTrue(later.call_args[1]["start_new_session"], "detached: the stop is never held up")
+                hook.refresh_usage(run, {"transcript_path": "/x.jsonl"})
+                self.assertEqual(later.call_count, 1, "Claude Code and Codex: the refresh at the stop is enough")
+                # field case (2.3.4-pr3): the Kiro turn ended while the report was still rendering in the background
+                (run / "06-assessment/assessment.html").unlink()
+                now.reset_mock()
+                hook.refresh_usage(run, {}, delayed=True)
+                self.assertEqual(now.call_count, 0, "nothing to refresh yet")
+                self.assertEqual(later.call_count, 2, "but the delayed refresh is scheduled and waits for the report")
+
+    def test_a_slow_usage_refresh_finishes_in_the_background(self):
+        """Field case (2.3.6-pr3): on a loaded machine the refresh at the last stop did not finish in 20 s, and the report
+        kept the usage from before the translation."""
+        import subprocess
+        from unittest.mock import patch
+        with tempfile.TemporaryDirectory() as tmp:
+            run = Path(tmp)
+            (run / "06-assessment").mkdir()
+            (run / "06-assessment/assessment.html").write_text("<html></html>")
+            with patch.object(subprocess, "run", side_effect=subprocess.TimeoutExpired("x", hook.REFRESH_SECONDS)) as now, \
+                    patch.object(subprocess, "Popen") as later:
+                hook.refresh_usage(run, {})
+            self.assertEqual(now.call_args.kwargs["timeout"], 60)
+            self.assertEqual(later.call_count, 1)
+            self.assertIn("refresh-usage", later.call_args.args[0])
+
+    def test_claude_reentry_stop_still_refreshes_a_finished_run(self):
+        """Field case: after the stop hook asked Claude Code to continue, its next stop carries stop_hook_active and the
+        hook returned at once, so the turn that finished the run was never counted."""
+        import importlib.util
+        from unittest.mock import patch
+        spec = importlib.util.spec_from_file_location("hook_reentry", ROOT / "skills/moda-skill/scripts/hook.py")
+        hook = importlib.util.module_from_spec(spec); spec.loader.exec_module(hook)
+        with tempfile.TemporaryDirectory() as tmp:
+            run = Path(tmp) / "artifacts/shop/20261201T000000Z"
+            run.mkdir(parents=True)
+            import sys as _sys
+            _sys.path.insert(0, str(ROOT / "skills/moda-skill/scripts"))
+            import moda
+            done = {"complete": True, "language": "en", "workload": "shop", "run_id": "r", "stages": []}
+            with patch.object(hook, "latest_run", return_value=run), patch.object(hook, "refresh_usage") as refresh, \
+                    patch.object(moda, "inspect", return_value=done):
+                self.assertEqual(hook.stop({"stop_hook_active": True, "transcript_path": "/t.jsonl"}, Path(tmp)), 0)
+            self.assertEqual(refresh.call_count, 1)
+
+
+class ReportEditWarningTests(unittest.TestCase):
+    def test_status_warns_when_the_delivered_report_was_edited_by_hand(self):
+        """Field case: an agent edited the generated assessment.html (CSS, wording) instead of rendering it again. The
+        renderer records a digest without the usage block; moda.py status compares it."""
+        import hashlib
+        import importlib.util
+        import re
+        spec = importlib.util.spec_from_file_location("moda_edit", ROOT / "skills/moda-skill/scripts/moda.py")
+        moda = importlib.util.module_from_spec(spec); spec.loader.exec_module(moda)
+        with tempfile.TemporaryDirectory() as tmp:
+            run = Path(tmp) / "artifacts/shop/20261201T000000Z"
+            (run / "06-assessment").mkdir(parents=True)
+            html = "<html><!--moda-usage--><p>1 request</p><!--/moda-usage--><p>Report</p></html>"
+            norm = re.sub(r"<!--moda-usage-->.*?<!--/moda-usage-->", "<!--moda-usage--><!--/moda-usage-->", html, flags=re.S)
+            (run / "06-assessment/assessment.html").write_text(html)
+            (run / "06-assessment/assessment-summary.json").write_text(json.dumps({"status": "Final", "report_sha256": hashlib.sha256(norm.encode()).hexdigest()}))
+            self.assertFalse(moda.inspect(run)["report_edited"])
+            (run / "06-assessment/assessment.html").write_text(html.replace("1 request", "9 requests"))
+            self.assertFalse(moda.inspect(run)["report_edited"], "the stop hook's usage refresh is not an edit")
+            (run / "06-assessment/assessment.html").write_text(html.replace("<p>Report</p>", "<p>Report</p><style>.dg-view{display:block}</style>"))
+            info = moda.inspect(run)
+            self.assertTrue(info["report_edited"])
+            self.assertIn("render it again", moda.table(info))
 
 if __name__ == "__main__":
     unittest.main()

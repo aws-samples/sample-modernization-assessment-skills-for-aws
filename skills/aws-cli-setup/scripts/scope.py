@@ -24,6 +24,37 @@ DEFAULT_SERVICES = ("ec2,elb,elbv2,autoscaling,rds,ecs,eks,lambda,s3,dynamodb,cl
 REGION = re.compile(r"^[a-z]{2}(-gov)?-[a-z]+-\d$")
 ACCOUNT = re.compile(r"^\d{12}$")
 INSTANCE = re.compile(r"^i-[0-9a-f]{8,17}$")
+KUBERNETES_MODES = ("import", "host")
+NAMESPACE = re.compile(r"^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$")
+
+
+def kubernetes_problems(ki, hi):
+    """The optional Kubernetes inspection record: `import` names the export file the person made with k8s_export.sh;
+    `host` names one instance that host inspection also covers, whose kubectl access runs the fixed export."""
+    if not isinstance(ki, dict):
+        return ["kubernetes_inspection must be an object"]
+    problems = []
+    if ki.get("mode") not in KUBERNETES_MODES:
+        problems.append("kubernetes_inspection.mode must be import or host")
+    elif ki["mode"] == "import":
+        path = ki.get("path")
+        if not isinstance(path, str) or not path.strip() or len(path) > 1000 or any(ord(c) < 32 for c in path):
+            problems.append("kubernetes_inspection.path must name the export file (start option k8s <path>)")
+        if "instance_id" in ki:
+            problems.append("kubernetes_inspection.instance_id is only for mode host")
+    else:
+        if not INSTANCE.match(str(ki.get("instance_id", ""))):
+            problems.append("kubernetes_inspection.instance_id must be an i-... id for mode host")
+        elif not (isinstance(hi, dict) and hi.get("enabled") is True and ki["instance_id"] in (hi.get("instance_ids") or [])):
+            problems.append("kubernetes_inspection mode host needs host inspection on the same instance (start options k8s and ssm <instance-id>)")
+        if "path" in ki:
+            problems.append("kubernetes_inspection.path is only for mode import")
+    if not isinstance(ki.get("confirmed"), bool):
+        problems.append("kubernetes_inspection.confirmed must be boolean (the person's answer in the scope interview)")
+    namespaces = ki.get("include_namespaces", [])
+    if not isinstance(namespaces, list) or not all(isinstance(n, str) and NAMESPACE.match(n) for n in namespaces):
+        problems.append("kubernetes_inspection.include_namespaces must list Kubernetes namespace names")
+    return problems
 
 
 def validate(doc):
@@ -68,6 +99,9 @@ def validate(doc):
         ids = hi.get("instance_ids")
         if not isinstance(ids, list) or not ids or not all(INSTANCE.match(str(i)) for i in ids):
             problems.append("host_inspection.instance_ids must list i-... ids when enabled")
+    ki = doc.get("kubernetes_inspection")
+    if ki is not None:
+        problems += kubernetes_problems(ki, hi)
     if not isinstance(doc.get("services"), list) or not doc.get("services"):
         problems.append("services must be a non-empty list")
     if not isinstance(doc.get("output_language"), str) or not doc.get("output_language"):
@@ -113,6 +147,16 @@ def build(args):
         "context": {"environment": args.environment_type or "unknown", "operator": args.operator or "unknown", "support_plan": args.support_plan or "unknown",
                     "compliance": [c.strip() for c in (args.compliance or "").split(",") if c.strip()] or ["unknown"]},
     }
+    if getattr(args, "kubernetes_import", None) or getattr(args, "kubernetes_host", None):
+        # Start option `k8s <path>` (import) or `k8s` with `ssm <instance-id>` (through host inspection); nothing otherwise.
+        if args.kubernetes_import:
+            record = {"mode": "import", "path": str(Path(args.kubernetes_import).expanduser().resolve())}
+        else:
+            record = {"mode": "host", "instance_id": args.kubernetes_host}
+        record["confirmed"] = bool(args.kubernetes_confirmed)
+        if args.kubernetes_include_namespace:
+            record["include_namespaces"] = list(dict.fromkeys(args.kubernetes_include_namespace))
+        doc["kubernetes_inspection"] = record
     reason = getattr(args, "acknowledge_write_capable", None)
     if reason and reason.strip():
         # The person chose to go on with a profile that can change the account (01-setup/access-check.json says so).
@@ -133,7 +177,15 @@ def main():
     w.add_argument("--exclude-stack", action="append")
     w.add_argument("--services", help=f"comma-separated (default: {DEFAULT_SERVICES})")
     w.add_argument("--inspect-instance", action="append", help="i-... repeatable; enables host inspection")
-    w.add_argument("--language", required=True)
+    k8s = w.add_mutually_exclusive_group()
+    k8s.add_argument("--kubernetes-import", metavar="PATH", help="start option `k8s <path>`: the export file the person made with k8s_export.sh")
+    k8s.add_argument("--kubernetes-host", metavar="INSTANCE_ID",
+                     help="start option `k8s` with `ssm <instance-id>`: run the fixed read-only export through host inspection on that instance")
+    w.add_argument("--kubernetes-confirmed", action="store_true",
+                   help="the person confirmed the Kubernetes inspection (for host mode: that the host's kubectl access is used read-only)")
+    w.add_argument("--kubernetes-include-namespace", action="append", metavar="NAMESPACE",
+                   help="also judge an add-on namespace that is skipped by default (repeatable)")
+    w.add_argument("--language", default="en", help="report language; English unless the person gave lang <tag> (for example lang ko)")
     auth = w.add_mutually_exclusive_group(required=True)
     auth.add_argument("--profile")
     auth.add_argument("--environment", action="store_true")
@@ -156,6 +208,10 @@ def main():
         return 0 if not problems else 1
     if args.output.exists():
         parser.error("output exists; use a new path")
+    if args.kubernetes_import and not Path(args.kubernetes_import).expanduser().is_file():
+        parser.error("--kubernetes-import names no file; run k8s_export.sh first or give the path of its output")
+    if args.kubernetes_include_namespace and not (args.kubernetes_import or args.kubernetes_host):
+        parser.error("--kubernetes-include-namespace needs --kubernetes-import or --kubernetes-host")
     doc = build(args)
     problems = validate(doc)
     if problems:
@@ -163,8 +219,11 @@ def main():
         return 1
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(json.dumps(doc, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-    print(json.dumps({"status": "written", "output": str(args.output), "workload": doc["workload"],
-                      "regions": doc["regions"], "host_inspection": doc["host_inspection"]["enabled"]}, ensure_ascii=False))
+    summary = {"status": "written", "output": str(args.output), "workload": doc["workload"],
+               "regions": doc["regions"], "host_inspection": doc["host_inspection"]["enabled"]}
+    if doc.get("kubernetes_inspection"):
+        summary["kubernetes_inspection"] = doc["kubernetes_inspection"]["mode"]
+    print(json.dumps(summary, ensure_ascii=False))
     return 0
 
 

@@ -1,0 +1,105 @@
+# 안전 장치
+
+[English](SAFETY.md) · **한국어**
+
+평가는 AWS에 대해 읽기 전용으로 동작합니다. 어떤 경우에도 지켜지는 통제는 [README](../README.ko.md#권한)에서 설명하는
+읽기 전용 역할입니다. 이 페이지에서는 툴킷이 그 위에 더하는 확인 절차를 설명합니다.
+
+## 훅
+
+`moda-skill config --harness <client> --hooks`는 읽기 전용 가드(셸 명령, 파일 편집, Kiro CLI에서는 `use_aws` 도구에 적용)와
+진행 확인 훅을 클라이언트에 등록합니다(`.kiro/hooks/moda-skill.json`, `.claude/settings.json` 또는 `.codex/hooks.json`). 각 클라이언트는 프로젝트 훅을 신뢰할지 한 번 묻습니다. Kiro CLI는
+워크스페이스 신뢰, Claude Code는 세션 시작 시 승인, Codex는 `/hooks`에서 `t`입니다.
+
+**읽기 전용 가드.** 모든 `aws` 명령을 실행 전에 검사합니다.
+
+- describe, list, get 같은 메타데이터 조회가 아니면 막고, 데이터와 자격 증명을 읽는 호출도 막습니다
+  (`get-secret-value`, `s3api get-object`, `eks get-token`, `ecr get-login-password`,
+  `inspector2 batch-get-code-snippet`, `ecr get-download-url-for-layer`).
+- `bash -c`, `eval`, `xargs`, `sudo`, 명령 치환 안까지 확인하고, AWS를 호출하는 Python, Node.js, PowerShell 인라인 코드는
+  거부합니다.
+- `ssm send-command`는 호스트 점검에 쓰는 `AWS-RunShellScript` 문서일 때만 허용합니다. 평가 중에는 `inspect_host.py`만
+  고정 프로브로 이 명령을 보냅니다.
+- 평가 중에는 에이전트가 실행하는 `kubectl`, `helm`, `eksctl`, Kubernetes 내보내기 스크립트, `~/.kube` 읽기를 거부합니다.
+- Kiro CLI에서는 내장 도구인 `use_aws`도 검사합니다.
+
+직접 추가한 AWS 도구(예: AWS API MCP 서버)는 가드가 보지 못합니다.
+
+**진행 확인 훅(stop gate).** 실행에 끝나지 않은 단계가 있거나 보고서가 초안 상태이면 에이전트에게 작업을 이어가도록
+요청합니다. 실행을 마친 턴이 끝나면 AI 도구의 사용량을 다시 읽어, 마지막 턴까지 보고서에 반영합니다.
+
+훅 명령은 프로젝트 폴더의 절대 경로를 쓰기 때문에, 에이전트가 하위 폴더로 이동해도 가드는 계속 검사합니다. 프로젝트
+폴더를 옮겼다면 `moda-skill config --harness <client> --hooks`를 다시 실행해 주세요.
+
+## 실행에 범위가 정해진 뒤의 규칙
+
+실행에 `scope.json`이 생기면 가드는 더 엄격한 규칙을 적용합니다.
+
+- 모든 AWS 호출은 그 실행의 프로필을 써야 합니다. 자격 증명, 프로필 파일, 엔드포인트를 바꾸는 환경 변수는 거부합니다.
+  실행 프로필의 `role_arn`, `source_profile`, SSO 설정을 바꾸는 것도 거부합니다.
+- 에이전트가 헬퍼를 거치지 않고 실행하는 AWS 명령은 먼저 `RUN_DIR/agent-commands.json`에 적고 `plan_check.py`의 승인을
+  받아야 합니다. `plan_check.py`는 그 실행의 프로필과 리전을 쓰는 단순 조회 명령만 승인합니다. 엔드포인트나 TLS 검증을
+  바꾸는 옵션, 요청 내용을 출력하는 옵션, 로컬 파일을 읽는 옵션은 거부합니다. 에이전트가 직접 작성한
+  `ssm send-command`도 거부합니다. 그다음 가드는 승인된 명령만 그대로 허용합니다.
+- 에이전트는 `~/.aws`, 설치된 스킬, 훅 설정, 그 실행에서 확인한 접근 권한과 결정을 기록한
+  파일(`01-setup/access-check.json`, `scope.json`, 승인된 명령 목록)을 수정할 수 없습니다.
+
+## 프로필이 계정을 변경할 수 있는 경우
+
+가능하면 읽기 전용 역할을 사용해 주세요. 관리자 역할이나 IAM 사용자의 액세스 키처럼 프로필이 계정을 변경할 수 있다면
+툴킷이 다음 확인 절차를 추가합니다. 모두 읽기 전용 호출만 사용합니다.
+
+1. **1단계에서 프로필을 확인합니다.** STS 확인이 끝나면 `verify_access.py`가 IAM 정책 시뮬레이터
+   (`iam simulate-principal-policy`, 역할 세션이면 `iam get-role`도 함께)로 대표적인 변경, 데이터 읽기, 자격 증명 작업
+   20가지가 허용되는지 확인합니다. 결과는 주체 유형과 함께 `write_capability`(`yes`, `no`, `unknown`)로
+   `01-setup/access-check.json`에 기록됩니다. `yes`나 `unknown`이면 에이전트가 작업을 멈추고 세 가지 선택지를
+   제시합니다. 읽기 전용 프로필로 바꾸기, 중단하기, 이유를 적고 이 프로필로 계속하기입니다. 시작 옵션
+   `write-ok "<reason>"`을 쓰면 이유를 미리 줄 수 있습니다. 이때 에이전트는 프로필로 할 수 있는 작업을 한 줄로 알려 주고
+   계속 진행합니다. 에이전트가 IAM 리소스를 만들거나 바꾸는 일은 없습니다. 시뮬레이터는 조직의 SCP와 리소스 기반 정책을
+   반영하지 않습니다. 이 정책들은 권한을 더 제한할 수만 있으므로 `no`라는 결과는 그대로 믿을 수 있습니다.
+2. **수집 헬퍼가 시작되지 않습니다.** 계속 진행하겠다는 결정이 `scope.json`(`write_capable_acknowledged`)에 기록되기
+   전까지는 `collect.py`, `supplement.py`, `inspect_host.py --execute`가 시작되지 않습니다. 스킬 파일이 설치 매니페스트와
+   다를 때도 시작되지 않습니다.
+3. **가드가 실행을 그 프로필로 고정합니다.** 앞에서 설명한 규칙이 적용됩니다.
+4. **마지막에 CloudTrail을 확인합니다.** `write_audit.py`가 `cloudtrail lookup-events`로 실행 기간 동안 실행 주체가 남긴
+   `ReadOnly=false` 관리 이벤트를 나열합니다. 대상은 평가 범위의 모든 리전과 us-east-1입니다. 결과는 보고서의 "평가
+   방법과 작성 정보"에 변경 없음, 확인된 변경, 조회하지 못한 리전 중 하나로 표시됩니다. 같은 주체로 한 다른 작업(예: 다른
+   세션의 배포)도 함께 나타나기 때문에, 변경마다 그 호출을 만든 도구를 표시합니다. CloudTrail에 이벤트가 나타나기까지
+   최대 15분이 걸릴 수 있고, 데이터 이벤트는 포함되지 않습니다.
+
+## 저장하지 않는 것
+
+- 자격 증명 값. 어떤 산출물에도 남기지 않습니다. 프로필을 쓰면 헬퍼 실행 환경에서 고정 키를 제거합니다.
+- 데이터 내용: S3 객체, 데이터베이스 행, 큐 메시지, 로그 이벤트, 시크릿 값.
+- ECS 태스크 정의, CodeBuild 프로젝트, Lambda 함수의 환경 변수 값: 이름은 남기고, 값은 파일에 쓸 때 다른 값으로
+  바꿉니다.
+- 소스 코드: 저장소에서는 의존성 매니페스트와 런타임 선언만 읽습니다(package.json, requirements.txt, pyproject.toml,
+  pom.xml, *.csproj, go.mod, Dockerfile `FROM`).
+- Amazon Inspector에서는 결과의 메타데이터(CVE, 패키지, 설치된 버전과 수정 버전, 심각도)만 받습니다. 코드 스니펫은
+  요청하지 않습니다.
+
+## Kubernetes 점검
+
+평가 역할에는 Kubernetes 접근 권한이 없습니다. 툴킷은 EKS 액세스 항목을 만들지 않고 토큰도 발급하지 않으며, 평가
+중에는 가드가 에이전트의 `kubectl`, `helm`, `eksctl` 실행을 거부합니다. 시작 옵션 `k8s`가 없으면 검토는 AWS API로 보이는
+EKS 정보만 씁니다. 옵션을 주면 Kubernetes 객체는 다음 두 가지 읽기 전용 경로 중 하나로 들어옵니다.
+
+**가져오기(`k8s <export.json>`).** 본인의 kubectl 권한으로 내보내기를 실행하고 그 파일을 넘깁니다.
+
+```bash
+sh skills/aws-as-is-analysis/scripts/k8s_export.sh --output moda-k8s-export.json   # or k8s_export.ps1
+```
+
+스크립트는 `kubectl version`을 실행하고, 현재 컨텍스트의 API 서버 URL을 읽고, 네임스페이스, Deployment, StatefulSet,
+DaemonSet, ReplicaSet, 파드, Service, Ingress, HorizontalPodAutoscaler, PodDisruptionBudget, NetworkPolicy,
+ResourceQuota, LimitRange, ServiceAccount, 노드에 대해 `kubectl get -A -o json`을 실행합니다. Python 3가 있으면 파일을
+쓰기 전에 객체에서 민감한 필드를 지웁니다.
+
+**호스트를 거쳐서(`k8s`와 `ssm <instance-id>`를 함께 지정).** 같은 고정 내보내기를 SSM Run Command로 그 호스트에서
+실행하며, 호스트에 이미 있는 kubectl 권한을 씁니다. 예를 들어 프라이빗 엔드포인트 클러스터에 접근하는 배스천
+호스트입니다. 범위 인터뷰에서 호스트의 Kubernetes 자격 증명을 읽기 전용 `kubectl get`에 쓴다는 점을 확인받습니다.
+객체는 돌려받기 전에 호스트에서 민감한 필드를 지웁니다.
+
+두 경로 모두 Secret과 ConfigMap은 요청하지 않습니다. 컨테이너 환경 변수 값, 명령줄과 인수, 프로브 명령과 헤더,
+`managedFields`, last-applied 주석, 긴 주석, 모든 `data` 필드는 저장하기 전에 지웁니다. Secret이나 데이터가 든
+ConfigMap이 있는 파일은 거부합니다. 평가가 끝나면 내보낸 파일을 삭제해 주세요.

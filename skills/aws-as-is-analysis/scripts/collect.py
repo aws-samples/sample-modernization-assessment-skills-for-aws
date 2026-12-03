@@ -29,6 +29,11 @@ BASE = {
         ("describe-vpc-peering-connections", "ec2.vpc-peering", "VpcPeeringConnections", "VpcPeeringConnectionId", "VpcPeeringConnectionId"),
         ("describe-transit-gateways", "ec2.transit-gateway", "TransitGateways", "TransitGatewayId", "TransitGatewayId"),
         ("describe-vpn-connections", "ec2.vpn-connection", "VpnConnections", "VpnConnectionId", "VpnConnectionId"),
+        # ... and what connects the networks, for the network overview: TGW attachments (VPC, VPN, Direct Connect,
+        # peering), virtual private gateways and the customer gateways of the VPN connections.
+        ("describe-transit-gateway-attachments", "ec2.transit-gateway-attachment", "TransitGatewayAttachments", "TransitGatewayAttachmentId", "TransitGatewayAttachmentId"),
+        ("describe-vpn-gateways", "ec2.vpn-gateway", "VpnGateways", "VpnGatewayId", "VpnGatewayId"),
+        ("describe-customer-gateways", "ec2.customer-gateway", "CustomerGateways", "CustomerGatewayId", "CustomerGatewayId"),
         ("describe-flow-logs", "ec2.flow-log", "FlowLogs", "FlowLogId", "FlowLogId"),
         ("describe-addresses", "ec2.elastic-ip", "Addresses", "AllocationId", "PublicIp"),
     ],
@@ -45,7 +50,9 @@ BASE = {
     "apigateway": [("get-rest-apis", "apigateway.rest-api", "items", "id", "name")],
     "apigatewayv2": [("get-apis", "apigatewayv2.api", "Items", "ApiId", "Name")],
     "wafv2": [("list-web-acls", "wafv2.web-acl", "WebACLs", "ARN", "Name", ("--scope", "REGIONAL"))],
-    "directconnect": [("describe-connections", "directconnect.connection", "connections", "connectionId", "connectionName")],
+    "directconnect": [("describe-connections", "directconnect.connection", "connections", "connectionId", "connectionName"),
+                      ("describe-direct-connect-gateways", "directconnect.gateway", "directConnectGateways", "directConnectGatewayId", "directConnectGatewayName"),
+                      ("describe-virtual-interfaces", "directconnect.virtual-interface", "virtualInterfaces", "virtualInterfaceId", "virtualInterfaceName")],
     "rds": [
         ("describe-db-instances", "rds.instance", "DBInstances", "DBInstanceIdentifier", "DBInstanceIdentifier"),
         ("describe-db-clusters", "rds.cluster", "DBClusters", "DBClusterIdentifier", "DBClusterIdentifier"),

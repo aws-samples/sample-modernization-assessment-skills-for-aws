@@ -49,7 +49,9 @@
         "logs:GetQueryResults",
         "rds:DownloadDBLogFilePortion",
         "lambda:GetFunction",
-        "lambda:GetLayerVersion"
+        "lambda:GetLayerVersion",
+        "inspector2:BatchGetCodeSnippet",
+        "ecr:GetDownloadUrlForLayer"
       ],
       "Resource": "*"
     }

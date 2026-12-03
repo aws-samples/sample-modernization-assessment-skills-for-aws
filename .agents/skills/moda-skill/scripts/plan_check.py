@@ -73,6 +73,9 @@ def check_entry(entry, ctx):
     service, operation, arguments = hook.aws_call(tokens)
     if service in {"configure", "sso", "login", "help"} or not operation:
         return "only AWS API calls go in the list; profile and sign-in commands do not need approval"
+    if (service, operation) == ("ssm", "send-command"):
+        return ("SSM Run Command is sent only by inspect_host.py with its fixed probe (host metadata or the Kubernetes export) "
+                "on the instances scope.json names; the agent does not send commands of its own")
     reason = hook.judge(service, operation, arguments)
     if reason:
         return reason

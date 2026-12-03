@@ -70,8 +70,12 @@ command, start `claude` without the flag and expect to confirm many read command
 
 ## 3. Set the model and effort
 
-Choose Opus with `/model`. The assessment is tested at effort `high` or above; set it with
-`--effort high` (or `xhigh`) at start, or with `effortLevel` in `~/.claude/settings.json`.
+Choose a Claude model at Sonnet level or above with `/model`; the method was tested with Opus.
+The recommended effort is `high` or above; set it with
+`/effort high` (or `xhigh`) in the session, `--effort high` at start, or `effortLevel` in
+`~/.claude/settings.json`. The model check reads the effort of the session's latest request from
+the transcript, so it reports what Claude Code actually sent. It only recommends and never stops
+the run.
 
 ## 4. Start the assessment
 
@@ -91,6 +95,10 @@ continue anyway. A second tab asks you to confirm the account. If you continue, 
 reason in your own words, either with "Type something." or when the agent asks for it. The reason
 is stored in `scope.json`, and the collecting helpers do not start until it is there.
 
+To skip this pause, give the reason when you start, for example
+`/moda-skill start profile assessment region us-east-1 write-ok "my own PoC account"`. The
+agent still says in one line what the profile can do, then continues.
+
 ![Claude Code's question form for a write-capable profile](../img/en/guides/claude-write-check.png)
 
 **Scope.** The second form asks for the workload (the stacks the agent found, or the whole
@@ -101,15 +109,16 @@ account), host inspection, the environment and the support plan.
 ## 6. While it runs, and after
 
 The agent runs the five stages without further questions. The report is in
-`artifacts/<workload>/<run id>/06-assessment/assessment.html`, and a localized copy in
-`06-assessment-<lang>/` when you ask for another language.
+`artifacts/<workload>/<run id>/06-assessment/assessment.html` (executive summary with the key improvements, AS-IS architecture,
+recommendations by Well-Architected pillar and modernization recommendations, with the evidence in the appendix). The report
+is English unless you start with `lang ko`; then the Korean report is in `06-assessment-ko/assessment.html`.
 
 - `/moda-skill status` shows the stage the run is in; `/moda-skill resume` continues an
   interrupted run. After you quit, `claude --resume <id>` (printed on exit) reopens the
   conversation.
-- The report's provenance section imports usage from the main session's transcript. Sub-agents
-  that Claude Code starts for diagrams or reviews are not in that transcript, so `/cost` shows
-  the full figure.
+- The report's provenance section imports usage from the session transcript and from the
+  transcripts of the sub-agents Claude Code started for diagrams and reviews. In the test run the
+  sub-agents used more than half of the tokens. `/cost` shows the client's own total and price.
 - The write audit at the end lists every change CloudTrail recorded for the profile's IAM
   principal during the run. Other work done with the same principal shows up there too; in the
   test run the changes it found came from a deployment running in another session. A profile used
@@ -153,6 +162,5 @@ CloudTrail showed no `CreateTags` or `GetSecretValue` call afterwards.
 |---|---|
 | `/moda-skill start` says the stage skills are missing | Run `moda-skill config --harness claude` in this folder, restart Claude Code and start again. |
 | `/hooks` shows no `[Project]` entries | The folder is not trusted, or `config` ran without `--hooks`. Run `moda-skill config --harness claude --hooks` and restart Claude Code. |
-| The model check stops the run | Switch to Opus or raise the effort and start again, or reply that you want to continue anyway. |
 | Diagrams are left as SVG without PNG | Playwright is not installed in the project folder. Install it as in "Before you start" and ask the agent to export the PNG files again. |
 | The guard stops checking after you moved the project folder | The hook commands contain the folder's absolute path. Run `moda-skill config --harness claude --hooks` in the new location and restart the client. |

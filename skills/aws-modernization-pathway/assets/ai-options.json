@@ -11,10 +11,10 @@
     },
     {
       "id": "devops-agent",
-      "name": "AWS DevOps Agent",
+      "name": "AWS Ops Agent (formerly AWS DevOps Agent)",
       "category": "managed-agent",
       "question": "Verify release-risk/testing and incident-investigation needs, deployment/observability data, integrations and ownership",
-      "source": "https://aws.amazon.com/devops-agent/"
+      "source": "https://aws.amazon.com/ops-agent/"
     },
     {
       "id": "bedrock",

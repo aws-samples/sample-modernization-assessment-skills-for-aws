@@ -27,9 +27,15 @@ import doctor as doctor_module  # noqa: E402
 
 HARNESSES = {
     # name: (skills dir token, invoke prefix, product name)
-    "claude": {"dir": ".claude/skills", "invoke": "/", "product": "Claude Code"},
-    "codex": {"dir": ".agents/skills", "invoke": "$", "product": "Codex CLI"},
-    "kiro": {"dir": ".kiro/skills", "invoke": "/", "product": "Kiro CLI"},
+    "claude": {"dir": ".claude/skills", "invoke": "/", "product": "Claude Code",
+               "translator": 'the Agent tool with `model: "haiku"` and `effort: "low"`'},
+    "codex": {"dir": ".agents/skills", "invoke": "$", "product": "Codex CLI",
+              "translator": '`spawn_agent` without `model` and with `reasoning_effort: "low"` (your own model at low effort: Codex '
+                            'passes the task message to a sub-agent in a form only the parent\'s model can read, so a Terra or Luna '
+                            'sub-agent starts without its task)'},
+    "kiro": {"dir": ".kiro/skills", "invoke": "/", "product": "Kiro CLI",
+             "translator": 'the sub-agent `moda-translator` (`.kiro/agents/moda-translator.json`, a small model that `moda-skill config` '
+                           'installs); when it is missing or does not start, the default sub-agent'},
 }
 STAGE_SKILLS = ("aws-skills-install", "aws-cli-setup", "aws-mcp-setup", "aws-as-is-analysis",
                 "aws-architecture-review", "aws-modernization-pathway")
@@ -61,7 +67,8 @@ def render_entry(harness, scope):
     if harness == "codex":
         args_placeholder = "the text after `$moda-skill`"
     text = (text.replace("{{CLAUDE_FRONTMATTER}}", frontmatter).replace("{{INVOKE}}", info["invoke"])
-            .replace("{{SKILLS_DIR}}", skills_dir).replace("{{HARNESS}}", harness).replace("{{ARGS}}", args_placeholder))
+            .replace("{{SKILLS_DIR}}", skills_dir).replace("{{HARNESS}}", harness).replace("{{ARGS}}", args_placeholder)
+            .replace("{{TRANSLATOR}}", info["translator"]))
     if "{{" in text:
         raise ValueError("unrendered token in entry skill: " + re.search(r"\{\{[A-Z_]+\}\}", text).group(0))
     return text
@@ -76,6 +83,10 @@ def stage_entry(harness, scope, staging):
 
 
 HOOK_MARK = "moda-skill/scripts/hook.py"
+# Seconds a client waits for a hook. The guard takes about 0.1 s, but on a loaded host (several clients, sub-agents and a
+# browser at once) a 20 s limit was reached and the client ran the tool without the guard's answer, so the limits
+# leave room; the stop hook also re-imports the usage.
+GUARD_TIMEOUT, STOP_TIMEOUT = 60, 90
 
 
 def python_token():
@@ -103,13 +114,13 @@ def wire_hooks(harness, scope, project_root, dry_run=False):
         path = root / ".kiro/hooks/moda-skill.json"
         doc = {"version": "v1", "hooks": [
             {"name": "moda-skill read-only guard", "description": "Blocks aws CLI calls that are not describe/list/get metadata reads",
-             "trigger": "PreToolUse", "matcher": "shell", "action": {"type": "command", "command": commands["guard"]}, "timeout": 20},
+             "trigger": "PreToolUse", "matcher": "shell", "action": {"type": "command", "command": commands["guard"]}, "timeout": GUARD_TIMEOUT},
             {"name": "moda-skill read-only guard (AWS tool)", "description": "Blocks use_aws calls that are not describe/list/get metadata reads",
-             "trigger": "PreToolUse", "matcher": "use_aws", "action": {"type": "command", "command": commands["guard"]}, "timeout": 20},
+             "trigger": "PreToolUse", "matcher": "use_aws", "action": {"type": "command", "command": commands["guard"]}, "timeout": GUARD_TIMEOUT},
             {"name": "moda-skill file guard", "description": "During an assessment, blocks edits to AWS credentials, installed skills, hook settings and the run's verified records",
-             "trigger": "PreToolUse", "matcher": "write", "action": {"type": "command", "command": commands["guard"]}, "timeout": 20},
+             "trigger": "PreToolUse", "matcher": "write", "action": {"type": "command", "command": commands["guard"]}, "timeout": GUARD_TIMEOUT},
             {"name": "moda-skill stop gate", "description": "Keeps an assessment run going until its stages and report are complete",
-             "trigger": "Stop", "action": {"type": "command", "command": commands["stop"]}, "timeout": 30},
+             "trigger": "Stop", "action": {"type": "command", "command": commands["stop"]}, "timeout": STOP_TIMEOUT},
         ]}
         content = json.dumps(doc, indent=2) + "\n"
         action = "unchanged" if path.is_file() and path.read_text(encoding="utf-8") == content else ("update" if path.exists() else "install")
@@ -125,9 +136,9 @@ def wire_hooks(harness, scope, project_root, dry_run=False):
     if not isinstance(hooks, dict):
         raise ValueError(f"{path}: hooks must be an object")
     file_tools = "Edit|Write|MultiEdit|NotebookEdit" if harness == "claude" else "apply_patch|Edit|Write"
-    guard_hook = {"type": "command", "command": commands["guard"], "timeout": 20}
+    guard_hook = {"type": "command", "command": commands["guard"], "timeout": GUARD_TIMEOUT}
     wanted = {"PreToolUse": [{"matcher": "Bash", "hooks": [guard_hook]}, {"matcher": file_tools, "hooks": [dict(guard_hook)]}],
-              "Stop": [{"hooks": [{"type": "command", "command": commands["stop"], "timeout": 30}]}]}
+              "Stop": [{"hooks": [{"type": "command", "command": commands["stop"], "timeout": STOP_TIMEOUT}]}]}
     changed = False
     for event, entries in wanted.items():
         groups = hooks.setdefault(event, [])
@@ -149,6 +160,31 @@ def wire_hooks(harness, scope, project_root, dry_run=False):
     return {"action": action, "path": str(path), "trust": trust}
 
 
+TRANSLATOR_AGENT = ROOT / "skills/aws-mcp-setup/assets/kiro-translator-agent.json"
+
+
+def wire_agents(harness, scope, project_root, update=False, dry_run=False):
+    """Kiro CLI sets a sub-agent's model only through an agent file, so install `moda-translator` (a small model) for the
+    report translation. Claude Code and Codex take the model and effort on the sub-agent call itself, so they need no
+    file. An agent file someone edited (another model) is kept unless --update."""
+    if harness != "kiro":
+        return None
+    root = Path.home() if scope == "user" else Path(project_root)
+    path = root / ".kiro/agents/moda-translator.json"
+    content = TRANSLATOR_AGENT.read_text(encoding="utf-8")
+    if not path.is_file():
+        action = "install"
+    elif path.read_text(encoding="utf-8") == content:
+        action = "unchanged"
+    else:
+        action = "update" if update else "kept"
+    if not dry_run and action in {"install", "update"}:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(content, encoding="utf-8")
+    return {"action": action, "path": str(path), "model": json.loads(content)["model"],
+            "note": "the report translation runs on this agent; edit its model to use another one"}
+
+
 def config(args):
     import tempfile
     skills_dir, mcp_path = setup_toolkit.locations(args.harness, args.scope, args.project_root)
@@ -158,11 +194,13 @@ def config(args):
         plans = [setup_toolkit.copy_plan(s, skills_dir / s.name, update=args.update) for s in sources]
         for plan in plans:
             result = setup_toolkit.apply_copy(plan, dry_run=args.dry_run)
-            if not args.dry_run and plan["action"] != "unchanged":
-                stamp = plan["destination"] / setup_toolkit.STAMP
+            stamp = plan["destination"] / setup_toolkit.STAMP
+            if not args.dry_run and stamp.is_file():
+                # An unchanged skill still belongs to the version now installed, so doctor reports one version.
                 data = json.loads(stamp.read_text(encoding="utf-8"))
-                data["version"] = VERSION
-                stamp.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+                if data.get("version") != VERSION:
+                    data["version"] = VERSION
+                    stamp.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
             actions.append(result)
     if not args.skip_mcp:
         actions.append(setup_toolkit.apply_config(setup_toolkit.config_plan(args.harness, mcp_path), dry_run=args.dry_run))
@@ -184,6 +222,7 @@ def config(args):
         else:
             companions = [{"action": "unchanged", "path": str(skills_dir / n)} for n in wanted]
     hooks = wire_hooks(args.harness, args.scope, args.project_root, dry_run=args.dry_run) if args.hooks else None
+    agents = wire_agents(args.harness, args.scope, args.project_root, update=args.update, dry_run=args.dry_run)
     info = HARNESSES[args.harness]
     next_step = {
         "claude": "open Claude Code in this folder (restart it if it is already open) and type /moda-skill",
@@ -191,7 +230,8 @@ def config(args):
         "kiro": "run `kiro-cli chat` in this folder (restart it if it is already open), `/tools trust-all`, then type /moda-skill",
     }[args.harness]
     print(json.dumps({"harness": info["product"], "scope": args.scope, "skills_dir": str(skills_dir), "mcp_config": str(mcp_path),
-                      "version": VERSION, "actions": actions, "companions": companions, "hooks": hooks, "next_step": next_step}, ensure_ascii=False, indent=2))
+                      "version": VERSION, "actions": actions, "companions": companions, "hooks": hooks, "agents": agents, "next_step": next_step},
+                     ensure_ascii=False, indent=2))
     return 0
 
 

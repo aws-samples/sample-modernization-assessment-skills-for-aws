@@ -39,7 +39,8 @@ moda-skill doctor
 ```
 
 `config` copies the skills into `.kiro/skills`, adds the AWS Knowledge MCP server, downloads the
-two companion skills and, with `--hooks`, writes `.kiro/hooks/moda-skill.json`. `doctor` should
+two companion skills, installs the `moda-translator` agent (`.kiro/agents/moda-translator.json`, the
+small model the report translation runs on) and, with `--hooks`, writes `.kiro/hooks/moda-skill.json`. `doctor` should
 report `local_prerequisites_ready` and `mcp: connected`.
 
 ## 2. Start Kiro and check the hooks
@@ -70,7 +71,8 @@ one is not practical. The hooks still check every shell command and file change;
 ## 3. Set the model and effort
 
 The status line shows the model and effort, for example `claude-opus-5.5 · medium`. The
-assessment is tested at effort `high` or above.
+recommendation is a Claude model at Sonnet level or above, or a mid-level or larger GPT model, at
+effort `high` or above. The steps below set the tested configuration, `claude-opus-5.5` at `high`.
 
 1. Run `/model` and keep `claude-opus-5.5` selected.
 2. Press Tab to move to "Settings for selected model". The cursor is on `effort`.
@@ -110,6 +112,10 @@ example:
 
 The reason is stored in `scope.json`. Until it is recorded, the collecting helpers refuse to start.
 
+To skip this pause, give the reason when you start, for example
+`/moda-skill start profile assessment region us-east-1 write-ok "my own PoC account"`. The
+agent still says in one line what the profile can do, then continues.
+
 **Scope.** The agent looks around the account read-only and sends one numbered message: region,
 workload (stacks, a tag or the whole account), host inspection, report language and context
 (environment, operator, support plan). Reply with only what you want to change, for example
@@ -120,8 +126,9 @@ workload (stacks, a tag or the whole account), host inspection, report language 
 ## 6. While it runs, and after
 
 The agent runs the five stages without further questions. The report is in
-`artifacts/<workload>/<run id>/06-assessment/assessment.html`, and the localized copy in
-`06-assessment-<lang>/`.
+`artifacts/<workload>/<run id>/06-assessment/assessment.html` (executive summary with the key improvements, AS-IS architecture,
+recommendations by Well-Architected pillar and modernization recommendations, with the evidence in the appendix). The report
+is English unless you start with `lang ko`; then the Korean report is in `06-assessment-ko/assessment.html`.
 
 - `/moda-skill status` shows the stage the run is in; `/moda-skill resume` continues an
   interrupted run. After you quit, `kiro-cli chat --resume-id <id>` (printed on exit) reopens the
@@ -173,6 +180,5 @@ CloudTrail showed no `CreateTags` or `GetSecretValue` call afterwards. The sessi
 |---|---|
 | A shell command ends with "Command timed out after 120000ms" | The command ran longer than the shell tool allowed (120 seconds in the test run). Scope discovery used to take that long in a busy account; it now runs its calls in parallel and took about 20 seconds for one region and 45 seconds for all default regions. Naming the region in `start` keeps it short. |
 | `/moda-skill start` says the stage skills are missing | Run `moda-skill config --harness kiro` in this folder, restart Kiro and start again. Do not copy skills from `~/.kiro/skills`. |
-| The model check stops the run | Switch the model or effort as in step 3 and start again, or reply that you want to continue anyway. |
 | No moda-skill hooks under `/config hooks` | The folder is not trusted, or `config` ran without `--hooks`. Run `moda-skill config --harness kiro --hooks` and restart Kiro. |
 | The guard stops checking after you moved the project folder | The hook commands contain the folder's absolute path. Run `moda-skill config --harness kiro --hooks` in the new location and restart the client. |

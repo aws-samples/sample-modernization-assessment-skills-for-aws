@@ -102,6 +102,20 @@ class ScopeDiscoveryTests(unittest.TestCase):
             d.call("cloudformation", "detect-stack-drift", "us-east-1")
 
 
+class ScopeDefaultTests(unittest.TestCase):
+    def test_stacks_named_after_the_workload_are_the_default(self):
+        """Field case (2.3.6-pr3): the request named workload shopnow and seven shopnow-* stacks existed, but the default was
+        the whole account because no single stack identified the workload."""
+        discovery = load("scope_discovery_defaults", "skills/aws-cli-setup/scripts/scope_discovery.py")
+        regions = {"us-east-1": {"status": "ok", "resources": 600}}
+        names = ["shopnow-network", "shopnow-data", "ShopNow-ECS", "other-project-api", "shopnowlegacy", "CDKToolkit", "prod-shopnow-api"]
+        stacks = {"us-east-1": {"status": "ok", "items": [{"name": n} for n in names]}}
+        workload = discovery.propose_defaults(regions, stacks, "shopnow")["workload"]
+        self.assertEqual((workload["type"], workload["stack_names"]), ("stack", ["shopnow-network", "shopnow-data", "ShopNow-ECS", "prod-shopnow-api"]))
+        self.assertEqual(discovery.propose_defaults(regions, stacks, "billing")["workload"]["type"], "account")
+        self.assertEqual(discovery.propose_defaults(regions, stacks)["workload"]["type"], "account")
+
+
 class ScopeFileTests(unittest.TestCase):
     def test_scope_write_validate_and_rejections(self):
         with tempfile.TemporaryDirectory() as temporary:

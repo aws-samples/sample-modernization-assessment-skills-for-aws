@@ -3,6 +3,10 @@
 Selection is deterministic. An item appears only when its pathway is candidate or conditional AND one of its
 `when` clauses matches the evidence: a FAIL/WARN/UNKNOWN finding with a listed rule_id, an in-scope resource type,
 an RDS engine prefix, an EC2 platform, a keyword in the findings or candidate text, or `always_for_pathway`.
+`evidence_rules` names what the item is for: each FAIL/WARN finding of those rules contributes its `subject`
+(".NET Framework 4.8 in billing-api", "AWS SDK for Java 1.x in orders", "12 critical/high findings in catalog-api") to an
+"evidence ..." reason, so AWS Transform and Amazon Inspector say which runtime, SDK or vulnerable component they are for;
+without such a finding the clause adds nothing.
 Nothing is shown for pathways that were not recommended, so a report for a workload without Oracle never offers
 the Oracle migration workshop. The catalog (assets/next-steps.json) carries an official description and the AWS
 page it was taken from for every service; the agent re-checks that page before quoting it in a report.
@@ -49,6 +53,10 @@ def _matches(item, candidate, checks, inventory, scoped_types, engines, platform
     plat = [p for p in when.get("platforms", []) if any(p in x for x in platforms)]
     if plat:
         hits.append("platform " + ", ".join(plat))
+    subjects = list(dict.fromkeys(c["subject"] for c in checks if c["rule_id"] in set(when.get("evidence_rules", []))
+                                  and c["status"] in {"FAIL", "WARN"} and c.get("subject")))
+    if subjects:
+        hits.append("evidence " + ", ".join(subjects[:4]) + (f" and {len(subjects) - 4} more" if len(subjects) > 4 else ""))
     words = [k for k in when.get("keywords", []) if mentioned(blob, k)]
     if words:
         hits.append("assessment mentions " + ", ".join(words))
@@ -109,6 +117,79 @@ def select(candidates, checks, inventory, scope_ids=None):
     return out
 
 
+CHECKS_FILE = "next-steps-checks.json"
+CHECK_STATUSES = {"verified", "changed", "removed"}
+# What a source page can change: the service's name, its pages and what the page says it does. The reason it is listed
+# for this workload (`why`, `because`) comes from the catalog and this run's findings, not from the re-check.
+CHANGEABLE = ("name", "url", "official_description", "source")
+
+
+def load_checks(folder):
+    """The agent's re-check of the selected services against their source pages, written to
+    05-modernization/next-steps-checks.json; None when the file is not there yet.
+
+      {"checked_at": "YYYY-MM-DD", "services": {"<id>": {"status": "verified"}
+                                                 | {"status": "changed", "name"?, "url"?, "official_description"?,
+                                                    "source"?, "ko"?: {"official_description"?}, "note": "what the page says now"}
+                                                 | {"status": "removed", "note": "why it could not be verified"}}}
+    """
+    path = Path(folder) / CHECKS_FILE
+    if not path.is_file():
+        return None
+    doc = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(doc, dict) or not re.fullmatch(r"\d{4}-\d{2}-\d{2}", str(doc.get("checked_at", ""))):
+        raise ValueError(f"{path}: checked_at must be YYYY-MM-DD")
+    services = doc.get("services")
+    if not isinstance(services, dict):
+        raise ValueError(f"{path}: services must be an object keyed by catalog id")
+    for key, check in services.items():
+        if not isinstance(check, dict) or check.get("status") not in CHECK_STATUSES:
+            raise ValueError(f"{path}: services.{key}.status must be one of {sorted(CHECK_STATUSES)}")
+        for field in ("url", "source"):
+            if field in check and not str(check[field]).startswith("https://"):
+                raise ValueError(f"{path}: services.{key}.{field} must be an https URL")
+        if check["status"] == "changed" and not any(check.get(f) for f in CHANGEABLE):
+            raise ValueError(f"{path}: services.{key} is 'changed' but names no new {', '.join(CHANGEABLE)}")
+        if check["status"] == "changed" and "why" in check:
+            raise ValueError(f"{path}: services.{key}: 'why' is not a source fact; the reason for this workload stays as selected")
+        if check["status"] in {"changed", "removed"} and not str(check.get("note", "")).strip():
+            raise ValueError(f"{path}: services.{key} is '{check['status']}' without a note on what the page says")
+    return doc
+
+
+def apply_checks(selected, checks):
+    """Selected next steps with the agent's checks applied: verified and changed services carry the check date, changed
+    ones the corrected text, removed ones are dropped. Text replaced in English without a Korean rendering loses its
+    catalog Korean text, so a translated report is not left with the old wording. Applying twice gives the same result."""
+    if not checks:
+        return selected
+    services = checks.get("services") or {}
+    out = {}
+    for pathway, groups in selected.items():
+        kept = {"services": [], "assets": list(groups.get("assets") or [])}
+        for item in groups.get("services") or []:
+            check = services.get(item["id"])
+            if check is None:
+                kept["services"].append(item)
+                continue
+            if check["status"] == "removed":
+                continue
+            entry = dict(item, source_checked_at=checks["checked_at"])
+            if check["status"] == "changed":
+                ko = dict(entry.get("ko") or {})
+                for field in CHANGEABLE:
+                    if check.get(field):
+                        entry[field] = check[field]
+                        if field == "official_description":
+                            ko.pop(field, None)
+                ko.update({k: v for k, v in (check.get("ko") or {}).items() if k == "official_description" and v})
+                entry["ko"] = ko
+            kept["services"].append(entry)
+        if kept["services"] or kept["assets"]:
+            out[pathway] = kept
+    return out
+
+
 def labels(language):
     base = CATALOG["labels"]["en"]
     return CATALOG["labels"].get((language or "en").split("-")[0], base)
@@ -141,7 +222,7 @@ def select_localized(selected, language):
     return {pathway: {group: [localized(i, language) for i in items] for group, items in groups.items()} for pathway, groups in selected.items()}
 
 
-REASON_HEADS = ("pathway recommended", "assessment mentions", "findings", "resources", "engine", "platform")
+REASON_HEADS = ("pathway recommended", "assessment mentions", "findings", "resources", "engine", "platform", "evidence")
 
 
 def _merge_reasons(reasons):

@@ -286,7 +286,7 @@ def evaluate_platform(emit, resources, evidence, scoped, now=None):
                          for s in (item.get("data") or {}).get("summaries", [])]
             flagged = [s for s in summaries if s.get("status") in ("error", "warning")]
             emit("TRUSTED_ADVISOR_ACCESS", "Operational Excellence", ta, "PASS",
-                 f"Trusted Advisor available ({len(checks)} checks); {len(flagged)} check(s) flag resources.",
+                 f"Trusted Advisor available ({len(checks)} checks); {len(flagged)} check(s) {'flags' if len(flagged) == 1 else 'flag'} resources.",
                  "Review the flagged checks below with the account owner; Trusted Advisor runs continuously, so fix the cause rather than the symptom.",
                  "https://aws.amazon.com/premiumsupport/technology/trusted-advisor/", weight=1, severity="LOW", target=target, enablement="enabled")
             flagged.sort(key=lambda s: (0 if s["status"] == "error" else 1, -int((s.get("resourcesSummary") or {}).get("resourcesFlagged") or 0)))
@@ -502,7 +502,8 @@ def evaluate_platform(emit, resources, evidence, scoped, now=None):
         emit("LAMBDA_RUNTIME_DEPRECATED", "Security", fn, status,
              f"{fn['name']} runtime {runtime}: deprecation {when.isoformat()} ({'passed ' + str(-days) + ' days ago; no security patches, creation and update blocks follow' if days < 0 else 'in ' + str(days) + ' days'}; table dated {table_date}).",
              "Upgrade to the current runtime of the same language, run the test suite, and set a calendar reminder for the next deprecation.",
-             "https://docs.aws.amazon.com/lambda/latest/dg/lambda-runtimes.html", weight=2, severity="MEDIUM" if days >= 0 else "HIGH", related_pillars=["Operational Excellence"])
+             "https://docs.aws.amazon.com/lambda/latest/dg/lambda-runtimes.html", weight=2, severity="MEDIUM" if days >= 0 else "HIGH", related_pillars=["Operational Excellence"],
+             subject=f"Lambda runtime {runtime} in {fn['name']}" if status != "PASS" else None)
 
     managed = {m["native_id"]: m for m in typed("ssm.managed-instance")}
     ssm_calls = [c for c in evidence.calls.values() if c.get("service") == "ssm" and c.get("operation") == "describe-instance-information" and c.get("status") == "ok"]

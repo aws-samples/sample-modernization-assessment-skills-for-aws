@@ -14,6 +14,12 @@ Follows the scoped workload instead of the whole account:
    definitions and task placement, EKS node groups/add-ons/access entries, ElastiCache, secret rotation
    metadata, ECR settings, IAM role policy documents, pipelines and builds, alarm subscriptions,
    Bedrock invocation logging and guardrails, optional pinned source files).
+4. Software evidence: Amazon Inspector findings and scan coverage for the in-scope EC2 instances, Lambda functions
+   and the ECR images the task definitions run, only for scan types the account status reports ENABLED (metadata
+   only, at most --max-findings per resource); ECR basic scan results as the fallback when Inspector does not scan
+   ECR; EKS upgrade insights, the default add-on version for the cluster's Kubernetes version and Fargate profiles;
+   dependency manifests (package.json, requirements.txt, pom.xml, *.csproj, Dockerfile ...) first among the pinned
+   source files. Nothing starts a scan, creates an export or reads code snippets.
 
 Every operation is a describe/list/get metadata call checked against an allowlist. Secret values,
 decrypted parameters, object contents, log events and database data are never requested. Values under
@@ -44,6 +50,8 @@ DENY = {
     ("logs", "get-query-results"), ("lambda", "get-function"), ("kms", "decrypt"),
     ("dynamodb", "get-item"), ("ecr", "get-login-password"), ("ecr", "get-authorization-token"),
     ("sts", "get-session-token"), ("codecommit", "get-blob"), ("eks", "get-token"),
+    # Source code of a Lambda code-vulnerability finding, and image layer content.
+    ("inspector2", "batch-get-code-snippet"), ("ecr", "get-download-url-for-layer"),
 }
 SENSITIVE_KEY = re.compile(r"(?i)(password|passwd|secret(?!sarn|arn|name|manager|id)|token|apikey|api_key|privatekey|credential|masteruserpassword)")
 NON_SECRET_KEYS = {"HttpTokens", "imagePullCredentialsType", "HttpPutResponseHopLimit", "SecretsManagerSecretArn",
@@ -54,6 +62,8 @@ INLINE = [
     (re.compile(r"AKIA[0-9A-Z]{16}"), "[REDACTED-AKID]"),
     (re.compile(r"(X-Amz-(?:Signature|Credential|Security-Token)=)[^&\"\s]+"), r"\1[REDACTED]"),
 ]
+# Lists of {name, value} environment variables: ECS container definitions and task overrides, CodeBuild projects and builds.
+ENV_LISTS = {"environment", "environmentVariables", "environmentVariablesOverride"}
 AUTH_FATAL = {"ExpiredToken", "ExpiredTokenException", "InvalidClientTokenId", "UnrecognizedClientException",
               "SignatureDoesNotMatch"}
 ACCOUNT_LEVEL = {"iam.account-summary", "s3.account-public-access-block"}
@@ -64,6 +74,18 @@ def load_collect():
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
+
+
+def load_probe():
+    """The manifest parser the host probe ships, so CodeCommit files and host roots are classified the same way."""
+    spec = importlib.util.spec_from_file_location("supplement_probe", HERE / "_host_probe.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+PROBE = load_probe()
+SKIP_FOLDERS = re.compile(r"(?i)^(\.|node_modules$|vendor$|tests?$|docs?$|examples?$|dist$|build$|target$|bin$|obj$)")
 
 
 def now():
@@ -92,9 +114,14 @@ def redact(value, path, removed):
                     and not SAFE_REF.match(item)):
                 out[key] = "[REDACTED]"
                 removed.append(here)
-            elif key == "environment" and isinstance(item, list):
-                out[key] = [{"name": e.get("name"), "value": "[REDACTED]"} if isinstance(e, dict) else e for e in item]
+            elif key in ENV_LISTS and isinstance(item, list):
+                # Environment variable values can be credentials: only the names (and CodeBuild's value type) are kept.
+                out[key] = [dict({"name": e.get("name"), "value": "[REDACTED]"}, **({"type": e["type"]} if e.get("type") else {}))
+                            if isinstance(e, dict) else e for e in item]
                 removed.append(here + "[*].value")
+            elif key == "Variables" and isinstance(item, dict) and path.endswith(".Environment"):
+                out[key] = {name: "[REDACTED]" for name in item}
+                removed.append(here + ".*")
             else:
                 out[key] = redact(item, here, removed)
         return out
@@ -154,6 +181,147 @@ def redact_subscriptions(data):
                                "Endpoint": "[REDACTED]"} for s in data.get("Subscriptions", [])]}
 
 
+# ---- software evidence: Inspector, ECR basic scanning, EKS insights and add-on versions -----------------------------
+ECR_IMAGE = re.compile(r"^(\d{12})\.dkr\.ecr\.([a-z0-9-]+)\.amazonaws\.com(?:\.cn)?/([^:@]+)(?::([^@]+))?(?:@(sha256:[0-9a-f]{64}))?$")
+FINDING_KEYS = ("findingArn", "type", "severity", "inspectorScore", "status", "fixAvailable", "exploitAvailable",
+                "firstObservedAt", "lastObservedAt")
+PACKAGE_KEYS = ("name", "version", "release", "epoch", "fixedInVersion", "packageManager")
+
+
+def ecr_image(reference, account, region):
+    """(repository, tag, digest) of an image in this account's ECR registry in the run's region, else None."""
+    match = ECR_IMAGE.match(str(reference or ""))
+    if not match or match.group(1) != account or match.group(2) != region:
+        return None
+    return match.group(3), match.group(4), match.group(5)
+
+
+def string_filter(*values):
+    return [{"comparison": "EQUALS", "value": v} for v in values]
+
+
+def trim_findings(data):
+    """Inspector findings as metadata: type, severity, score, CVE, package name, installed and fixed version, fix and
+    exploit availability, resource and dates. Descriptions, remediation text, code snippets and file locations of code
+    findings are dropped. `truncated` says more findings exist than the --max-items cap kept."""
+    out = []
+    for f in data.get("findings") or []:
+        item = {k: f.get(k) for k in FINDING_KEYS if f.get(k) is not None}
+        if f.get("type") == "CODE_VULNERABILITY":
+            code = f.get("codeVulnerabilityDetails") or {}
+            item["code"] = {k: code.get(k) for k in ("detectorName", "ruleId", "cwes") if code.get(k)}
+        else:
+            item["title"] = str(f.get("title") or "")[:120]
+        details = f.get("packageVulnerabilityDetails") or {}
+        if details:
+            item["vulnerabilityId"] = details.get("vulnerabilityId")
+            item["relatedVulnerabilities"] = (details.get("relatedVulnerabilities") or [])[:5]
+            item["packages"] = [{k: p.get(k) for k in PACKAGE_KEYS if p.get(k) not in (None, "")}
+                                for p in (details.get("vulnerablePackages") or [])[:5]]
+        resources = []
+        for r in (f.get("resources") or [])[:3]:
+            d = r.get("details") or {}
+            image = d.get("awsEcrContainerImage") or {}
+            entry = {"type": r.get("type"), "id": r.get("id")}
+            if image:
+                entry["image"] = {k: image.get(k) for k in ("repositoryName", "imageTags", "imageHash", "inUseCount", "lastInUseAt") if image.get(k) is not None}
+            if d.get("awsLambdaFunction"):
+                entry["function"] = {k: d["awsLambdaFunction"].get(k) for k in ("functionName", "runtime", "version")}
+            resources.append(entry)
+        item["resources"] = resources
+        out.append(item)
+    return {"findings": out, "kept": len(out), "truncated": bool(data.get("NextToken") or data.get("nextToken"))}
+
+
+def trim_coverage(data):
+    out = []
+    for c in data.get("coveredResources") or []:
+        meta = c.get("resourceMetadata") or {}
+        item = {k: c.get(k) for k in ("resourceId", "resourceType", "scanType", "scanMode", "lastScannedAt") if c.get(k) is not None}
+        item["scanStatus"] = {k: (c.get("scanStatus") or {}).get(k) for k in ("statusCode", "reason")}
+        image = meta.get("ecrImage") or {}
+        if image:
+            item["image"] = {k: image.get(k) for k in ("tags", "inUseCount", "lastInUseAt", "imagePulledAt") if image.get(k) is not None}
+        if meta.get("ecrRepository"):
+            item["repository"] = {k: meta["ecrRepository"].get(k) for k in ("name", "scanFrequency")}
+        if meta.get("lambdaFunction"):
+            item["function"] = {k: meta["lambdaFunction"].get(k) for k in ("functionName", "runtime")}
+        if meta.get("ec2"):
+            item["ec2"] = {k: meta["ec2"].get(k) for k in ("amiId", "platform")}
+        out.append(item)
+    return {"coveredResources": out, "truncated": bool(data.get("NextToken") or data.get("nextToken"))}
+
+
+def trim_image_scan(data):
+    """ECR basic scan result of one image: status, severity counts (complete even when the list is capped) and the
+    first findings as CVE, severity, package and installed version. Descriptions and links are dropped."""
+    found = data.get("imageScanFindings") or {}
+    items = []
+    for x in found.get("findings") or []:
+        attrs = {a.get("key"): a.get("value") for a in x.get("attributes") or [] if isinstance(a, dict)}
+        items.append({"name": x.get("name"), "severity": x.get("severity"), "package": attrs.get("package_name"),
+                      "version": attrs.get("package_version")})
+    enhanced = trim_findings({"findings": [dict(f, type=f.get("type") or "PACKAGE_VULNERABILITY") for f in found.get("enhancedFindings") or []]})["findings"]
+    return {"repositoryName": data.get("repositoryName"), "imageId": data.get("imageId"),
+            "imageScanStatus": {k: (data.get("imageScanStatus") or {}).get(k) for k in ("status", "description")},
+            "imageScanCompletedAt": found.get("imageScanCompletedAt"), "vulnerabilitySourceUpdatedAt": found.get("vulnerabilitySourceUpdatedAt"),
+            "findingSeverityCounts": found.get("findingSeverityCounts") or {}, "findings": items, "enhancedFindings": enhanced,
+            "truncated": bool(data.get("NextToken") or data.get("nextToken"))}
+
+
+def trim_insights(data):
+    keys = ("id", "name", "category", "kubernetesVersion", "insightStatus", "lastRefreshTime")
+    return {"insights": [{k: i.get(k) for k in keys} for i in data.get("insights") or []]}
+
+
+def trim_insight(data):
+    """One EKS insight: status, the deprecated APIs with their replacement and the version that stops serving them, the
+    add-on compatibility it checked and up to 20 affected Kubernetes resources."""
+    i = data.get("insight") or {}
+    summary = i.get("categorySpecificSummary") or {}
+    return {"insight": {
+        **{k: i.get(k) for k in ("id", "name", "category", "kubernetesVersion", "insightStatus", "lastRefreshTime")},
+        "deprecationDetails": [dict({k: d.get(k) for k in ("usage", "replacedWith", "stopServingVersion", "startServingReplacementVersion")},
+                                    clientStats=[{k: c.get(k) for k in ("userAgent", "numberOfRequestsLast30Days", "lastRequestTime")}
+                                                 for c in (d.get("clientStats") or [])[:5]])
+                               for d in (summary.get("deprecationDetails") or [])[:20]],
+        "addonCompatibilityDetails": [{"name": a.get("name"), "compatibleVersions": (a.get("compatibleVersions") or [])[:5]}
+                                      for a in (summary.get("addonCompatibilityDetails") or [])[:20]],
+        "resources": [{"kubernetesResourceUri": r.get("kubernetesResourceUri"), "status": (r.get("insightStatus") or {}).get("status")}
+                      for r in (i.get("resources") or [])[:20]]}}
+
+
+def version_key(text):
+    return [int(n) for n in re.findall(r"\d+", str(text or ""))[:6]]
+
+
+def trim_addon_versions(cluster_version):
+    def transform(data):
+        out = []
+        for addon in data.get("addons") or []:
+            compatible = [v for v in addon.get("addonVersions") or []
+                          if any(c.get("clusterVersion") == cluster_version for c in v.get("compatibilities") or [])]
+            default = next((v.get("addonVersion") for v in compatible for c in v.get("compatibilities") or []
+                            if c.get("clusterVersion") == cluster_version and c.get("defaultVersion")), None)
+            ordered = sorted((v.get("addonVersion") for v in compatible if v.get("addonVersion")), key=version_key, reverse=True)
+            out.append({"addonName": addon.get("addonName"), "clusterVersion": cluster_version, "defaultVersion": default,
+                        "latestVersion": ordered[0] if ordered else None, "compatibleVersions": ordered[:10]})
+        return {"addons": out}
+    return transform
+
+
+# CloudFormation service -> the inventory type prefixes (collect.py `service.kind`) its resources can have.
+CFN_SERVICE = {
+    "EC2": {"ec2"}, "ECS": {"ecs"}, "EKS": {"eks"}, "RDS": {"rds"}, "ElastiCache": {"elasticache"}, "ElasticLoadBalancingV2": {"elbv2"},
+    "ElasticLoadBalancing": {"elb"}, "Lambda": {"lambda"}, "S3": {"s3"}, "SQS": {"sqs"}, "SNS": {"sns"}, "DynamoDB": {"dynamodb"},
+    "IAM": {"iam"}, "KMS": {"kms"}, "Logs": {"logs"}, "CloudWatch": {"cloudwatch"}, "Events": {"events"}, "StepFunctions": {"stepfunctions"},
+    "ApiGateway": {"apigateway"}, "ApiGatewayV2": {"apigatewayv2"}, "SecretsManager": {"secretsmanager"}, "CodeBuild": {"codebuild"},
+    "CodePipeline": {"codepipeline"}, "CodeCommit": {"codecommit"}, "ECR": {"ecr"}, "AutoScaling": {"autoscaling"},
+    "CloudFront": {"cloudfront"}, "Route53": {"route53"}, "WAFv2": {"wafv2"}, "Cognito": {"cognito"}, "Bedrock": {"bedrock"},
+    "Glue": {"glue"}, "Athena": {"athena"}, "OpenSearchService": {"opensearch"}, "MSK": {"kafka"}, "Kinesis": {"kinesis"},
+    "EFS": {"efs"}, "CertificateManager": {"acm"}, "SSM": {"ssm"}, "Backup": {"backup"}, "Redshift": {"redshift"},
+}
+
 class Supplement:
     def __init__(self, args, inventory, manifest, scope):
         self.args, self.inventory, self.manifest, self.scope = args, inventory, manifest, scope
@@ -164,6 +332,8 @@ class Supplement:
             raise ValueError("AWS CLI v2 missing")
         self.records, self.lock, self.used, self.fatal = [], threading.Lock(), 0, False
         self.region = inventory["regions"][0]
+        self.inspector_enabled, self.inspector_known = set(), False
+        self.images_seen, self.repos_used, self.addon_versions_seen, self.image_records = set(), set(), set(), {}
         self.by_native = {}
         for r in inventory["resources"]:
             for key in self.identifiers(r):
@@ -265,6 +435,15 @@ class Supplement:
             return list(pool.map(self.execute, planned))
 
     # ---- discovery ---------------------------------------------------------------------------
+    def inv_ids_of(self, cfn_type, native):
+        """inv_ids for a stack resource, kept to inventory resources of its service: a physical ID is often a plain name
+        ("shopnow"), and an ECS cluster and an EKS cluster of that name are different resources of different stacks."""
+        found = self.inv_ids(native)
+        service = CFN_SERVICE.get(str(cfn_type or "").split("::")[1] if str(cfn_type or "").count("::") >= 2 else "")
+        if not service:
+            return found
+        return {rid for rid in found if (rid.split(":")[2].split(".")[0] if rid.count(":") >= 3 else "") in service}
+
     def inv_ids(self, *natives):
         found = set()
         for n in natives:
@@ -319,7 +498,7 @@ class Supplement:
         def add(rid, why):
             reasons.setdefault(rid, set()).add(why)
         for r in stack_resources:
-            for rid in self.inv_ids(r.get("PhysicalResourceId")):
+            for rid in self.inv_ids_of(r.get("ResourceType"), r.get("PhysicalResourceId")):
                 add(rid, f"stack:{r['StackName']}/{r['LogicalResourceId']}")
         tags = self.scope["workload"].get("tags") or {}
         if tags:
@@ -420,8 +599,10 @@ class Supplement:
         # EKS
         for eks in typed("eks.cluster"):
             name, ids = eks["attributes"].get("name") or eks["native_id"], [eks["id"]]
-            for op in ("list-nodegroups", "list-addons", "list-access-entries", "list-pod-identity-associations"):
+            for op in ("list-nodegroups", "list-addons", "list-access-entries", "list-pod-identity-associations", "list-fargate-profiles"):
                 plans.append(self.plan("eks", op, "--cluster-name", name, resource_ids=ids))
+            plans.append(self.plan("eks", "list-insights", "--cluster-name", name, resource_ids=ids, transform=trim_insights,
+                                   locator="upgrade-readiness and configuration insights (status only)"))
         # EC2 instances: bootstrap and management state (no command execution).
         instances = typed("ec2.instance")
         for inst in instances[: self.args.max_instances]:
@@ -514,6 +695,11 @@ class Supplement:
             plans += [self.plan("bedrock", "get-model-invocation-logging-configuration", empty_ok=True,
                                 locator="account/region invocation logging"),
                       self.plan("bedrock", "list-guardrails", locator="guardrails defined in region")]
+        # Software evidence: Inspector findings and coverage of instances and functions; images follow the task definitions.
+        plans += self.software_plans(typed)
+        # Images the pods of an imported Kubernetes export run (03-kubernetes, written before this helper): each ECR image
+        # of this account and region once, like a task definition image, so the in-use repository reads below skip them.
+        plans += self.kubernetes_image_plans(scoped)
         self.scoped, self.roles_seen = scoped, set()
         self.repo_ids = set(phys("AWS::CodeCommit::Repository"))
         for arn in phys("AWS::IAM::Role"):
@@ -522,6 +708,125 @@ class Supplement:
         while pending:  # follow discoveries wave by wave until nothing new is planned
             results = self.run(pending)
             pending = [x for planned, data in zip(pending, results) if data for x in self.follow(planned[0], data)]
+        # Repositories no task definition runs (images pulled by EKS pods): the images Inspector marks as in use.
+        self.run(self.repository_plans(typed, repos))
+
+    # ---- software evidence ---------------------------------------------------------------------------------------
+    def inspector_types(self):
+        """(scan types Amazon Inspector reports ENABLED in the run's region, whether that status could be read)."""
+        for r in self.inventory["resources"]:
+            if r["type"] == "inspector2.account-status" and r.get("region") == self.region:
+                if (r.get("collection") or {}).get("status", "ok") != "ok":
+                    return set(), False
+                accounts = r["attributes"].get("accounts") or []
+                state = (accounts[0] if accounts else {}).get("resourceState") or {}
+                return {k for k, v in state.items() if isinstance(v, dict) and v.get("status") == "ENABLED"}, True
+        return set(), False
+
+    def finding_plan(self, criteria, ids, label):
+        cap = str(getattr(self.args, "max_findings", 50))
+        criteria = dict(criteria, findingStatus=string_filter("ACTIVE"))
+        return self.plan("inspector2", "list-findings", "--filter-criteria", json.dumps(criteria, separators=(",", ":")),
+                         "--sort-criteria", "field=SEVERITY,sortOrder=DESC", "--max-items", cap, complete=False,
+                         resource_ids=ids, transform=trim_findings,
+                         locator=f"active findings of {label}: at most {cap}, most severe first; metadata only")
+
+    def coverage_plan(self, criteria, ids, label):
+        return self.plan("inspector2", "list-coverage", "--filter-criteria", json.dumps(criteria, separators=(",", ":")),
+                         resource_ids=ids, transform=trim_coverage, locator=f"Inspector scan status of {label}")
+
+    def software_plans(self, typed):
+        """Inspector findings (capped per resource) and scan coverage of the scoped EC2 instances and Lambda functions,
+        only for the scan types the account status reports ENABLED."""
+        self.inspector_enabled, self.inspector_known = self.inspector_types()
+        enabled, cap, plans = self.inspector_enabled, getattr(self.args, "max_scan_targets", 30), []
+        if "ec2" in enabled:
+            instances = [i for i in typed("ec2.instance") if (i["attributes"].get("State") or {}).get("Name", "running") == "running"][:cap]
+            for inst in instances:
+                plans.append(self.finding_plan({"resourceId": string_filter(inst["native_id"])}, [inst["id"]], inst["native_id"]))
+            for k in range(0, len(instances), 10):  # a filter takes at most ten values
+                part = instances[k:k + 10]
+                plans.append(self.coverage_plan({"resourceId": string_filter(*[i["native_id"] for i in part])}, [i["id"] for i in part], "EC2 instances"))
+        if enabled & {"lambda", "lambdaCode"}:
+            functions = [(f, f["attributes"].get("FunctionName") or f["name"]) for f in typed("lambda.function")[:cap]]
+            for fn, name in functions:
+                plans.append(self.finding_plan({"lambdaFunctionName": string_filter(name)}, [fn["id"]], f"function {name}"))
+            for k in range(0, len(functions), 10):
+                part = functions[k:k + 10]
+                plans.append(self.coverage_plan({"lambdaFunctionName": string_filter(*[n for _, n in part])}, [f["id"] for f, _ in part], "Lambda functions"))
+        return plans
+
+    def kubernetes_image_plans(self, scoped):
+        """Findings and scan status of the images in the user workloads of RUN/03-kubernetes, when scope.json records the
+        person's Kubernetes inspection and k8s_import.py wrote that directory. Records name the EKS cluster the export is
+        bound to when it is in scope."""
+        folder = getattr(self.args, "kubernetes", None)
+        if folder is None and self.scope.get("kubernetes_inspection") and getattr(self.args, "scope", None):
+            folder = Path(self.args.scope).resolve().parent / "03-kubernetes"
+        if not folder or not (Path(folder) / "kubernetes-manifest.json").is_file():
+            return []
+        spec = importlib.util.spec_from_file_location("supplement_k8s_import", HERE / "k8s_import.py")
+        k8s = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(k8s)
+        meta, document, _ = k8s.verify_dir(folder, self.inventory)
+        bound = (meta.get("binding") or {}).get("resource_id")
+        ids = [bound] if bound and bound in scoped else []
+        include = (self.scope.get("kubernetes_inspection") or {}).get("include_namespaces") or []
+        self.kubernetes_images = sorted(k8s.user_images(document, include))
+        return [p for image in self.kubernetes_images for p in self.image_plans(image, ids)]
+
+    def image_plans(self, image, ids):
+        """Findings and scan status of one ECR image a task definition runs: Inspector when it scans ECR, otherwise the
+        ECR basic scan result. Images of other accounts or regions and public images are not read; each image once."""
+        ref = ecr_image(image, self.inventory["account_id"], self.region)
+        if ref in self.images_seen:  # another service runs the same image: its records name that service too
+            for record in self.image_records.get(ref, []):
+                record["resource_ids"] = sorted(set(record["resource_ids"]) | set(ids))
+            return []
+        if not ref or len(self.images_seen) >= getattr(self.args, "max_scan_targets", 30):
+            return []
+        self.images_seen.add(ref)
+        planned = self.image_plan_list(ref, ids)
+        self.image_records[ref] = [p[0] for p in planned]
+        return planned
+
+    def image_plan_list(self, ref, ids):
+        repo, tag, digest = ref
+        self.repos_used.add(repo)
+        label = f"{repo}@{digest[:19]}" if digest else f"{repo}:{tag or 'latest'}"
+        if "ecr" in self.inspector_enabled:
+            criteria = {"ecrImageRepositoryName": string_filter(repo)}
+            criteria.update({"ecrImageHash": string_filter(digest)} if digest else {"ecrImageTags": string_filter(tag or "latest")})
+            coverage = {"ecrRepositoryName": string_filter(repo)}
+            if not digest:
+                coverage["ecrImageTags"] = string_filter(tag or "latest")
+            return [self.finding_plan(criteria, ids, f"image {label}"), self.coverage_plan(coverage, ids, f"image {label}")]
+        cap = str(getattr(self.args, "max_findings", 50))
+        return [self.plan("ecr", "describe-image-scan-findings", "--repository-name", repo, "--image-id",
+                          f"imageDigest={digest}" if digest else f"imageTag={tag or 'latest'}", "--max-items", cap,
+                          complete=False, resource_ids=ids, transform=trim_image_scan,
+                          locator=f"ECR basic scan of {label}: severity counts and at most {cap} findings")]
+
+    def repository_plans(self, typed, repos):
+        """For EKS workloads (no Kubernetes API access): findings and coverage of the images in the scoped repositories
+        that no task definition runs and that Inspector reports as in use by a task or pod."""
+        if "ecr" not in self.inspector_enabled or not typed("eks.cluster"):
+            return []
+        names = set(repos) | {r["attributes"].get("repositoryName") or r["name"] for r in typed("ecr.repository")}
+        clusters = [c["id"] for c in typed("eks.cluster")]
+        in_use = [{"lowerInclusive": 1, "upperInclusive": 1000000}]
+        plans = []
+        for repo in sorted(n for n in names - self.repos_used if n)[: getattr(self.args, "max_scan_targets", 30)]:
+            ids = clusters + [r["id"] for r in typed("ecr.repository") if (r["attributes"].get("repositoryName") or r["name"]) == repo]
+            plans += [self.finding_plan({"ecrImageRepositoryName": string_filter(repo), "ecrImageInUseCount": in_use}, ids, f"in-use images of {repo}"),
+                      self.coverage_plan({"ecrRepositoryName": string_filter(repo), "ecrImageInUseCount": in_use}, ids, f"in-use images of {repo}")]
+        return plans
+
+    def cluster_version(self, ids):
+        for r in self.inventory["resources"]:
+            if r["id"] in ids and r["type"] == "eks.cluster" and r["attributes"].get("version"):
+                return str(r["attributes"]["version"])
+        return None
 
     def role_plans(self, arn, ids):
         name = arn.rsplit("/", 1)[-1]
@@ -541,6 +846,8 @@ class Supplement:
             for key in ("taskRoleArn", "executionRoleArn"):
                 if td.get(key):
                     out += self.role_plans(td[key], ids)
+            for container in td.get("containerDefinitions") or []:
+                out += self.image_plans(container.get("image"), ids)
         elif op == ("ecs", "list-tasks") and data.get("taskArns"):
             out.append(self.plan("ecs", "describe-tasks", "--cluster", args[1], "--tasks", *data["taskArns"][:20],
                                  locator="task placement (AZ, subnet)", resource_ids=ids,
@@ -555,6 +862,22 @@ class Supplement:
         elif op == ("eks", "list-addons"):
             out += [self.plan("eks", "describe-addon", "--cluster-name", args[1], "--addon-name", a, resource_ids=ids)
                     for a in data.get("addons", [])]
+        elif op == ("eks", "describe-addon"):
+            name, version = (data.get("addon") or {}).get("addonName"), self.cluster_version(ids)
+            if name and version and (name, version) not in self.addon_versions_seen:
+                self.addon_versions_seen.add((name, version))
+                out.append(self.plan("eks", "describe-addon-versions", "--addon-name", name, "--kubernetes-version", version,
+                                     resource_ids=ids, transform=trim_addon_versions(version),
+                                     locator=f"default and latest {name} versions for Kubernetes {version}"))
+        elif op == ("eks", "list-insights"):
+            flagged = [i for i in data.get("insights") or [] if (i.get("insightStatus") or {}).get("status") in ("ERROR", "WARNING") and i.get("id")]
+            out += [self.plan("eks", "describe-insight", "--cluster-name", args[1], "--id", i["id"], resource_ids=ids, transform=trim_insight,
+                              locator="insight status, deprecated APIs and affected resources") for i in flagged[:10]]
+        elif op == ("eks", "list-fargate-profiles"):
+            out += [self.plan("eks", "describe-fargate-profile", "--cluster-name", args[1], "--fargate-profile-name", n, resource_ids=ids)
+                    for n in (data.get("fargateProfileNames") or [])[:10]]
+        elif op == ("eks", "describe-fargate-profile") and (data.get("fargateProfile") or {}).get("podExecutionRoleArn"):
+            out += self.role_plans(data["fargateProfile"]["podExecutionRoleArn"], ids)
         elif op == ("eks", "list-pod-identity-associations"):
             out += [self.plan("eks", "describe-pod-identity-association", "--cluster-name", args[1], "--association-id",
                               a["associationId"], resource_ids=ids) for a in data.get("associations", [])]
@@ -601,12 +924,23 @@ class Supplement:
                 out[-1][0]["provenance"]["revision"] = commit
         elif op == ("codecommit", "get-folder"):
             repo, commit = args[1], record["provenance"]["revision"]
+            depth = record["provenance"].get("depth", 0)
             files = [f["absolutePath"] for f in data.get("files", [])]
-            key = lambda p: (not re.search(r"(Dockerfile|buildspec|requirements|package\.json|\.ya?ml|app\.|main\.|server\.)", p), p)  # noqa: E731
-            for path in sorted(files, key=key)[: self.args.source_files]:
+            # Dependency manifests first (package.json, requirements.txt, pom.xml, *.csproj, Dockerfile ...), then build and
+            # entry files. A first-level subfolder (src/, service/) contributes its manifests only.
+            key = lambda p: (PROBE.manifest_kind(p) is None, not re.search(r"(buildspec|\.ya?ml|app\.|main\.|server\.)", p), p)  # noqa: E731
+            chosen = sorted(files, key=key)
+            chosen = chosen[: self.args.source_files] if depth == 0 else [f for f in chosen if PROBE.manifest_kind(f)][:5]
+            for path in chosen:
                 out.append(self.plan("codecommit", "get-file", "--repository-name", repo, "--commit-specifier", commit, "--file-path", path,
                                      kind="source_declared", origin=repo, locator=f"@{commit}:{path}", transform=decode_file(20000)))
                 out[-1][0]["provenance"]["revision"] = commit
+            if depth == 0:
+                folders = [f.get("absolutePath") for f in data.get("subFolders") or [] if f.get("absolutePath") and not SKIP_FOLDERS.match(f.get("relativePath") or f["absolutePath"])]
+                for folder in sorted(folders)[:4]:
+                    out.append(self.plan("codecommit", "get-folder", "--repository-name", repo, "--commit-specifier", commit,
+                                         "--folder-path", folder, kind="source_declared", origin=repo, locator=f"@{commit}:/{folder}"))
+                    out[-1][0]["provenance"].update(revision=commit, depth=1)
         return out
 
 
@@ -621,7 +955,11 @@ def main():
     parser.add_argument("--max-stacks", type=int, default=20)
     parser.add_argument("--max-instances", type=int, default=30)
     parser.add_argument("--source-files", type=int, default=25, help="pinned CodeCommit files to read for in-scope build projects (0 = none)")
+    parser.add_argument("--max-findings", type=int, default=50, help="Inspector or ECR scan findings kept per resource (most severe first)")
+    parser.add_argument("--max-scan-targets", type=int, default=30, help="instances, functions and images whose findings are read, per kind")
     parser.add_argument("--timeout", type=int, default=60)
+    parser.add_argument("--kubernetes", type=Path, help="RUN/03-kubernetes from k8s_import.py (default: next to scope.json when scope.json "
+                                                          "records kubernetes_inspection): plan the reads for the images its pods run")
     args = parser.parse_args()
     shared = load_collect()
     problem = shared.verify_skill_files() or shared.assessment_gate(args.output)

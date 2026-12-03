@@ -113,8 +113,19 @@ def validate_record(record, root, inventory, known_ids, review=None):
     return raw
 
 
-def merge(as_is, supplement_dir, output):
+def load_kubernetes():
+    spec = importlib.util.spec_from_file_location("supplement_k8s_import", HERE / "k8s_import.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def merge(as_is, supplement_dir, output, kubernetes_dir=None):
+    """kubernetes_dir: RUN/03-kubernetes from k8s_import.py; default the sibling of the supplement directory when it holds
+    kubernetes-manifest.json. Its sanitized export becomes evidence k0001 (service `kubernetes`)."""
     review = load_review()
+    if kubernetes_dir is None and (supplement_dir.parent / "03-kubernetes/kubernetes-manifest.json").is_file():
+        kubernetes_dir = supplement_dir.parent / "03-kubernetes"
     inventory, manifest, calls = review.verify_inputs(as_is)
     metadata = json.loads((supplement_dir / "supplementary-manifest.json").read_text(encoding="utf-8"))
     if metadata.get("schema_version") != "1.0" or metadata.get("account_id") != inventory["account_id"]:
@@ -144,9 +155,21 @@ def merge(as_is, supplement_dir, output):
             record["raw_path"] = None
             record["sha256"] = None
         additions.append(record)
+    kube_meta = None
+    if kubernetes_dir is not None:
+        record, raw, kube_meta = load_kubernetes().evidence_record(kubernetes_dir, inventory, known_ids)
+        known_ids.add(record["id"])
+        payloads[record["raw_path"]] = raw
+        additions.append(record)
     manifest["calls"].extend(additions)
     manifest["coverage"] = dict(Counter(c["status"] for c in manifest["calls"]))
-    manifest["supplementary_evidence_added"] = manifest.get("supplementary_evidence_added", 0) + len(additions)
+    manifest["supplementary_evidence_added"] = manifest.get("supplementary_evidence_added", 0) + len(additions) - (1 if kube_meta else 0)
+    if kube_meta:
+        manifest["kubernetes_evidence_added"] = manifest.get("kubernetes_evidence_added", 0) + 1
+        if kube_meta["source"] == "host":
+            # Collected through SSM Run Command on a host: remote execution evidence, not only AWS reads.
+            manifest["read_only"] = False
+            manifest["application_changes_requested"] = False
     manifest["supplementary_collection_note"] = (
         "Supplements are evidence records; api_calls_executed retains the original collector count.")
     manifest["derived_at"] = datetime.now(timezone.utc).isoformat()
@@ -155,8 +178,11 @@ def merge(as_is, supplement_dir, output):
     for record in additions:
         if record["status"] != "ok" or not record["response_complete"]:
             manifest["status"] = "partial"
-            manifest["truncations"].append({
-                "scope": record["id"], "reason": record.get("error_code") or "supplement_incomplete"})
+            truncation = {"scope": record["id"], "reason": record.get("error_code") or (
+                "kubernetes_export_incomplete" if record["service"] == "kubernetes" else "supplement_incomplete")}
+            if record["service"] == "kubernetes":
+                truncation["limitations"] = (kube_meta or {}).get("limitations") or []
+            manifest["truncations"].append(truncation)
     # Supplementary services are recorded on calls; the base service inventory
     # scope is unchanged because importing a template does not inventory a service.
     inventory["collection_status"] = manifest["status"]
@@ -187,6 +213,9 @@ def merge(as_is, supplement_dir, output):
                          f"Imported {len(additions)} evidence records into this derived snapshot. "
                          "Update the workload narrative from the combined evidence before review. "
                          "Source/template declarations do not prove the loaded runtime revision.\n")
+            if kube_meta:
+                stream.write(f"\nKubernetes objects ({kube_meta['source']}, Kubernetes {kube_meta.get('kube_version') or 'version unknown'}) are evidence "
+                             f"{additions[-1]['id']}: sanitized `kubectl get` output, no Secrets, ConfigMap data or environment values.\n")
         review.verify_inputs(staging)
         staging.rename(output)
     finally:
@@ -200,9 +229,10 @@ def main():
     parser.add_argument("--as-is", type=Path, required=True)
     parser.add_argument("--supplement-dir", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--kubernetes-dir", type=Path, help="RUN/03-kubernetes from k8s_import.py (default: next to the supplement directory when present)")
     args = parser.parse_args()
     try:
-        ids = merge(args.as_is, args.supplement_dir, args.output)
+        ids = merge(args.as_is, args.supplement_dir, args.output, args.kubernetes_dir)
         print(json.dumps({"status": "merged", "evidence_ids": ids, "output": str(args.output)}))
         return 0
     except (ValueError, TypeError, KeyError, OSError) as exc:

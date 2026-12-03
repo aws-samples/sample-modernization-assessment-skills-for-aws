@@ -1,6 +1,7 @@
 """Unified assessment report, qualitative grades and Service Screener import (offline fixtures)."""
 import importlib.util
 import json
+import re
 import shutil
 from pathlib import Path
 import sys
@@ -205,6 +206,35 @@ class ReaderFeedbackTests(unittest.TestCase):
         self.assertEqual(self.report.rule_words("ALARM_NOTIFICATION_TARGET"), "Alarm notification target")
         self.assertEqual(self.report.rule_words("EKS_ADMIN_IAM_USER"), "EKS admin IAM user")
         self.assertEqual(self.report.rule_words("GENAI_INVOCATION_LOGGING"), "GenAI invocation logging")
+        # Field case (2.3.5-pr3): "Elasticache" in a rule label; service names keep their AWS spelling.
+        self.assertEqual(self.report.rule_words("ELASTICACHE_MULTI_AZ"), "ElastiCache multi AZ")
+        self.assertEqual(self.report.rule_words("ALARM_CLOUDWATCH_DYNAMODB"), "Alarm CloudWatch DynamoDB")
+        plural = self.report.kit.plural_text
+        self.assertEqual(plural("1 failed or warned (1 high); 1 open question(s)"), "1 failed or warned (1 high); 1 open question")
+        self.assertEqual(plural("3 run(s), 1 failed; 0 backup plan(s); 2 EC2 instance(s); 2 policy(s); 4 index(s)"),
+                         "3 runs, 1 failed; 0 backup plans; 2 EC2 instances; 2 policies; 4 indexes")
+        self.assertEqual(plural("check the topic(s) of 1,200 resource(s)"), "check the topic(s) of 1,200 resources")
+        self.assertEqual(self.report.plain_words("<b>1 open question(s)</b>"), "<b>1 open question</b>")
+        # Field case (2.3.6-pr3): two account checks share the support-plan question; replacing the first one's target read
+        # "The the resources listed and Health APIs answered ...".
+        question = "Which AWS Support plan does this account have? The Trusted Advisor and Health APIs answered 'subscription required'."
+        shared = [{"id": "f1", "rule_id": "TRUSTED_ADVISOR_ACCESS", "status": "UNKNOWN", "target": "Trusted Advisor", "question": question, "recommendation": "x"},
+                  {"id": "f2", "rule_id": "HEALTH_OPEN_EVENTS", "status": "UNKNOWN", "target": "AWS Health", "question": question, "recommendation": "x"}]
+        self.assertEqual(self.report.question_groups(shared)[0][0], question)
+        per_resource = [{"id": f"f{i}", "rule_id": "ALARM_NOTIFICATION_TARGET", "status": "UNKNOWN", "target": name,
+                         "question": f"Who receives the alarms of {name}?", "recommendation": "x"} for i, name in enumerate(("orders-db", "catalog-db"))]
+        self.assertEqual(self.report.question_groups(per_resource)[0][0], "Who receives the alarms of the resources listed?")
+        # Field case (2.3.10-pr3): "an IAM user signs in" became "an IAM user s*** in"; with the account's user names known,
+        # only those are masked.
+        self.report.KNOWN_USERS.clear(); self.report.KNOWN_USERS.add("jdoe")
+        try:
+            masked = self.report.mask_people("When an IAM user signs in, IAM user jdoe has long-lived keys.")
+            self.assertEqual(masked, "When an IAM user signs in, IAM user j*** has long-lived keys.")
+        finally:
+            self.report.KNOWN_USERS.clear()
+        kit = self.report.kit
+        self.assertEqual([kit.counted(n, "CloudFormation stack") for n in (0, 1, 7)], ["0 CloudFormation stacks", "1 CloudFormation stack", "7 CloudFormation stacks"])
+        self.assertEqual(kit.counted(2, "open question"), "2 open questions")
         checks = [{"pillar": "Security", "status": "FAIL", "severity": "HIGH", "rule_id": "IAM_WILDCARD_PERMISSION"}]
         tiles = kit.grade_tiles(kit.grade_all(checks, ["Security"]), {"Security": "pillar-security"}, rule_labels=self.report.rule_label)
         self.assertIn("IAM wildcard permission", tiles); self.assertNotIn("IAM_WILDCARD_PERMISSION", tiles)
@@ -242,7 +272,7 @@ class ReaderFeedbackTests(unittest.TestCase):
         passed = [{"id": f"f00{i}", "rule_id": "EBS_ENCRYPTION", "pillar": "Security", "status": "PASS", "severity": "HIGH", "target": f"vol-{i}", "observation": "Encrypted=True", "recommendation": "keep"} for i in range(4)]
         passed.append({"id": "f0093", "rule_id": "GUARDDUTY_ENABLED", "pillar": "Security", "status": "PASS", "severity": "HIGH", "target": "GuardDuty", "observation": "on", "recommendation": "keep", "enablement": "enabled"})
         box = self.report.strengths_html(passed)
-        self.assertIn("Already in good shape", box); self.assertIn("EBS encryption", box); self.assertIn("4 resource(s)", box); self.assertIn("GuardDuty", box)
+        self.assertIn("Already in good shape", box); self.assertIn("EBS encryption", box); self.assertIn("4 resources", box); self.assertIn("GuardDuty", box)
         self.assertEqual(self.report.strengths_html([]), "")
         self.assertIn("provider", self.report.OWNER)
 
@@ -294,9 +324,18 @@ class ReaderFeedbackTests(unittest.TestCase):
                 {"id": "b", "label": "EKS nodes", "state": "changed", "detail": "m5.2xlarge -> m7i.large"},
                 {"id": "c", "label": "chatbot EC2", "state": "removal_candidate"}, {"id": "d", "label": "ALB", "state": "retained"}]}))
             table = self.report.to_be_changes_html(svg)
-        self.assertIn("3 item(s); 1 component(s) kept", table); self.assertIn("Replace, then retire", table); self.assertIn("Aurora reader (1a)", table)
+        self.assertIn("3 items; 1 component kept unchanged", table); self.assertIn("Replace, then retire", table); self.assertIn("Aurora reader (1a)", table)
         self.assertEqual(self.report.to_be_changes_html(None), "")
         self.assertIn("Run wall-clock", self.report.run_clock_html({"run_id": "20260101T000000Z"}))
+        # Field case (2.3.7-pr3): a Korean report's wall-clock read 42 min for a 62-minute run; the figure stops at the
+        # English report, and a run that will be translated now says so.
+        self.report.WALL_CLOCK["language"] = "ko"
+        try:
+            self.assertIn("translation into the report language was made after this point", self.report.run_clock_html({"run_id": "20260101T000000Z"}))
+            self.assertIn("translation into the report language was made after this point", self.report.usage_markdown(None, {"run_id": "20260101T000000Z"})[0])
+        finally:
+            self.report.WALL_CLOCK["language"] = None
+        self.assertNotIn("translation", self.report.run_clock_html({"run_id": "20260101T000000Z"}))
         self.assertEqual(self.report.run_clock_html({"run_id": "not-a-time"}), "")
 
     def test_round5_terms_examples_joins_and_environment_note(self):
@@ -348,7 +387,7 @@ class ReaderFeedbackTests(unittest.TestCase):
         empty = self.report.quick_wins_html([{"title": "Big", "effort": "weeks", "cost_direction": "neutral", "list_prices": []}], [])
         self.assertIn("none declared", empty[:empty.index("Needs an investment decision")], "template lines no longer fill the list (no IaC section)")
         meta = {"totals": {"inference_seconds": 396}, "models_seen": ["claude-opus-5.5"], "entries": [], "notes": []}
-        self.assertIn("describe only the first minutes", self.report.usage_html(meta, {"run_id": "20260101T000000Z"}))
+        self.assertIn("Usage of the AI assistant: not recorded", self.report.kit.usage_block_html(meta), "no entries: said so, nothing estimated")
         self.assertEqual(self.report.resource_tags({"attributes": {"Tags": [{"Key": "Project", "Value": "moda-testbed"}]}}), {"Project": "moda-testbed"})
         from datetime import datetime, timedelta, timezone
         old = "2020-01-01T00:00:00Z"
@@ -385,7 +424,7 @@ class ReaderFeedbackTests(unittest.TestCase):
         checks = [{"id": "f0001", "rule_id": "EBS_ENCRYPTION", "pillar": "Security", "status": "PASS", "severity": "HIGH", "target": "vol-1", "observation": "ok", "recommendation": "keep"}]
         rows = self.report.glance_rows("shopnow", issues, checks, inventory, scope, {"r0", "r1", "r2"}, {"environment": "production", "support_plan": "basic"})
         text = " ".join(md for _, _, md in rows)
-        self.assertIn("account 111111111111 (us-east-1): 2 CloudFormation stack(s), 3 resources assessed", text)
+        self.assertIn("account 111111111111 (us-east-1): 2 CloudFormation stacks, 3 resources assessed", text)
         self.assertIn("$743 for every workload in the account; the services this workload uses came to at most $120", text)
         self.assertIn("support plan: basic", text)
         self.assertIn("5 days old", text, "the environment to confirm comes first")
@@ -396,7 +435,7 @@ class ReaderFeedbackTests(unittest.TestCase):
         self.assertIn("Services this workload uses:</b> $120 of the $743", self.report.spend_html(inventory, {"r0"}))
         meta = {"totals": {"inference_seconds": 338}, "models_seen": ["claude-opus-5.5"], "entries": [], "notes": [], "partial_fields": [], "agent_client": "kiro-cli", "model_id": None}
         md = "\n".join(self.report.usage_markdown(meta, {"run_id": "20260101T000000Z"}))
-        self.assertIn("not shown as the run's usage", md); self.assertNotIn("5m 38s", md); self.assertIn("Run wall-clock", md)
+        self.assertNotIn("5m 38s", md); self.assertIn("Run wall-clock", md)
         self.assertEqual(self.report.plain_words("over 0.0.0.0/0 (configuration, s0032) and (template_declared)"), "over 0.0.0.0/0 (API configuration, s0032) and (from the template)")
         pathways = [{"pathway": "container", "status": "conditional", "rationale": "Fits ECS.", "problem": "p", "target_services": ["Amazon ECS"], "finding_ids": ["f0001"], "wave": 2, "prerequisites": []},
                     {"pathway": "managed-analytics", "status": "not_assessed", "rationale": "Order data exists.", "problem": "p", "target_services": [], "finding_ids": [], "wave": None,
@@ -412,7 +451,7 @@ class ReaderFeedbackTests(unittest.TestCase):
         self.assertIn('href="#zoom-as-is"', figure); self.assertIn('href="#current"', figure); self.assertNotIn("<script", figure)
         self.assertIn("figure.zoomable:target", kit.CSS if hasattr(kit, "CSS") else kit.page("t", ""))
         tiles = kit.grade_tiles(kit.grade_all([{"pillar": "Security", "status": "FAIL", "severity": "HIGH", "rule_id": "X"}] + checks, ["Security"]))
-        self.assertIn("Set by 1 high-severity failure(s); 1 check(s) passed.", tiles)
+        self.assertIn("Set by 1 high-severity failure; 1 check passed.", tiles)
         ns = load("ns_round8", "skills/aws-modernization-pathway/scripts/next_steps.py")
         reason = ns._merge_reasons(["resources ec2.instance; assessment mentions container, ecs", "resources ec2.instance; assessment mentions eks"])
         self.assertEqual(reason, "resources ec2.instance; assessment mentions container, ecs, eks")
@@ -444,11 +483,21 @@ class UnifiedReportTests(unittest.TestCase):
             out = json.loads(run.stdout)
             self.assertEqual(out["report_status"], "Draft - diagrams pending")
             html = (root / "06-assessment/assessment.html").read_text()
-            for anchor in ("issues", "current", "grades", "findings", "security", "directions", "next", "evidence", "appendix"):
+            self.assertFalse((root / "06-assessment/details.html").exists(), "one file; the appendix holds what the details page held")
+            # Four sections and an appendix, one shown at a time (CSS :target), each with previous/next links.
+            self.assertEqual(re.findall(r'<section class="page" id="([^"]+)"', html), ["p-summary", "p-asis", "p-pillars", "p-modern", "p-appendix"])
+            self.assertIn("section.page:has(:target)", html); self.assertEqual(html.count('<nav class="pager">'), 5)
+            for anchor in ("issue-1", "evidence", "appendix", "findings", "account", "next", "terms", "directions"):
                 self.assertIn(f'id="{anchor}"', html)
-            for gone in ("roadmap", "changes", "questions"):  # left to the meeting with the owner, or not every customer uses IaC
+            self.assertIn('data-chart="pillar-radar"', html); self.assertIn('data-chart="resource-mix"', html)
+            self.assertIn("Key improvements", html)
+            for gone in ("roadmap", "changes", "questions", "security", "glance", "board"):  # no security chapter: security is a pillar
                 self.assertNotIn(f'id="{gone}"', html)
-            self.assertIn("<h2>Reference material</h2>", html)
+            self.assertNotIn("Security recommendations", html)
+            self.assertIn('id="wa-pillar-security"', html)
+            self.assertIn(f'href="#{fail["id"]}"', html); self.assertIn(f'id="{fail["id"]}"', html)
+            ids = set(re.findall(r'\bid="([^"]+)"', html))
+            self.assertEqual([h for h in re.findall(r'href="#([^"]+)"', html) if h not in ids], [], "every same-page link has a target")
             self.assertIn("Admin ports open to the internet", html)
             self.assertIn("1 · Decide first", html); self.assertNotIn("Act now", html)  # priority labels invite discussion
             self.assertIn("<b>Suggestion</b>", html); self.assertNotIn("<b>Next step</b>", html)
@@ -459,8 +508,13 @@ class UnifiedReportTests(unittest.TestCase):
             self.assertEqual(summary["grades"]["Security"]["grade"], "critical")
             self.assertEqual(summary["key_issues"][0]["finding_ids"], [fail["id"]])
             md = (root / "06-assessment/assessment.md").read_text()
-            self.assertIn("## Key issues", md)
+            self.assertIn("### Key improvements", md)
             self.assertIn("| Security | Fix first |", md)
+            self.assertIn("### A. Evidence", md)
+            # Field case (2.3.7-pr3): the Markdown had no appendix D and repeated the reference heading.
+            self.assertIn("### D. Account-level services and query scope", md)
+            self.assertIn("### E. Reference material", md)
+            self.assertNotIn("\n## Reference material", md)
             issues.write_text(json.dumps({"issues": [{"title": "x", "problem": "p", "impact": "i", "action": 'Spreading the database over two Availability Zones would keep it serving if one zone fails. If cost is the reason for a single instance, right-size it first with Compute Optimizer, then add the replica.', "urgency": "now", "finding_ids": ["f9999"]}]}))
             bad = run_python(str(REPORT), "--run-dir", str(root), "--workload", "fixture", "--key-issues", str(issues), "--output", str(root / "06-b"), capture_output=True, text=True)
             self.assertEqual(bad.returncode, 1)

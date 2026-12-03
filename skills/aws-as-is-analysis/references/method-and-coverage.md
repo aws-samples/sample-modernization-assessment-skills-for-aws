@@ -9,7 +9,10 @@ Use input validation, a scoped plan, actual collection, infrastructure/applicati
 | EC2/VPC | VPCs, subnets, routes, IGW/NAT, SGs, instances, EBS, endpoints | OS/processes/packages, actual traffic/utilization |
 | ELBv2 | Load balancers, target groups, listeners, registered targets | Actual request paths and application SLOs |
 | RDS | Instance and cluster configuration | Schema, SQL compatibility, recovery tests |
-| ECS/EKS | Cluster/service or cluster configuration | Image/code analysis and Kubernetes internals |
+| ECS/EKS | Cluster/service configuration, task definition container settings (environment variable names only), EKS node groups, add-ons with their default version, upgrade insights and Fargate profiles | Kubernetes API objects without the `k8s` option, code behaviour |
+| Kubernetes (opt-in, `k8s`) | Sanitized `kubectl get` export of the fixed kinds (workloads, pods, Services, Ingresses, HPAs, PDBs, NetworkPolicies, quotas, LimitRanges, service accounts, nodes) from the person's own export or a confirmed host's kubectl; the images pods run, with their Inspector or ECR results | Secrets and ConfigMap data (never read), CRDs and RBAC, live metrics, kinds the exporting identity could not list |
+| Images and packages | Amazon Inspector findings and coverage for in-scope instances, functions and the images task definitions run (where the scan type is enabled), ECR basic scan results otherwise | Packages of resources no scan covers, SBOM exports, code-level findings' snippets |
+| Runtimes and dependencies | Versions declared in manifests read at a pinned CodeCommit commit or by the host probe (Dockerfile FROM, engines.node, requires-python, java.version, TargetFramework, go directive, dependency pins, AWS SDK major versions), Lambda runtimes | The version a process actually loads, transitive dependencies, repositories outside CodeCommit |
 | Lambda | Selected runtime/memory/timeout/VPC metadata | Code, environment values, event behavior |
 | S3 | Location, BPA, versioning, encryption and account BPA | Objects, data classification and actual public reachability |
 | DynamoDB | Tables and PITR | Items, access patterns and load |
@@ -20,6 +23,11 @@ Use input validation, a scoped plan, actual collection, infrastructure/applicati
 | Kafka | Optional MSK cluster metadata | Topics, consumers, connectors, lag and measured performance |
 | Messaging | Optional SQS queue/SNS topic attributes | Message contents, consumer success/idempotency, SNS subscriptions |
 | EventBridge | Optional buses/rules, target ARN/retry/DLQ | Input/transformers, Pipes/Scheduler/archive and actual delivery/replay |
+
+Software evidence is capped: at most `--max-findings` (50) findings per resource, most severe first, and
+`--max-scan-targets` (30) instances, functions and images per kind; a capped record says so (`response_complete: false`,
+`truncated`) and the report marks its counts as a lower bound. Inspector is queried only for scan types the account status
+reports ENABLED; nothing here enables a scan type, starts a scan or creates a findings report or SBOM export.
 
 This is a finite starter collector, not complete AWS or Well-Architected coverage. Verify official CLI operations before adding services and preserve the same evidence contract. Get operations are not inherently safe: secret retrieval, decrypted parameters, S3 objects, Lambda code downloads, ECR login tokens and database queries are not default inventory operations. Scope any cost/metric queries by period and applicable charges.
 

@@ -1,37 +1,50 @@
 {
- "schema_version": "1.0",
- "updated": "2026-11-09",
- "note": "Model guidance for the assessment. Tiers are matched on the model id (case-insensitive substring), so new versions of a family are classified without editing this file. Update `recommended` when a newer frontier model is available in the client.",
+ "schema_version": "2.0",
+ "updated": "2026-12-01",
+ "note": "Advisory model guidance; it never stops a run. `moda.py model-check` reads the model and effort from the client's own session records (Kiro CLI session.json, Claude Code transcript, Codex rollout), compares them with the recommendation for that client and prints one line. Tiers: a size marker (`small`) is checked before a family marker (`mid_or_above`), and a marker matches a whole id segment, so new versions of a family are classified without editing this file. A model that matches neither tier is reported as not in the guidance.",
  "recommended": [
   "claude-opus-5.5"
  ],
+ "clients": {
+  "kiro-cli": {
+   "recommend": "Claude Sonnet or Opus, or a mid-level or larger GPT model such as gpt-5.6-terra or gpt-5.6-sol",
+   "tested": "claude-opus-5.5"
+  },
+  "claude-code": {
+   "recommend": "Claude Sonnet or Opus",
+   "tested": "claude-opus-5-5"
+  },
+  "codex": {
+   "recommend": "a mid-level or larger GPT model, not mini, nano or luna",
+   "tested": "gpt-6-astra"
+  }
+ },
  "tiers": {
-  "frontier": {
-   "match": [
-    "opus"
-   ],
-   "effect": "full quality: interpretation of findings, diagram redraw, recommendations and localization behave as designed"
-  },
-  "reduced": {
-   "match": [
-    "sonnet",
-    "fable"
-   ],
-   "effect": "noticeably weaker on the analysis stages: shallower key issues, more generic recommendations, more diagram audit retries, skipped verification steps"
-  },
-  "unsuitable": {
+  "small": {
    "match": [
     "haiku",
-    "nova-lite",
-    "nova-micro",
     "mini",
-    "flash"
+    "nano",
+    "luna",
+    "flash",
+    "nova-lite",
+    "nova-micro"
    ],
-   "effect": "small models skip stage steps and misread the skill contract; use them only for smoke tests of the tooling"
+   "effect": "small models tend to skip stage steps and give shallower key issues and recommendations; fine for a smoke test of the tooling"
+  },
+  "mid_or_above": {
+   "match": [
+    "opus",
+    "sonnet",
+    "fable",
+    "claude",
+    "gpt"
+   ],
+   "effect": "meets the recommendation; the largest model of the family gives the deepest key issues and recommendations"
   }
  },
  "effort": {
   "recommended": "high",
-  "note": "On Kiro CLI the per-model effort setting (`chat.modelDefaults.<model>.output_config.effort`) matters almost as much as the model; keep it at high or xhigh for the analysis stages."
+  "note": "Effort matters almost as much as the model; high or xhigh is recommended for the analysis stages. Kiro CLI: /model, then the effort setting (`chat.modelDefaults.<model>.output_config.effort`). Claude Code: /effort. Codex: /model or `-c model_reasoning_effort=high`."
  }
 }
