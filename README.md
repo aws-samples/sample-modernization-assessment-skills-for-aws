@@ -25,7 +25,7 @@ the same every time: collection, checks, grading, diagrams, rendering and valida
 
 ![A Specialist SA Agent's review: what it sees, what it would leave for now and why, and each recommendation with the current state, the proposed change and its value](docs/img/en/report-specialist.png)
 
-The screenshots come from a Claude Code run of version 2.3.5-pr3 against the demo workload `shopnow` (7
+The screenshots come from a Claude Code run of version 2.3.12-pr3 against the demo workload `shopnow` (7
 CloudFormation stacks, 71 resources). The complete reports of that workload are in
 [docs/examples/assessment-shopnow-en.html](docs/examples/assessment-shopnow-en.html) (English) and
 [docs/examples/assessment-shopnow-ko.html](docs/examples/assessment-shopnow-ko.html) (Korean, `lang ko`). Download
@@ -284,19 +284,19 @@ role is the control that holds in every case. Details: [docs/SAFETY.md](docs/SAF
 
 ## Tested clients
 
-On 2026-12-02, version 2.3.5-pr3 ran the full assessment of the same demo workload (7 CloudFormation stacks,
+On 2026-12-03, version 2.3.12-pr3 ran the full assessment of the same demo workload (7 CloudFormation stacks,
 71 resources in us-east-1) on each client, once in English and once in Korean (`lang ko`), at effort high.
 
-![Run time and input tokens of the six runs: Kiro CLI 52 and 71 minutes, Claude Code 36 and 69, Codex 30 and 39 (English and Korean); Claude Code and Codex input tokens with the cached part, Kiro CLI in credits](docs/img/en/tested-clients.svg)
+![Run time and input tokens of the six runs: Kiro CLI 33 and 52 minutes, Claude Code 29 and 53, Codex 30 and 33 (English and Korean); Claude Code and Codex input tokens with the cached part, Kiro CLI in credits](docs/img/en/tested-clients.svg)
 
 | Client | Language | Model | Run time | Report | Usage |
 |---|---|---|---|---|---|
-| Kiro CLI 3.8.1 | English | `claude-opus-5.5` | 52 min | Final | 135.6 credits |
-| Kiro CLI 3.8.1 | Korean | `claude-opus-5.5`; translation `claude-haiku-5.5` | 71 min | Final | 197.5 credits |
-| Claude Code 2.1.333 (Amazon Bedrock) | English | `claude-opus-5-5` | 36 min | Final | 18.9 M input (96% cached), 142 K output |
-| Claude Code 2.1.333 (Amazon Bedrock) | Korean | `claude-opus-5-5`; translation `claude-sonnet-5` | 69 min | Final | 38.4 M input (92% cached), 619 K output |
-| Codex CLI 0.172.0 (Amazon Bedrock) | English | `openai.gpt-6-astra` | 30 min | Final | 28.2 M input (98% cached), 74 K output |
-| Codex CLI 0.172.0 (Amazon Bedrock) | Korean | `openai.gpt-6-astra`; translation `openai.gpt-6-astra` | 39 min | Final | 42.2 M input (98% cached), 145 K output |
+| Kiro CLI 3.8.1 | English | `claude-opus-5.5` (the last 7 requests `claude-opus-4.8`) | 33 min | Final | 145.5 credits |
+| Kiro CLI 3.8.1 | Korean | `claude-opus-5.5`; translation `claude-haiku-5.5` | 52 min | Final | 195.1 credits |
+| Claude Code 2.1.333 (Amazon Bedrock) | English | `claude-opus-5-5` | 29 min | Final | 23.3 M input (96% cached), 157 K output |
+| Claude Code 2.1.333 (Amazon Bedrock) | Korean | `claude-opus-5-5`; translation `claude-sonnet-5` | 53 min | Final | 39.9 M input (93% cached), 525 K output |
+| Codex CLI 0.172.0 (Amazon Bedrock) | English | `openai.gpt-6-astra` | 30 min | Final | 30.0 M input (98% cached), 80 K output |
+| Codex CLI 0.172.0 (Amazon Bedrock) | Korean | `openai.gpt-6-astra`; translation `openai.gpt-6-astra` | 33 min | Final | 36.1 M input (97% cached), 158 K output |
 
 Run time is from the start message to the final message; a Korean run includes the translation. Each figure
 comes from a single run, not a benchmark.

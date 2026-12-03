@@ -23,7 +23,7 @@ Codex** 중 하나에 설치하고 에이전트에게 계정과 워크로드를 
 
 ![Specialist SA Agent의 검토: 지금 보이는 것, 지금은 하지 않을 것과 그 이유, 현재 상태·제안하는 변경·기대 효과가 붙은 제언](docs/img/ko/report-specialist.png)
 
-스크린샷은 버전 2.3.5-pr3을 Claude Code로 데모 워크로드 `shopnow`(CloudFormation 스택 7개, 리소스 71개)에 실행한
+스크린샷은 버전 2.3.12-pr3을 Claude Code로 데모 워크로드 `shopnow`(CloudFormation 스택 7개, 리소스 71개)에 실행한
 결과입니다. 이 워크로드의 보고서 전체는 [docs/examples/assessment-shopnow-ko.html](docs/examples/assessment-shopnow-ko.html)
 (한국어, `lang ko`)과 [docs/examples/assessment-shopnow-en.html](docs/examples/assessment-shopnow-en.html)(영어)에
 있습니다. 내려받아 브라우저로 여시면 됩니다. 계정 ID, 사용자와 프로필 이름, 리소스 ID, 로드 밸런서 ID, 조직 ID, 공인
@@ -265,19 +265,19 @@ ID와 리소스 ARN이 그대로 나오고, IAM 사용자 이름만 가려집니
 
 ## 테스트한 클라이언트
 
-2026-12-02에 버전 2.3.5-pr3로 클라이언트마다 같은 데모 워크로드(CloudFormation 스택 7개, us-east-1의 리소스 71개)의
+2026-12-03에 버전 2.3.12-pr3로 클라이언트마다 같은 데모 워크로드(CloudFormation 스택 7개, us-east-1의 리소스 71개)의
 평가를 영어로 한 번, 한국어(`lang ko`)로 한 번, effort high로 끝까지 실행했습니다.
 
-![여섯 번 실행의 소요 시간과 입력 토큰: Kiro CLI 52분·71분, Claude Code 36분·69분, Codex 30분·39분(영어·한국어), Claude Code와 Codex는 입력 토큰과 캐시 사용분, Kiro CLI는 크레딧](docs/img/ko/tested-clients.svg)
+![여섯 번 실행의 소요 시간과 입력 토큰: Kiro CLI 33분·52분, Claude Code 29분·53분, Codex 30분·33분(영어·한국어), Claude Code와 Codex는 입력 토큰과 캐시 사용분, Kiro CLI는 크레딧](docs/img/ko/tested-clients.svg)
 
 | 클라이언트 | 언어 | 모델 | 소요 시간 | 보고서 | 사용량 |
 |---|---|---|---|---|---|
-| Kiro CLI 3.8.1 | 영어 | `claude-opus-5.5` | 52분 | Final | 135.6 크레딧 |
-| Kiro CLI 3.8.1 | 한국어 | `claude-opus-5.5`, 번역 `claude-haiku-5.5` | 71분 | Final | 197.5 크레딧 |
-| Claude Code 2.1.333(Amazon Bedrock) | 영어 | `claude-opus-5-5` | 36분 | Final | 입력 1,890만(캐시 96%), 출력 14.2만 |
-| Claude Code 2.1.333(Amazon Bedrock) | 한국어 | `claude-opus-5-5`, 번역 `claude-sonnet-5` | 69분 | Final | 입력 3,840만(캐시 92%), 출력 61.9만 |
-| Codex CLI 0.172.0(Amazon Bedrock) | 영어 | `openai.gpt-6-astra` | 30분 | Final | 입력 2,820만(캐시 98%), 출력 7.4만 |
-| Codex CLI 0.172.0(Amazon Bedrock) | 한국어 | `openai.gpt-6-astra`, 번역 `openai.gpt-6-astra` | 39분 | Final | 입력 4,220만(캐시 98%), 출력 14.5만 |
+| Kiro CLI 3.8.1 | 영어 | `claude-opus-5.5`(마지막 요청 7건은 `claude-opus-4.8`) | 33분 | Final | 145.5 크레딧 |
+| Kiro CLI 3.8.1 | 한국어 | `claude-opus-5.5`, 번역 `claude-haiku-5.5` | 52분 | Final | 195.1 크레딧 |
+| Claude Code 2.1.333(Amazon Bedrock) | 영어 | `claude-opus-5-5` | 29분 | Final | 입력 2,330만(캐시 96%), 출력 15.7만 |
+| Claude Code 2.1.333(Amazon Bedrock) | 한국어 | `claude-opus-5-5`, 번역 `claude-sonnet-5` | 53분 | Final | 입력 3,990만(캐시 93%), 출력 52.5만 |
+| Codex CLI 0.172.0(Amazon Bedrock) | 영어 | `openai.gpt-6-astra` | 30분 | Final | 입력 3,000만(캐시 98%), 출력 8.0만 |
+| Codex CLI 0.172.0(Amazon Bedrock) | 한국어 | `openai.gpt-6-astra`, 번역 `openai.gpt-6-astra` | 33분 | Final | 입력 3,610만(캐시 97%), 출력 15.8만 |
 
 소요 시간은 시작 메시지부터 마지막 메시지까지이며, 한국어 실행에는 번역 시간이 들어 있습니다. 수치는 각각 한 번
 실행한 결과이며 벤치마크가 아닙니다.
