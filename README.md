@@ -26,10 +26,9 @@ the same every time: collection, checks, grading, diagrams, rendering and valida
 ![A Specialist SA Agent's review: what it sees, what it would leave for now and why, and each recommendation with the current state, the proposed change and its value](docs/img/en/report-specialist.png)
 
 The screenshots come from a Claude Code run against the demo workload `shopnow` (7 CloudFormation stacks,
-71 resources). The complete reports of that workload are in
-[docs/examples/assessment-shopnow-en.html](docs/examples/assessment-shopnow-en.html) (English) and
-[docs/examples/assessment-shopnow-ko.html](docs/examples/assessment-shopnow-ko.html) (Korean, `lang ko`). Download
-one and open it in a browser. The account ID, the user and profile names, resource IDs, load balancer IDs, the
+71 resources). Open the complete reports of that workload in your browser:
+[English](https://aws-samples.github.io/sample-modernization-assessment-skills-for-aws/examples/assessment-shopnow-en.html) and [Korean](https://aws-samples.github.io/sample-modernization-assessment-skills-for-aws/examples/assessment-shopnow-ko.html)
+(`lang ko`). The same files are in [docs/examples](docs/examples). The account ID, the user and profile names, resource IDs, load balancer IDs, the
 organization ID, public IP addresses and the random parts of generated names are replaced with examples.
 
 ## Quick start
