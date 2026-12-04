@@ -290,20 +290,17 @@ role is the control that holds in every case. Details: [docs/SAFETY.md](docs/SAF
 
 ## Tested clients
 
-On 2026-12-04, the full assessment ran once on each client against two workloads in us-east-1, with the report
-in Korean (`lang ko`, so each run includes the translation) at effort high: the demo workload of the sample
-reports (7 CloudFormation stacks, 71 resources) and a legacy application on Amazon EC2 in a workshop account.
+On 2026-12-04, the full assessment of the demo workload of the sample reports (7 CloudFormation stacks, 71
+resources in us-east-1) ran once on each client, with the report in Korean (`lang ko`, so each run includes the
+translation) at effort high.
 
-![Run time and approximate cost of the six runs: on the demo workload Kiro CLI 41 minutes and about $3.5, Claude Code 35 minutes and about $13, Codex 35 minutes and about $35; on the legacy EC2 workload Kiro CLI 36 minutes and about $2.8, Claude Code 35 minutes and about $12, Codex 30 minutes and about $21](docs/img/en/tested-clients.svg)
+![Run time and approximate cost of the three runs on the demo workload: Kiro CLI 41 minutes and about $3.5, Claude Code 35 minutes and about $13, Codex 35 minutes and about $35](docs/img/en/tested-clients.svg)
 
-| Workload | Client | Model | Run time | Report | Usage | Approx. cost (USD) |
-|---|---|---|---|---|---|---|
-| Demo | Kiro CLI 3.8.1 | `claude-opus-5.5`; translation `claude-haiku-5.5` | 41 min | Final | 173.1 credits | $3.5 |
-| Demo | Claude Code 2.1.335 (Amazon Bedrock) | `claude-opus-5-5`; translation `claude-haiku-5-5` | 35 min | Final | 33.6 M input (95% cached), 629 K output | $13 |
-| Demo | Codex CLI 0.172.0 (Amazon Bedrock) | `openai.gpt-5.6-sol`; translation `openai.gpt-5.6-luna` | 35 min | Final | 45.4 M input (98% cached), 182 K output | $35 |
-| Legacy EC2 | Kiro CLI 3.8.1 | `claude-opus-5.5`; translation `claude-haiku-5.5` | 36 min | Final | 138.5 credits | $2.8 |
-| Legacy EC2 | Claude Code 2.1.335 (Amazon Bedrock) | `claude-opus-5-5`; translation `claude-haiku-5-5` | 35 min | Final | 27.6 M input (95% cached), 443 K output | $12 |
-| Legacy EC2 | Codex CLI 0.172.0 (Amazon Bedrock) | `openai.gpt-5.6-sol`; translation `openai.gpt-5.6-sol` | 30 min | Final | 22.2 M input (97% cached), 130 K output | $21 |
+| Client | Model | Run time | Report | Usage | Approx. cost (USD) |
+|---|---|---|---|---|---|
+| Kiro CLI 3.8.1 | `claude-opus-5.5`; translation `claude-haiku-5.5` | 41 min | Final | 173.1 credits | $3.5 |
+| Claude Code 2.1.335 (Amazon Bedrock) | `claude-opus-5-5`; translation `claude-haiku-5-5` | 35 min | Final | 33.6 M input (95% cached), 629 K output | $13 |
+| Codex CLI 0.172.0 (Amazon Bedrock) | `openai.gpt-5.6-sol`; translation `openai.gpt-5.6-luna` | 35 min | Final | 45.4 M input (98% cached), 182 K output | $35 |
 
 Run time is from the start message to the final message. A run with the report in English skips the
 translation, so it takes less time and costs less. Each figure comes from a single run, not a benchmark.
@@ -315,8 +312,8 @@ prompt-cache reads and writes at their own prices. Claude Code ran on global cro
 (Global prices) and Codex in the Region (Standard prices). For Kiro CLI the column counts $20 per 1,000 credits,
 the Kiro Pro plan rate on [kiro.dev/pricing](https://kiro.dev/pricing/); add-on credits cost $0.04 each, twice as
 much. Taxes are not included. What a run costs you depends on the workload, the model, the Region, your plan and
-the prices on the day, so check the current prices before you plan with these figures. In the demo run Codex
-translated on `openai.gpt-5.6-luna`; Codex now translates on the session's model, as in the legacy EC2 run.
+the prices on the day, so check the current prices before you plan with these figures. In this run Codex
+translated on `openai.gpt-5.6-luna`; Codex now translates on the session's model.
 
 ## Limits
 
