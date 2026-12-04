@@ -24,9 +24,9 @@ Codex** 중 하나에 설치하고 에이전트에게 계정과 워크로드를 
 ![Specialist SA Agent의 검토: 지금 보이는 것, 지금은 하지 않을 것과 그 이유, 현재 상태·제안하는 변경·기대 효과가 붙은 제언](docs/img/ko/report-specialist.png)
 
 스크린샷은 데모 워크로드 `shopnow`(CloudFormation 스택 7개, 리소스 71개)를 Claude Code로 평가한
-결과입니다. 이 워크로드의 보고서 전체는 [docs/examples/assessment-shopnow-ko.html](docs/examples/assessment-shopnow-ko.html)
-(한국어, `lang ko`)과 [docs/examples/assessment-shopnow-en.html](docs/examples/assessment-shopnow-en.html)(영어)에
-있습니다. 내려받아 브라우저로 여시면 됩니다. 계정 ID, 사용자와 프로필 이름, 리소스 ID, 로드 밸런서 ID, 조직 ID, 공인
+결과입니다. 이 워크로드의 보고서 전체는 브라우저에서 바로 볼 수 있습니다:
+[한국어](https://aws-samples.github.io/sample-modernization-assessment-skills-for-aws/examples/assessment-shopnow-ko.html)(`lang ko`), [영어](https://aws-samples.github.io/sample-modernization-assessment-skills-for-aws/examples/assessment-shopnow-en.html).
+같은 파일이 [docs/examples](docs/examples)에도 있습니다. 계정 ID, 사용자와 프로필 이름, 리소스 ID, 로드 밸런서 ID, 조직 ID, 공인
 IP 주소, 자동 생성된 이름의 임의 문자열은 예시 값으로 바꿨습니다.
 
 ## 빠른 시작
