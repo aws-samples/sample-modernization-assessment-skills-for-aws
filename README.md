@@ -19,16 +19,17 @@ Well-Architected review, modernization recommendations and the evidence behind e
 | **You provide** | A read-only role in the AWS account, the workload (a tag or stacks) and the Region |
 | **You get** | `assessment.html` (5 pages), plus the evidence folder it was built from |
 | **Run time** | 35 to 41 minutes in our tests ([details](#cost-and-run-time)) |
-| **AI cost** | About $3.5 to $35 per run in our tests, depending on the client; a rough estimate, and prices change ([details](#cost-and-run-time)) |
+| **AI cost** | About $3.5 to $35 per run in our tests. It depends on the model and on the size of the workload you assess; a rough estimate, and prices change ([details](#cost-and-run-time)) |
 | **AWS access** | Read-only. Data contents such as S3 objects, database rows and secret values are never read ([details](#security-and-data)) |
 
-## Who it is for
+## Use cases
 
-| You are | You need | The report gives you |
+| Situation | Typically used by | Start with |
 |---|---|---|
-| A solutions architect or partner preparing a modernization discussion | A fact-based starting point for the first meeting | The current architecture, the key issues and the top five next steps |
-| The team that owns the workload | A baseline before you plan changes | A grade for each Well-Architected pillar, with the checks that decided it |
-| An architect choosing a target | Options with their trade-offs | Five specialist reviews, a target architecture, and the reason for or against each direction |
+| Planning a modernization, or preparing a first discussion with the workload owner | Solutions architects, partners | The modernization directions and the top five recommendations in the executive summary |
+| Checking a running workload for risks such as single points of failure, runtimes at end of support and known vulnerabilities | SREs, DevOps engineers | The Well-Architected pillars, and the software and images |
+| Getting a current picture of the infrastructure before a change, a migration or a handover | Infrastructure and operations teams | The current architecture diagrams and the resource mix |
+| Choosing a target architecture | Architects | The five specialist reviews and the target architecture |
 
 ## What you get
 
