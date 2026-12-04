@@ -2,6 +2,8 @@
 
 **English** · [한국어](README.ko.md)
 
+**Demo reports:** [English](https://aws-samples.github.io/sample-modernization-assessment-skills-for-aws/examples/assessment-shopnow-en.html) · [Korean](https://aws-samples.github.io/sample-modernization-assessment-skills-for-aws/examples/assessment-shopnow-ko.html) (demo workload `shopnow`, identifiers masked)
+
 These agent skills run an AWS modernization assessment of one workload as a repeatable
 procedure. You install them into **Kiro CLI, Claude Code or Codex**, give the agent an account and
 a workload, and receive one report. The report opens with modernization: where the workload stands
