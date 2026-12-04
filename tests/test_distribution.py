@@ -283,17 +283,34 @@ aws_session_token = static-token
         if os.name != "nt":
             self.assertEqual(oct(folder.stat().st_mode & 0o777), "0o700")
             self.assertEqual(oct(config_file.stat().st_mode & 0o777), "0o600")
-        # The exporter answers the allowed profile in the AWS CLI's process-credential form and refuses any other.
-        creds = os.environ["AWS_SHARED_CREDENTIALS_FILE"]
-        ok = run_python(str(exporter), "--file", creds, "--profile", "base", "--allowed", str(folder / "allowed.json"),
-                        capture_output=True, text=True)
-        self.assertEqual(ok.returncode, 0, ok.stderr)
-        self.assertEqual(json.loads(ok.stdout), {"Version": 1, "AccessKeyId": "AKIABASE", "SecretAccessKey": "base-secret"})
-        no = run_python(str(exporter), "--file", creds, "--profile", "other", "--allowed", str(folder / "allowed.json"),
-                        capture_output=True, text=True)
-        self.assertEqual(no.returncode, 1)
-        self.assertIn("not allowed", no.stderr)
-        self.assertEqual(no.stdout, "")
+        # The exporter refuses any profile the launch did not allow and lets the AWS CLI answer for an allowed one, with
+        # the person's own files and no credential or profile variables; it never reads a key itself (CodeQL
+        # py/clear-text-logging-sensitive-data). A stand-in `aws` records how it was called.
+        self.assertIn(f"--config {os.environ['AWS_CONFIG_FILE']}", config["profile base"]["credential_process"],
+                      "the AWS CLI answers from the person's own config")
+        source = (ROOT / "skills/moda-skill/scripts/export_credentials.py").read_text()
+        self.assertNotIn("configparser", source)
+        self.assertNotIn("aws_secret_access_key", source)
+        if os.name != "nt":
+            fake = self.tmp / "bin"; fake.mkdir()
+            # Field case: the calling CLI sets _AWS_CLI_PROFILE_CHAIN, and the inner CLI then reported a profile cycle.
+            (fake / "aws").write_text("#!/bin/sh\nprintf '%s|%s|%s|%s|%s|%s' \"$*\" \"$AWS_SHARED_CREDENTIALS_FILE\" "
+                                      "\"$AWS_CONFIG_FILE\" \"${AWS_PROFILE:-none}\" \"${AWS_ACCESS_KEY_ID:-none}\" "
+                                      "\"${_AWS_CLI_PROFILE_CHAIN:-none}\"\n")
+            os.chmod(fake / "aws", 0o755)
+            creds, conf = os.environ["AWS_SHARED_CREDENTIALS_FILE"], os.environ["AWS_CONFIG_FILE"]
+            env = dict(os.environ, PATH=f"{fake}{os.pathsep}{os.environ['PATH']}", AWS_PROFILE="other",
+                       AWS_ACCESS_KEY_ID="ASIAOTHER", AWS_CONFIG_FILE=str(config_file), _AWS_CLI_PROFILE_CHAIN="base")
+            ok = run_python(str(exporter), "--file", creds, "--config", conf, "--profile", "base",
+                            "--allowed", str(folder / "allowed.json"), capture_output=True, text=True, env=env)
+            self.assertEqual(ok.returncode, 0, ok.stderr)
+            self.assertEqual(ok.stdout.split("|"), ["configure export-credentials --profile base --format process", creds, conf,
+                                                    "none", "none", "none"])
+            no = run_python(str(exporter), "--file", creds, "--config", conf, "--profile", "other",
+                            "--allowed", str(folder / "allowed.json"), capture_output=True, text=True, env=env)
+            self.assertEqual(no.returncode, 1)
+            self.assertIn("not allowed", no.stderr)
+            self.assertEqual(no.stdout, "", "the AWS CLI is not called for a profile the launch did not allow")
         # An SSO profile brings its sso-session; a profile kept only in the credentials file still gets an exporter entry.
         config = self.read_config(cli.isolated_aws("sso-run", folder, exporter)[0])
         self.assertEqual(sorted(config.sections()), ["profile sso-run", "sso-session corp"])

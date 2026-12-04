@@ -304,7 +304,8 @@ def isolated_aws(profile, folder, exporter=None):
     """Write folder/config and an empty folder/credentials for the run's identity: only `profile` and what it needs (its
     source_profile chain and sso-session), or nothing for environment credentials (profile None). Keys are never copied:
     a profile whose keys live in the shared credentials file reads them through `credential_process` (exporter, which
-    answers only the profiles listed in folder/allowed.json). Returns the two paths."""
+    refuses any profile not listed in folder/allowed.json and lets `aws configure export-credentials` answer for the
+    others, so no moda-skill code reads a key value). Returns the two paths."""
     import configparser
     import shlex
     folder.mkdir(parents=True, exist_ok=True)
@@ -330,7 +331,8 @@ def isolated_aws(profile, folder, exporter=None):
                 if exporter is None:
                     raise ValueError("the credential exporter is missing; run `moda-skill config` in this project")
                 values["credential_process"] = " ".join(shlex.quote(str(x)) for x in (
-                    sys.executable, exporter, "--file", creds_path, "--profile", name, "--allowed", folder / "allowed.json"))
+                    sys.executable, exporter, "--file", creds_path, "--config", config_path, "--profile", name,
+                    "--allowed", folder / "allowed.json"))
                 if creds_in[name].get("source_profile"):
                     todo.append(creds_in[name]["source_profile"])
             elif not values:

@@ -68,8 +68,9 @@ moda-skill launch claude --environment                                  # 이 �
 
 이 명령은 실행 프로필만 담은 `.moda/aws/config`(`source_profile` 체인과 SSO 세션 포함)와 빈 `.moda/aws/credentials`를
 만들고, 에이전트가 실행하는 명령이 이 파일을 쓰게 합니다. 키는 복사하지 않습니다. 키가 `~/.aws/credentials`에 있는
-프로필은 `credential_process`(`export_credentials.py`)로 키를 읽고, 이 스크립트는 이번 launch에서 허용한 프로필에만
-답합니다. 다른 프로필은 "The config profile could not be found"로 실패합니다. 클라이언트의 모델 호출은 원래 자격 증명을
+프로필은 `credential_process`(`export_credentials.py`)로 키를 받습니다. 이 스크립트는 이번 launch에서 허용하지 않은 프로필을
+거부하고, 허용한 프로필은 AWS CLI(`aws configure export-credentials`)가 답하게 합니다. moda-skill 코드는 키 값을 읽거나
+출력하지 않습니다. 다른 프로필은 "The config profile could not be found"로 실패합니다. 클라이언트의 모델 호출은 원래 자격 증명을
 그대로 씁니다.
 
 | 클라이언트 | 실행 자격 증명만 보는 대상 |

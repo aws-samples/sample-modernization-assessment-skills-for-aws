@@ -551,10 +551,10 @@
     {
       "name": "moda-skill",
       "source": "skills/moda-skill",
-      "digest": "b74841c8a897bfb9d07e07cf707aacb4037879c1ea03191db00cad13b8e4c22d",
+      "digest": "df1ca765ac7b2d2113ef9370b75040f3cdec18597f62db89f7808019299a1231",
       "stamp": {
         "package": "moda-skills",
-        "sha256": "b74841c8a897bfb9d07e07cf707aacb4037879c1ea03191db00cad13b8e4c22d"
+        "sha256": "df1ca765ac7b2d2113ef9370b75040f3cdec18597f62db89f7808019299a1231"
       },
       "files": [
         {
@@ -579,8 +579,8 @@
         },
         {
           "path": "scripts/export_credentials.py",
-          "bytes": 2141,
-          "sha256": "83ad52e075108594cfb1c8b40a86d641f44352a61721158b6075eaad3337994e"
+          "bytes": 2998,
+          "sha256": "bdada819e4a23c17b51d34c1a9f29bb579f362799f886d4ccf52b4939efc60fc"
         },
         {
           "path": "scripts/hook.py",

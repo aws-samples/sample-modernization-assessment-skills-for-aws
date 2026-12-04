@@ -81,7 +81,9 @@ moda-skill launch claude --environment                                  # the AW
 It writes `.moda/aws/config` with the run's profile only (with its `source_profile` chain and SSO
 session) and an empty `.moda/aws/credentials`, and points the commands the agent runs at them.
 Keys are never copied: a profile whose keys are in `~/.aws/credentials` reads them through
-`credential_process` (`export_credentials.py`), which answers only the profiles of this launch.
+`credential_process` (`export_credentials.py`), which refuses any profile this launch did not allow and
+lets the AWS CLI (`aws configure export-credentials`) answer for the run's profile; no moda-skill code
+reads or prints a key value.
 Any other profile then fails with "The config profile could not be found". The client keeps your
 own credentials for its model:
 
