@@ -106,6 +106,39 @@ Kiro CLI와 Claude Code는 `/moda-skill`을, Codex는 `$moda-skill`을 씁니다
 `moda-skill config --harness <client>`를 실행하고 클라이언트를 다시 시작하라고 안내합니다. `~/.kiro/skills` 아래의 이전
 사본으로 대신하지 마세요. 프로젝트에 설치한 스킬이 우선 적용되고, 오래된 전역 사본은 에이전트에 혼란만 줍니다.
 
+## 실행 폴더
+
+실행 한 번에 만들어지는 파일은 모두 폴더 하나에 남습니다.
+
+```text
+artifacts/<workload>/<UTC run id>/
+  scope.json, run-metadata.json        confirmed scope; AI tool, model and usage
+  01-setup/            account and permission verification
+  02-toolkit/          MCP, renderer and tool checks
+  03-as-is/            inventory, raw evidence, collection manifest
+  03-supplementary/    follow-up reads (task definitions, images, scan findings, source manifests)
+  03-kubernetes/       sanitized Kubernetes export (only with k8s)
+  03-as-is-enriched/   the merged evidence the review reads
+  04-review/           findings, scorecard, software.json, kubernetes.json, diagrams/
+  05-modernization/    specialist reviews and diagrams, pathways, target diagram
+  06-assessment/       assessment.html and assessment.md (English)
+  06-assessment-ko/    the translated report, with lang ko
+  localization-work/   translation plan and checks
+```
+
+## 보고서 번역
+
+보고서는 영어로 작성합니다. `lang ko`(또는 다른 언어 태그)를 주면 완성된 보고서를 마지막에 한 번 번역해
+`06-assessment-ko/`에 만들고, 영어 보고서는 `06-assessment/`에 그대로 남습니다.
+
+- 번역에는 깊은 추론보다 숫자와 용어를 정확히 지키는 일이 중요해서, 작은 모델을 낮은 effort로 씁니다. Claude Code는
+  Claude Haiku 5.5(`moda-skill config`가 프로젝트 설정에서 `haiku`를 이 모델로 지정), Kiro CLI도 Claude Haiku 5.5(`moda-translator`
+  에이전트)를 씁니다. Codex는 세션의 모델을 낮은 effort로 씁니다.
+- 번역 검사기는 숫자나 식별자가 바뀐 번역, 피해야 할 용어, 영어로 남은 라벨, 여전히 영어처럼 읽히는 문장을
+  거부합니다.
+- 지정한 모델을 쓸 수 없으면 에이전트가 한 단계 큰 모델로 다시 시도합니다. Amazon Bedrock으로 Claude Code를 쓴다면
+  계정에서 Claude Haiku 5.5를 활성화해 주세요.
+
 ## 평가 후 활용할 만한 요청
 
 > Import the Service Screener result at `<path>/api-full.json` read-only and show it beside the
