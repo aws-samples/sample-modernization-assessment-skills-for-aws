@@ -31,7 +31,7 @@ AWS 워크로드 하나를 현대화 관점에서 평가하는 에이전트 스�
 | 변경, 마이그레이션, 인수인계 전에 인프라 현황을 파악할 때 | 인프라 운영 담당자 | 현재 아키텍처 다이어그램과 리소스 구성 |
 | 목표 아키텍처를 고를 때 | 아키텍트 | 다섯 분야 전문가 검토와 목표 아키텍처 |
 
-## 무엇을 얻나요
+## 결과물
 
 - **보고서 한 부, 다섯 페이지.** 핵심 요약, 현재 아키텍처, Well-Architected 영역, 현대화 제언, 부록으로 구성됩니다.
   보고서는 영어로 작성되며, `lang ko`(또는 다른 언어)를 주면 번역본이 함께 만들어집니다.
@@ -131,7 +131,7 @@ Kubernetes(`k8s`) 등 다른 옵션: [시작 옵션](docs/REFERENCE.ko.md#시작
 [moda-skill](skills/moda-skill/SKILL.template.md)은 단계를 이끄는 `/moda-skill` 진입점이고,
 [aws-skills-install](skills/aws-skills-install/SKILL.md)은 해시 검증을 거쳐 스킬을 설치합니다.
 
-### 무엇을 읽나요
+### 수집 대상
 
 | 영역 | 대상 |
 |---|---|
@@ -141,7 +141,7 @@ Kubernetes(`k8s`) 등 다른 옵션: [시작 옵션](docs/REFERENCE.ko.md#시작
 | 선택 사항(동의한 경우) | SSM Run Command를 통한 호스트 점검(`ssm`), 내보내기 파일로 받은 Kubernetes 워크로드(`k8s`) |
 | **읽지 않는 것** | S3 객체, 데이터베이스 행, 로그 이벤트, 시크릿 값, 환경 변수 값, Kubernetes Secret과 ConfigMap |
 
-### 어떻게 판단하나요
+### 판단 기준
 
 Well-Architected 영역마다 정해진 규칙으로 등급을 매기고, 보고서에 그 등급을 결정한 점검 항목을 함께 보여 줍니다.
 
