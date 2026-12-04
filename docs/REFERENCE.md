@@ -110,6 +110,39 @@ first and, when they are missing, tells you to run `moda-skill config --harness 
 folder and restart the client. Do not use older copies under `~/.kiro/skills` instead: installed
 project skills take precedence, and old global copies only confuse the agent.
 
+## Run folder
+
+Everything a run produces stays in one folder:
+
+```text
+artifacts/<workload>/<UTC run id>/
+  scope.json, run-metadata.json        confirmed scope; AI tool, model and usage
+  01-setup/            account and permission verification
+  02-toolkit/          MCP, renderer and tool checks
+  03-as-is/            inventory, raw evidence, collection manifest
+  03-supplementary/    follow-up reads (task definitions, images, scan findings, source manifests)
+  03-kubernetes/       sanitized Kubernetes export (only with k8s)
+  03-as-is-enriched/   the merged evidence the review reads
+  04-review/           findings, scorecard, software.json, kubernetes.json, diagrams/
+  05-modernization/    specialist reviews and diagrams, pathways, target diagram
+  06-assessment/       assessment.html and assessment.md (English)
+  06-assessment-ko/    the translated report, with lang ko
+  localization-work/   translation plan and checks
+```
+
+## Report translation
+
+The report is written in English. With `lang ko` (or another language tag) the finished report is translated
+once at the end into `06-assessment-ko/`, and the English report stays in `06-assessment/`.
+
+- Translators run on a small model at low effort, since translation needs care with numbers and terms more than
+  deep reasoning: Claude Haiku 5.5 on Claude Code (`moda-skill config` maps the `haiku` alias to it in the
+  project settings) and on Kiro CLI (the `moda-translator` agent). Codex uses the session's model at low effort.
+- The translation checker refuses a changed number or identifier, an avoided term, an English label left in
+  place and a sentence that still reads as English.
+- When the chosen model is not available, the agent retries one size up. On Claude Code with Amazon Bedrock,
+  enable Claude Haiku 5.5 in the account.
+
 ## Useful follow-up prompts
 
 > Import the Service Screener result at `<path>/api-full.json` read-only and show it beside the
