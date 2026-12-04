@@ -2,6 +2,8 @@
 
 [English](README.md) · **한국어**
 
+**데모 보고서:** [한국어](https://aws-samples.github.io/sample-modernization-assessment-skills-for-aws/examples/assessment-shopnow-ko.html) · [영어](https://aws-samples.github.io/sample-modernization-assessment-skills-for-aws/examples/assessment-shopnow-en.html) (데모 워크로드 `shopnow`, 식별자 마스킹)
+
 워크로드 하나를 대상으로 AWS 현대화 평가를 매번 같은 절차로 수행하는 에이전트 스킬입니다. **Kiro CLI, Claude Code,
 Codex** 중 하나에 설치하고 에이전트에게 계정과 워크로드를 알려 주면 보고서 한 부를 받습니다. 보고서는 현대화로
 시작합니다. 일곱 가지 현대화 방향에서 워크로드가 어디에 있는지와 상위 제언을, 각각 왜 할 만한지와 함께 먼저 보여
