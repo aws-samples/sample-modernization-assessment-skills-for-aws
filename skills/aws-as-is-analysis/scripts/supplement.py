@@ -27,6 +27,7 @@ sensitive keys, task definition environment values and inline credential pattern
 anything is written; the record names what was removed. Output matches merge_supplementary_evidence.py.
 
   python3 supplement.py --as-is RUN/03-as-is --scope RUN/scope.json --profile P --output RUN/03-supplementary
+  python3 supplement.py --as-is RUN/03-as-is --scope RUN/scope.json --environment --output RUN/03-supplementary
 """
 import argparse
 import base64
@@ -379,7 +380,7 @@ class Supplement:
                           raw_path=None, sha256=None, raw_format="json")
             return None
         argv = [record["service"], record["operation"], *record["arguments"], "--region", self.region,
-                "--output", "json", "--no-cli-pager", "--profile", self.args.profile]
+                "--output", "json", "--no-cli-pager"] + (["--profile", self.args.profile] if self.args.profile else [])
         try:
             response = subprocess.run(["aws", *checked_arguments(argv)], capture_output=True, text=True, env=self.env,  # nosec B603 B607 - see checked_arguments
                                       timeout=self.args.timeout)
@@ -948,7 +949,9 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--as-is", type=Path, required=True, help="03-as-is snapshot from collect.py")
     parser.add_argument("--scope", type=Path, required=True, help="scope.json from aws-cli-setup")
-    parser.add_argument("--profile", required=True)
+    auth = parser.add_mutually_exclusive_group(required=True)
+    auth.add_argument("--profile", help="the run's AWS profile (an empty value means the environment credentials)")
+    auth.add_argument("--environment", action="store_true", help="the AWS_* credentials in the environment, as for collect.py")
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--max-calls", type=int, default=400)
     parser.add_argument("--max-workers", type=int, default=8)
@@ -961,6 +964,7 @@ def main():
     parser.add_argument("--kubernetes", type=Path, help="RUN/03-kubernetes from k8s_import.py (default: next to scope.json when scope.json "
                                                           "records kubernetes_inspection): plan the reads for the images its pods run")
     args = parser.parse_args()
+    args.profile = (args.profile or "").strip() or None
     shared = load_collect()
     problem = (shared.verify_skill_files() or shared.assessment_gate(args.output)
                or shared.identity_problem(args.scope, args.profile))

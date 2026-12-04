@@ -58,7 +58,7 @@ Collect one account per snapshot. For multiple accounts, repeat into separate di
 
    ```bash
    python3 "$SKILL_DIR/scripts/supplement.py" --as-is "$RUN_DIR/03-as-is" --scope "$RUN_DIR/scope.json" \
-       --profile "$PROFILE" --output "$RUN_DIR/03-supplementary"
+       --profile "$PROFILE" --output "$RUN_DIR/03-supplementary"   # environment credentials: --environment
    python3 "$SKILL_DIR/scripts/merge_supplementary_evidence.py" --as-is "$RUN_DIR/03-as-is" \
        --supplement-dir "$RUN_DIR/03-supplementary" --output "$RUN_DIR/03-as-is-enriched"
    ```

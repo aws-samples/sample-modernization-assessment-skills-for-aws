@@ -208,16 +208,16 @@
     {
       "name": "aws-as-is-analysis",
       "source": "skills/aws-as-is-analysis",
-      "digest": "fb83cb2f5e024aae2a76b77d7d8ed469f0d0fcfcd4faaefc1a33f06818743982",
+      "digest": "433c1b111e8f17fbbf35ffbe47e96477da84c2dac7df681b7dd2b37ed583b91d",
       "stamp": {
         "package": "moda-skills",
-        "sha256": "fb83cb2f5e024aae2a76b77d7d8ed469f0d0fcfcd4faaefc1a33f06818743982"
+        "sha256": "433c1b111e8f17fbbf35ffbe47e96477da84c2dac7df681b7dd2b37ed583b91d"
       },
       "files": [
         {
           "path": "SKILL.md",
-          "bytes": 12760,
-          "sha256": "2558dd3b26709f0864e6881eba43d17804f56c0ecac49ab7b8078cf36008f66d"
+          "bytes": 12803,
+          "sha256": "01d02b5410ca0c862039d927537506c8c070b7dd17e46a167e404bc5ad2648ce"
         },
         {
           "path": "agents/openai.yaml",
@@ -301,8 +301,8 @@
         },
         {
           "path": "scripts/supplement.py",
-          "bytes": 66507,
-          "sha256": "7bd83750b90f83426cd643e8623d961a0f1cce28adaa773883d0da246d46ca12"
+          "bytes": 66963,
+          "sha256": "703de210a627ac0164d9c77fd4d864266655ca200a5e3e080533105ce220039e"
         }
       ]
     },
