@@ -270,22 +270,32 @@ ID와 리소스 ARN이 그대로 나오고, IAM 사용자 이름만 가려집니
 
 ## 테스트한 클라이언트
 
-2026-12-03에 클라이언트마다 같은 데모 워크로드(CloudFormation 스택 7개, us-east-1의 리소스 71개)의
-평가를 영어로 한 번, 한국어(`lang ko`)로 한 번, effort high로 끝까지 실행했습니다.
+2026-12-04에 클라이언트마다 us-east-1의 두 워크로드에서 평가를 한국어 보고서(`lang ko`, 번역 포함)와 effort high로
+한 번씩 끝까지 실행했습니다. 하나는 샘플 보고서의 데모 워크로드(CloudFormation 스택 7개, 리소스 71개)이고, 다른 하나는
+워크숍 계정에 있는 Amazon EC2 기반 레거시 애플리케이션입니다.
 
-![여섯 번 실행의 소요 시간과 입력 토큰: Kiro CLI 43분·60분, Claude Code 35분·66분, Codex 31분·40분(영어·한국어), Claude Code와 Codex는 입력 토큰과 캐시 사용분, Kiro CLI는 크레딧](docs/img/ko/tested-clients.svg)
+![여섯 번 실행의 소요 시간과 대략적인 비용: 데모 워크로드에서 Kiro CLI 41분·약 $3.5, Claude Code 35분·약 $13, Codex 35분·약 $35, 레거시 EC2 워크로드에서 Kiro CLI 36분·약 $2.8, Claude Code 35분·약 $12, Codex 30분·약 $21](docs/img/ko/tested-clients.svg)
 
-| 클라이언트 | 언어 | 모델 | 소요 시간 | 보고서 | 사용량 |
-|---|---|---|---|---|---|
-| Kiro CLI 3.8.1 | 영어 | `claude-opus-5.5` | 43분 | Final | 161.2 크레딧 |
-| Kiro CLI 3.8.1 | 한국어 | `claude-opus-5.5`, 번역 `claude-haiku-5.5` | 60분 | Final | 193.7 크레딧 |
-| Claude Code 2.1.333(Amazon Bedrock) | 영어 | `claude-opus-5-5` | 35분 | Final | 입력 2,950만(캐시 97%), 출력 15.6만 |
-| Claude Code 2.1.333(Amazon Bedrock) | 한국어 | `claude-opus-5-5`, 번역 `claude-sonnet-5` | 66분 | Final | 입력 3,860만(캐시 91%), 출력 66.1만 |
-| Codex CLI 0.172.0(Amazon Bedrock) | 영어 | `openai.gpt-6-astra` | 31분 | Final | 입력 2,740만(캐시 98%), 출력 7.7만 |
-| Codex CLI 0.172.0(Amazon Bedrock) | 한국어 | `openai.gpt-6-astra`, 번역 `openai.gpt-6-astra` | 40분 | Final | 입력 3,380만(캐시 98%), 출력 15.6만 |
+| 워크로드 | 클라이언트 | 모델 | 소요 시간 | 보고서 | 사용량 | 대략적인 비용(USD) |
+|---|---|---|---|---|---|---|
+| 데모 | Kiro CLI 3.8.1 | `claude-opus-5.5`, 번역 `claude-haiku-5.5` | 41분 | Final | 173.1 크레딧 | $3.5 |
+| 데모 | Claude Code 2.1.335(Amazon Bedrock) | `claude-opus-5-5`, 번역 `claude-haiku-5-5` | 35분 | Final | 입력 3,360만(캐시 95%), 출력 62.9만 | $13 |
+| 데모 | Codex CLI 0.172.0(Amazon Bedrock) | `openai.gpt-5.6-sol`, 번역 `openai.gpt-5.6-luna` | 35분 | Final | 입력 4,540만(캐시 98%), 출력 18.2만 | $35 |
+| 레거시 EC2 | Kiro CLI 3.8.1 | `claude-opus-5.5`, 번역 `claude-haiku-5.5` | 36분 | Final | 138.5 크레딧 | $2.8 |
+| 레거시 EC2 | Claude Code 2.1.335(Amazon Bedrock) | `claude-opus-5-5`, 번역 `claude-haiku-5-5` | 35분 | Final | 입력 2,760만(캐시 95%), 출력 44.3만 | $12 |
+| 레거시 EC2 | Codex CLI 0.172.0(Amazon Bedrock) | `openai.gpt-5.6-sol`, 번역 `openai.gpt-5.6-sol` | 30분 | Final | 입력 2,220만(캐시 97%), 출력 13.0만 | $21 |
 
-소요 시간은 시작 메시지부터 마지막 메시지까지이며, 한국어 실행에는 번역 시간이 들어 있습니다. 수치는 각각 한 번
-실행한 결과이며 벤치마크가 아닙니다.
+소요 시간은 시작 메시지부터 마지막 메시지까지입니다. 보고서를 영어로 받는 실행은 번역을 건너뛰므로 시간과 비용이 덜
+듭니다. 수치는 각각 한 번 실행한 결과이며 벤치마크가 아닙니다.
+
+**비용은 이 테스트 실행을 바탕으로 계산한 대략적인 수치이며 확정 금액이 아니고, 가격은 바뀔 수 있습니다.** 클라이언트
+로그의 토큰 수에 2026-12-03 AWS Price List의 us-east-1 온디맨드 가격([Amazon Bedrock 요금](https://aws.amazon.com/bedrock/pricing/)
+참고)을 적용했고, 프롬프트 캐시 읽기와 쓰기는 각각의 가격으로 계산했습니다. Claude Code는 글로벌 교차 리전 추론
+프로필(Global 가격), Codex는 리전 엔드포인트(Standard 가격)로 실행했습니다. Kiro CLI는
+[kiro.dev/pricing](https://kiro.dev/pricing/)의 Kiro Pro 플랜 기준인 크레딧 1,000개당 $20로 계산했으며, 추가 크레딧은
+개당 $0.04로 두 배입니다. 세금은 포함하지 않았습니다. 실제 비용은 워크로드, 모델, 리전, 플랜과 실행 시점의 가격에 따라
+달라지므로 이 수치로 계획을 세우기 전에 현재 가격을 확인하세요. 데모 실행에서 Codex는 `openai.gpt-5.6-luna`로
+번역했고, 지금은 레거시 EC2 실행처럼 세션의 모델로 번역합니다.
 
 ## 한계
 
