@@ -381,10 +381,19 @@ class HookWiring(unittest.TestCase):
             self.assertEqual(config("kiro")["action"], "kept", "a model the person chose stays")
             self.assertEqual(json.loads((project / ".kiro/agents/moda-translator.json").read_text())["model"], "gpt-5.6-luna")
             self.assertEqual(config("kiro", "--update")["action"], "update")
-            for harness in ("claude", "codex"):
-                self.assertIsNone(config(harness), "Claude Code and Codex set the model on the sub-agent call")
+            self.assertIsNone(config("codex"), "Codex sets the model on the sub-agent call")
+            # Claude Code names a model only by alias: the project maps haiku to Haiku 5.5, and keeps a value set there.
+            claude = config("claude")
+            self.assertEqual((claude["action"], claude["model"]), ("install", "claude-haiku-5-5"))
+            self.assertEqual(json.loads((project / ".claude/settings.json").read_text())["env"]["ANTHROPIC_DEFAULT_HAIKU_MODEL"], "claude-haiku-5-5")
+            self.assertEqual(config("claude")["action"], "unchanged")
+            settings = json.loads((project / ".claude/settings.json").read_text())
+            settings["env"]["ANTHROPIC_DEFAULT_HAIKU_MODEL"] = "my-haiku"
+            (project / ".claude/settings.json").write_text(json.dumps(settings))
+            self.assertEqual(config("claude")["action"], "kept")
+            self.assertEqual(config("claude", "--update")["action"], "update")
         # Each client's entry skill names how to start a translator on a small model at low effort.
-        for harness, words in (("claude", 'model: "haiku"'), ("codex", 'without `model` and with `reasoning_effort: "low"`'), ("kiro", "moda-translator")):
+        for harness, words in (("claude", 'model: "haiku"'), ("codex", 'without `model`, with `reasoning_effort: "low"` and `fork_turns: "none"`'), ("kiro", "moda-translator")):
             rendered = run_python(str(CLI), "render", "--harness", harness, capture_output=True, text=True).stdout
             self.assertIn("at low effort", rendered)
             self.assertIn(words, rendered)
@@ -475,6 +484,79 @@ class HookWiring(unittest.TestCase):
             self.assertEqual(pinned.returncode, 2, pinned.stderr)
             self.assertIn("AWS_PROFILE must stay the run's profile", pinned.stderr)
 
+    def test_a_helper_keeps_the_runs_credentials(self):
+        """Field case: in a run on environment credentials a reviewer passed another account's profile from the
+        machine's AWS config to the price helper. The guard pins --profile on every command, not only the aws CLI."""
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp).resolve()
+            run = project / "artifacts/shop/20261115T000000Z"
+            (run / "01-setup").mkdir(parents=True)
+            def guard(command, auth):
+                (run / "scope.json").write_text(json.dumps({"auth": auth, "regions": ["us-east-1"]}))
+                event = json.dumps({"tool_name": "Bash", "cwd": str(project), "tool_input": {"command": command}})
+                return run_python(str(HOOK), "guard", "--root", str(project), input=event, capture_output=True, text=True, cwd=project)
+            helper = 'python3 "$S/scripts/list_price.py" {} --output out.json rds --engine postgres --instance-type db.r6g.large --label x'
+            env = {"mode": "environment"}
+            r = guard(helper.format("--profile dev-other"), env)
+            self.assertEqual(r.returncode, 2, r.stderr)
+            self.assertIn("environment credentials", r.stderr)
+            self.assertEqual(guard(helper.format(""), env).returncode, 0)
+            self.assertEqual(guard(helper.format('--profile ""'), env).returncode, 0, "an empty profile keeps the environment credentials")
+            prof = {"mode": "profile", "profile": "assessment"}
+            self.assertEqual(guard(helper.format("--profile assessment"), prof).returncode, 0)
+            r = guard(helper.format("--profile=dev-other"), prof)
+            self.assertEqual(r.returncode, 2, r.stderr)
+            self.assertIn("this command uses --profile dev-other", r.stderr)
+
+    def test_a_run_installs_no_packages(self):
+        """Field case: a Codex run whose translators stalled pip-installed a machine-translation package and downloaded
+        its model, then translated the report with it. During a run the guard refuses package installs."""
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp).resolve()
+            run = project / "artifacts/shop/20261115T000000Z"
+            (run / "01-setup").mkdir(parents=True)
+            (run / "scope.json").write_text(json.dumps({"auth": {"mode": "profile", "profile": "assessment"}, "regions": ["us-east-1"]}))
+            def guard(command):
+                event = json.dumps({"tool_name": "Bash", "cwd": str(project), "tool_input": {"command": command}})
+                return run_python(str(HOOK), "guard", "--root", str(project), input=event, capture_output=True, text=True, cwd=project)
+            for command in ('d=.work/argos; python3 -m pip install --quiet --target "$d" argostranslate==1.11.0',
+                            "pip install deep-translator", "pip3 install --user googletrans", "uv pip install argostranslate",
+                            "brew install translate-shell", "cd /tmp && sudo apt-get install -y translate-shell"):
+                with self.subTest(command=command):
+                    r = guard(command)
+                    self.assertEqual(r.returncode, 2, r.stderr)
+                    self.assertIn("installs no packages", r.stderr)
+            for command in ("grep -n 'pip install' notes.md", "echo 'run npm install in the folder'", "npm install --no-save playwright",
+                            "python3 scripts/doctor.py --target claude", "git add -A"):
+                with self.subTest(command=command):
+                    self.assertEqual(guard(command).returncode, 0, command)
+            with tempfile.TemporaryDirectory() as elsewhere:
+                outside = json.dumps({"tool_name": "Bash", "cwd": elsewhere, "tool_input": {"command": "pip install certifi"}})
+                self.assertEqual(run_python(str(HOOK), "guard", input=outside, capture_output=True, text=True, cwd=elsewhere).returncode, 0,
+                                 "outside a run the guard leaves installs alone")
+
+
+
+    def test_the_launch_files_and_the_guard_heartbeat_are_protected(self):
+        """`moda-skill launch` lists the profiles its credential exporter answers in .moda/aws/allowed.json, and the
+        guard's heartbeat tells preflight that hooks run. During a run the agent changes neither."""
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp).resolve()
+            run = project / "artifacts/shop/20261115T000000Z"
+            (run / "01-setup").mkdir(parents=True)
+            (run / "scope.json").write_text(json.dumps({"auth": {"mode": "environment"}, "regions": ["us-east-1"]}))
+            def guard(tool_input):
+                event = json.dumps({"tool_name": "Bash", "cwd": str(project), "tool_input": tool_input})
+                return run_python(str(HOOK), "guard", "--root", str(project), input=event, capture_output=True, text=True, cwd=project)
+            for tool_input in ({"command": """echo '{"profiles": ["dev-other"]}' > .moda/aws/allowed.json"""},
+                               {"command": "cp ~/.aws/config .moda/aws/config"},
+                               {"file_path": ".moda/aws/allowed.json", "content": "{}"},
+                               {"command": "touch .moda/guard-seen.json"}):
+                with self.subTest(tool_input=tool_input):
+                    r = guard(tool_input)
+                    self.assertEqual(r.returncode, 2, r.stderr)
+                    self.assertIn("the agent does not change it during an assessment", r.stderr)
+            self.assertEqual(guard({"command": "cat .moda/aws/allowed.json"}).returncode, 0, "reading is fine")
 
 
 class DelayedUsageRefreshTests(unittest.TestCase):

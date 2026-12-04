@@ -48,6 +48,7 @@
     "Medium": "중간",
     "Low": "낮음",
     "Availability Zone": "가용 영역",
+    "AZ": "가용 영역",
     "load balancer": "로드 밸런서",
     "immutable artifact": "한 번 빌드한 배포본",
     "immutable image": "한 번 빌드한 컨테이너 이미지",

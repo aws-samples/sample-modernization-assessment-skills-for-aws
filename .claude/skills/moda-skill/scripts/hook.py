@@ -7,11 +7,11 @@
   hook.py stop    Stop: if the latest run under ./artifacts is incomplete, was touched recently and is not paused,
                   prints {"decision": "block", "reason": ...} so the client starts another turn.
   hook.py pause "reason" / resume   Mark the latest run as waiting for the person (the stop gate then stays quiet).
-  --root DIR      (guard, stop) the project folder whose run is enforced; `moda-skill config --hooks` writes it, so a
+  --root DIR      (guard, stop) the project folder whose run is enforced; `moda-skill config` writes it, so a
                   `cd` into a subfolder does not change which run the guard checks.
 
 The same file serves Kiro CLI (.kiro/hooks/*.json), Claude Code (.claude/settings.json) and Codex (.codex/hooks.json);
-`moda-skill config --hooks` wires it. Exit codes follow the shared convention: 0 allow, 2 block.
+`moda-skill config` wires it. Exit codes follow the shared convention: 0 allow, 2 block.
 """
 import json
 import os
@@ -322,6 +322,41 @@ def kube_reason(tokens, ctx):
     return None
 
 
+# Package installs during a run: the stage helpers bring what an assessment needs, and nothing else is installed from the
+# internet (a field run pip-installed a machine-translation package and its model when its translators stalled).
+INSTALL = re.compile(r"^(?:sudo\s+)?(?:\S*/)?(?:(?:pip3?|pipx|conda|mamba|micromamba|brew|gem|port)\s+(?:install|add)\b|"
+                     r"python[0-9.]*\s+-m\s+pip\s+install\b|uv\s+(?:pip\s+install|add|tool\s+install)\b|"
+                     r"(?:apt|apt-get|yum|dnf)\s+install\b)")
+
+
+def helper_profile_reason(tokens, ctx):
+    """During a run: a stage helper (or any program other than the aws CLI, which scope_reason judges) given a --profile
+    that is not the run's. A field run on environment credentials had a reviewer pass another account's profile to the
+    price helper."""
+    if not ctx or not tokens or os.path.basename(tokens[0]) in ("aws", "aws.exe"):
+        return None
+    values = [tokens[k + 1] for k, t in enumerate(tokens[:-1]) if t == "--profile"]
+    values += [t.split("=", 1)[1] for t in tokens if t.startswith("--profile=")]
+    for value in (v.strip("'\"") for v in values):
+        if not value or value.startswith("-"):  # --profile "" reaches here as the next option: no profile given
+            continue
+        if ctx["mode"] != "profile":
+            return "this run uses the environment credentials stage 1 verified; --profile would switch identities"
+        if value != ctx["profile"]:
+            return f"AWS calls in this run use --profile {ctx['profile']} (the profile stage 1 verified); this command uses --profile {value}"
+    return None
+
+
+def install_reason(tokens, ctx):
+    """During a run: the reason a command installs a package, else None (npm is left to the toolkit's renderer setup)."""
+    if not ctx or not tokens:
+        return None
+    if INSTALL.search(" ".join(tokens)):
+        return ("an assessment installs no packages: the stage helpers bring what the run needs, and a report is "
+                "translated by the translators themselves, never by a translation package, engine or service")
+    return None
+
+
 # Programs whose arguments are text or file names, never a command they start: `grep -n aws doctor.py` or `echo aws`
 # names the word, it does not run the CLI. `find` runs a command only after -exec/-execdir/-ok/-okdir.
 TEXT_PROGRAMS = {"grep", "egrep", "fgrep", "rg", "ag", "ack", "sed", "awk", "gawk", "cat", "echo", "printf", "head", "tail",
@@ -434,12 +469,14 @@ def run_context(project_root):
 
 def protected_paths(ctx):
     """Files the agent must not change while a run is active: AWS credentials and config, the installed skills and
-    hook settings, and the run files that record what the person and the checks decided."""
+    hook settings (with the guard's heartbeat and the AWS files `moda-skill launch` wrote for the run), and the run files
+    that record what the person and the checks decided."""
     home, root, run = Path.home(), ctx["root"], ctx["run"]
     roots = [home / ".aws", home / ".kiro/skills", home / ".claude/skills", home / ".agents/skills", home / ".kiro/hooks",
              home / ".codex/hooks.json", home / ".claude/settings.json", home / ".local/share/moda-skill",
              root / ".kiro/skills", root / ".claude/skills", root / ".agents/skills", root / ".kiro/hooks",
-             root / ".claude/settings.json", root / ".claude/settings.local.json", root / ".codex/hooks.json"]
+             root / ".claude/settings.json", root / ".claude/settings.local.json", root / ".codex/hooks.json",
+             root / ".moda/aws", root / GUARD_SEEN]
     files = [run / "01-setup/access-check.json", run / "scope.json", run / APPROVED_FILE]
     return [p.resolve() for p in roots], [p.resolve() for p in files]
 
@@ -595,15 +632,33 @@ def plan_reason(form, ctx):
 
 
 # A shell command the guard looks at: AWS, encoded PowerShell, Kubernetes tools, or a path of the skills, hooks and run records.
-RELEVANT = re.compile(r"(?i)aws|boto|encodedcommand|-enc\b|\bpwsh\b|\bpowershell\b|\.kiro|\.claude|\.agents|\.codex|"
+RELEVANT = re.compile(r"(?i)aws|boto|encodedcommand|-enc\b|\bpwsh\b|\bpowershell\b|\.kiro|\.claude|\.agents|\.codex|install|\badd\b|--profile|"
                       r"kubectl|helm|k9s|eksctl|kubectx|kubens|\boc\b|k8s_export|kubernetes|\.kube|"
-                      + re.escape(APPROVED_FILE) + "|access-check|scope\\.json|moda-skill")
+                      + re.escape(APPROVED_FILE) + "|access-check|scope\\.json|moda-skill|guard-seen")
+
+
+GUARD_SEEN = ".moda/guard-seen.json"
+
+
+def mark_guard_seen(project_root):
+    """The heartbeat `moda.py preflight` reads: the guard ran for the preflight command itself, so it runs in this client
+    session (hooks registered, trusted and enabled). A folder that cannot be written is left alone."""
+    if not project_root:
+        return
+    try:
+        path = Path(project_root) / GUARD_SEEN
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps({"seen_at": time.time()}) + "\n", encoding="utf-8")
+    except OSError:
+        pass
 
 
 def guard(event, project_root=None, pinned=False):
     """`pinned` is set when the hook command names the project (`--root`); the agent's current folder, which a `cd` can
     move into a subfolder, then does not decide which run is enforced."""
     paths, structured, command = file_tool_paths(event), aws_tool_call(event), command_text(event)
+    if command and "moda.py" in command and "preflight" in command:
+        mark_guard_seen(project_root if pinned else (event.get("cwd") or project_root))
     if not paths and structured is None and not (command and RELEVANT.search(command)):
         return 0  # nothing to check: answer before reading the run folder, so a loaded host still answers in time
     ctx = run_context(project_root if pinned else (event.get("cwd") or project_root))
@@ -643,7 +698,8 @@ def guard(event, project_root=None, pinned=False):
                 blocked.append("~/.aws/credentials and the credential caches hold secrets; the assessment never reads them")
         if not tokens:
             continue
-        reason = inline_code_reason(tokens) or kube_reason(tokens, ctx)
+        reason = (inline_code_reason(tokens) or kube_reason(tokens, ctx) or install_reason(tokens, ctx)
+                  or helper_profile_reason(tokens, ctx))
         if reason:
             blocked.append(reason)
             continue

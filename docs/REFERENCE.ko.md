@@ -36,6 +36,7 @@ Kiro CLI와 Claude Code는 `/moda-skill`을, Codex는 `$moda-skill`을 씁니다
 | `k8s` with `ssm <instance-id>` | 확인을 받은 뒤 같은 고정 Kubernetes 내보내기를 SSM으로 그 호스트에서 실행 | `ssm i-0abc123 k8s` |
 | `lang <tag>` | 보고서 언어. 기본은 영어이며, 마지막에 한 번 번역 | `lang ko` |
 | `write-ok "<reason>"` | 계정을 변경할 수 있는 프로필로 1단계에서 멈추지 않고 계속 진행. 적은 이유가 기록됨 | `write-ok "own sandbox account"` |
+| `allow-no-guard "<reason>"` | 읽기 전용 가드 훅이 동작하지 않아도 시작. 적은 이유가 기록되고 마지막 메시지에 표시됨([안전 장치](SAFETY.ko.md#훅)) | `allow-no-guard "hooks disabled by policy"` |
 | `use defaults` | 범위 인터뷰를 건너뛰고 기본값 사용 | `use defaults` |
 
 ```text
@@ -48,6 +49,7 @@ Kiro CLI와 Claude Code는 `/moda-skill`을, Codex는 `$moda-skill`을 씁니다
 |---|---|
 | `moda-skill config --harness kiro\|claude\|codex` | 스킬을 프로젝트에 복사하고, AWS Knowledge MCP 서버를 추가하고, 보조 스킬을 내려받음 |
 | `moda-skill doctor [--harness ...]` | 구성한 프로젝트 점검 |
+| `moda-skill launch kiro\|claude\|codex --profile <name>\|--environment [--print] [-- <client args>]` | 에이전트가 실행하는 명령이 실행의 AWS 자격 증명만 보도록 클라이언트를 시작([안전 장치](SAFETY.ko.md#실행의-자격-증명만-보이게-클라이언트-시작하기)) |
 | `moda-skill version` / `where` / `list` | 사용 중인 버전 / 그 설치 경로 / 설치된 버전 목록 |
 | `moda-skill use <version>` / `rollback` | 사용할 버전 전환 / 이전 버전으로 되돌리기 |
 | `moda-skill update [--from <zip>]` | 최신 릴리스를 설치하고 사용 중인 버전으로 지정 |
@@ -57,7 +59,7 @@ Kiro CLI와 Claude Code는 `/moda-skill`을, Codex는 `$moda-skill`을 씁니다
 
 | 옵션 | 뜻 |
 |---|---|
-| `--hooks` | 클라이언트에 읽기 전용 가드와 진행 확인 훅 등록(권장) |
+| `--no-hooks` | 기본으로 등록하는 읽기 전용 가드와 진행 확인 훅을 등록하지 않음. 이때 실행에는 시작 옵션 `allow-no-guard "<reason>"`이 필요 |
 | `--update` | 수정하지 않은 이전 사본을 교체(`moda-translator` 에이전트는 수정한 경우에도 교체) |
 | `--scope project\|user` | 프로젝트(기본값) 또는 홈 디렉터리에 설치 |
 | `--project-root DIR` | 현재 폴더가 아닐 때의 프로젝트 폴더 |

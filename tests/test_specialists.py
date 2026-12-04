@@ -110,6 +110,16 @@ class SpecialistReviewTests(unittest.TestCase):
                 brief = (run / f"05-modernization/specialists/{sid}/brief.md").read_text()
                 for target in _re.findall(r"\]\((/[^)#]+\.md)\)", brief):
                     self.assertTrue(Path(target).is_file(), f"{sid}: {target}")
+            self.assertIn('list_price.py" --profile "assess" --id-prefix db-', text)
+            # Field case: on environment credentials the brief showed --profile "<profile>" and a reviewer picked
+            # another account's profile from the machine's AWS config; the command now carries no profile at all.
+            scope = json.loads((run / "scope.json").read_text())
+            scope["auth"] = {"mode": "environment"}
+            (run / "scope.json").write_text(json.dumps(scope))
+            advice.brief(advice.Context(run), ["database"])
+            env_text = (run / "05-modernization/specialists/database/brief.md").read_text()
+            self.assertNotIn("--profile", env_text.split("Prices:", 1)[1].split("## Check before you reply", 1)[0].replace("never add --profile", ""))
+            self.assertIn("never add --profile or AWS_PROFILE", env_text)
 
     def test_validate_accepts_grounded_advice_and_refuses_brochure_wording(self):
         with tempfile.TemporaryDirectory() as tmp:

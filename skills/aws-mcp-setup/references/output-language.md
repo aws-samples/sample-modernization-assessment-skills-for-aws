@@ -44,13 +44,20 @@ The helper does not translate; the agent does, in parallel chunks, and the helpe
 
    ```bash
    python3 "$TOOLKIT_SKILL/scripts/localize_artifacts.py" chunks --plan "$LOCALIZATION_WORK/ko.plan.json" --folder "$LOCALIZATION_WORK/chunks"
-   # one sub-agent per chunk-NN.src.json, at low effort (see below for the model), at most four at a time (close the
-   # finished Specialist SA Agent and translator sub-agents first: clients cap open sub-agents), with this prompt:
-   #   Read $LOCALIZATION_WORK/chunks/BRIEF.md and follow it. Translate chunk-NN.src.json into chunk-NN.ko.json.
-   #   Run the validation line from the brief and reply with its output only.
+   # one sub-agent per chunk-NN.src.txt, at low effort (see below for the model), at most four at a time (close the
+   # finished Specialist SA Agent and translator sub-agents first: clients cap open sub-agents), with this prompt and
+   # the paths written out in full (a sub-agent shares neither your shell variables nor your conversation):
+   #   Read $LOCALIZATION_WORK/chunks/BRIEF.md and follow it. Translate chunk-NN.src.txt into chunk-NN.ko.txt.
+   #   Run the check line from the brief and reply with its output only.
    python3 "$TOOLKIT_SKILL/scripts/localize_artifacts.py" merge --plan "$LOCALIZATION_WORK/ko.plan.json" --folder "$LOCALIZATION_WORK/chunks"
    python3 "$TOOLKIT_SKILL/scripts/localize_artifacts.py" check --plan "$LOCALIZATION_WORK/ko.plan.json"
    ```
+
+   A chunk is numbered lines (`12| <English>`) and its translation the same numbers with the target (`12| <Korean>`),
+   written with the file tool: the translator writes only the translations, not unit ids or a script. Each chunk
+   carries the glossary terms it uses (`chunk-NN.glossary.json`), and the translator's `chunk-check` applies the rules
+   of `check` to its own lines, so most refusals are fixed inside the translator. `merge` exits 3 and lists a chunk
+   under `invalid` when its numbers are missing, repeated or empty; start a translator again for that chunk only.
 
    Translation needs care with numbers and terms, not deep reasoning, and `check` refuses changed numbers and
    identifiers, avoided terms, English labels left in place and verb sentence endings, so the translators run at low
@@ -59,8 +66,8 @@ The helper does not translate; the agent does, in parallel chunks, and the helpe
 
    | Client | How to start each translator |
    |---|---|
-   | Claude Code | Agent tool with `model: "haiku"` and `effort: "low"` |
-   | Codex | `spawn_agent` without `model` and with `reasoning_effort: "low"`: your own model at low effort. Codex passes the task message to a sub-agent in a form only the parent's model can read, so a sub-agent on Terra or Luna starts without its task |
+   | Claude Code | Agent tool with `model: "haiku"` and `effort: "low"`; `moda-skill config` maps `haiku` to Claude Haiku 5.5 in the project settings (`ANTHROPIC_DEFAULT_HAIKU_MODEL`, a value already set there is kept) |
+   | Codex | `spawn_agent` without `model`, with `reasoning_effort: "low"` and `fork_turns: "none"`: your own model at low effort, from the brief alone, also when a translator is started again. Codex hands a sub-agent its task in a form only the parent's model reads: a Luna or Terra translator under a Sol session reported an empty task, and a forked translator starts with the whole parent conversation (about 235,000 tokens) in every request |
    | Kiro CLI | the sub-agent `moda-translator`, which `moda-skill config` installs in `.kiro/agents/` pinned to `claude-haiku-5.5` (edit its `model` to use another model); when it is missing or does not start, the default sub-agent |
 
    When the small model is not available in the client's setup (the first translators fail at once with a model error),
@@ -74,7 +81,7 @@ The helper does not translate; the agent does, in parallel chunks, and the helpe
    English word glued to the translation), the trace of word-by-word substitution; translate those units again as whole
    sentences. `check` exits 3 with every remaining problem and its reason (a changed number or ID, a glossary
    phrase to avoid, an English label left in place); fix those targets in the plan and run `check` again until it
-   passes. Without a sub-agent tool, translate the chunks yourself one after another.
+   passes. Without a sub-agent tool, translate the chunks yourself one after another. When a translator does not deliver its chunk, start it again once, then translate that chunk yourself; never use a translation package, engine or service, and install nothing (the guard refuses package installs during a run).
 4. Apply into a fresh directory outside the canonical source (running `apply` again after a fix replaces its earlier
    output, which moves to `localization-work/replaced-<UTC time>/`; do not delete it by hand):
 

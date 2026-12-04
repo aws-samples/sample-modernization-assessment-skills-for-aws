@@ -7,9 +7,16 @@
 
 ## 훅
 
-`moda-skill config --harness <client> --hooks`는 읽기 전용 가드(셸 명령, 파일 편집, Kiro CLI에서는 `use_aws` 도구에 적용)와
-진행 확인 훅을 클라이언트에 등록합니다(`.kiro/hooks/moda-skill.json`, `.claude/settings.json` 또는 `.codex/hooks.json`). 각 클라이언트는 프로젝트 훅을 신뢰할지 한 번 묻습니다. Kiro CLI는
+`moda-skill config --harness <client>`는 읽기 전용 가드(셸 명령, 파일 편집, Kiro CLI에서는 `use_aws` 도구에 적용)와
+진행 확인 훅을 클라이언트에 등록합니다(`.kiro/hooks/moda-skill.json`, `.claude/settings.json` 또는 `.codex/hooks.json`).
+`--no-hooks`를 지정하면 등록하지 않습니다. 각 클라이언트는 프로젝트 훅을 신뢰할지 한 번 묻습니다. Kiro CLI는
 워크스페이스 신뢰, Claude Code는 세션 시작 시 승인, Codex는 `/hooks`에서 `t`입니다.
+
+**가드가 동작할 때만 실행을 시작합니다.** 가드는 `start`와 `resume`이 실행하는 preflight 명령을 검사할 때
+`.moda/guard-seen.json`에 동작 기록을 남깁니다. 최근 2분 안의 기록이 없으면 preflight가 실행을 멈춥니다(종료 코드 5).
+훅이 등록되지 않았거나, 신뢰하지 않았거나, 클라이언트에서 꺼진 경우입니다. 훅을 신뢰하고 클라이언트를 다시 시작해
+주세요. 훅을 쓸 수 없는 환경이면 `allow-no-guard "<reason>"`로 시작합니다. 이유는 `.moda/no-guard.json`에 기록되고,
+마지막 메시지에 가드 없이 실행했다고 나오며, 이때 남는 통제는 읽기 전용 역할뿐입니다.
 
 **읽기 전용 가드.** 모든 `aws` 명령을 실행 전에 검사합니다.
 
@@ -29,20 +36,51 @@
 요청합니다. 실행을 마친 턴이 끝나면 AI 도구의 사용량을 다시 읽어, 마지막 턴까지 보고서에 반영합니다.
 
 훅 명령은 프로젝트 폴더의 절대 경로를 쓰기 때문에, 에이전트가 하위 폴더로 이동해도 가드는 계속 검사합니다. 프로젝트
-폴더를 옮겼다면 `moda-skill config --harness <client> --hooks`를 다시 실행해 주세요.
+폴더를 옮겼다면 `moda-skill config --harness <client>`를 다시 실행해 주세요.
 
 ## 실행에 범위가 정해진 뒤의 규칙
 
 실행에 `scope.json`이 생기면 가드는 더 엄격한 규칙을 적용합니다.
 
-- 모든 AWS 호출은 그 실행의 프로필을 써야 합니다. 자격 증명, 프로필 파일, 엔드포인트를 바꾸는 환경 변수는 거부합니다.
-  실행 프로필의 `role_arn`, `source_profile`, SSO 설정을 바꾸는 것도 거부합니다.
+- 모든 AWS 호출은 그 실행의 자격 증명을 써야 합니다. 프로필 실행은 그 프로필, 환경 자격 증명 실행은 프로필 없이
+  호출합니다. 헬퍼의 `--profile` 옵션도 마찬가지입니다. 자격 증명, 프로필 파일, 엔드포인트를 바꾸는 환경 변수는
+  거부합니다. 실행 프로필의 `role_arn`, `source_profile`, SSO 설정을 바꾸는 것도 거부합니다.
+- 헬퍼도 훅과 상관없이 자격 증명을 직접 확인합니다. `collect.py`, `supplement.py`, `list_price.py`는 다른 프로필,
+  환경 자격 증명 실행에 붙은 프로필, 다른 계정의 자격 증명(`sts get-caller-identity`를 `scope.json`과 비교)을 다른
+  AWS 호출보다 먼저 거부합니다.
 - 에이전트가 헬퍼를 거치지 않고 실행하는 AWS 명령은 먼저 `RUN_DIR/agent-commands.json`에 적고 `plan_check.py`의 승인을
   받아야 합니다. `plan_check.py`는 그 실행의 프로필과 리전을 쓰는 단순 조회 명령만 승인합니다. 엔드포인트나 TLS 검증을
   바꾸는 옵션, 요청 내용을 출력하는 옵션, 로컬 파일을 읽는 옵션은 거부합니다. 에이전트가 직접 작성한
   `ssm send-command`도 거부합니다. 그다음 가드는 승인된 명령만 그대로 허용합니다.
-- 에이전트는 `~/.aws`, 설치된 스킬, 훅 설정, 그 실행에서 확인한 접근 권한과 결정을 기록한
-  파일(`01-setup/access-check.json`, `scope.json`, 승인된 명령 목록)을 수정할 수 없습니다.
+- 에이전트는 `~/.aws`, 설치된 스킬, 훅 설정, 가드의 동작 기록, `moda-skill launch`가 만든 AWS 파일(`.moda/aws`),
+  그 실행에서 확인한 접근 권한과 결정을 기록한 파일(`01-setup/access-check.json`, `scope.json`, 승인된 명령 목록)을
+  수정할 수 없습니다.
+
+## 실행의 자격 증명만 보이게 클라이언트 시작하기
+
+가드와 헬퍼는 다른 프로필이나 계정을 보면 거부합니다. 이 컴퓨터의 다른 AWS 프로필을 에이전트가 아예 쓸 수 없게 하려면
+클라이언트를 `moda-skill launch`로 시작해 주세요.
+
+```bash
+moda-skill launch kiro --profile assessment -- chat --trust-all-tools   # -- 뒤는 클라이언트 인자
+moda-skill launch claude --environment                                  # 이 셸에 내보낸 AWS_* 자격 증명
+```
+
+이 명령은 실행 프로필만 담은 `.moda/aws/config`(`source_profile` 체인과 SSO 세션 포함)와 빈 `.moda/aws/credentials`를
+만들고, 에이전트가 실행하는 명령이 이 파일을 쓰게 합니다. 키는 복사하지 않습니다. 키가 `~/.aws/credentials`에 있는
+프로필은 `credential_process`(`export_credentials.py`)로 키를 받습니다. 이 스크립트는 이번 launch에서 허용하지 않은 프로필을
+거부하고, 허용한 프로필은 AWS CLI(`aws configure export-credentials`)가 답하게 합니다. moda-skill 코드는 키 값을 읽거나
+출력하지 않습니다. 다른 프로필은 "The config profile could not be found"로 실패합니다. 클라이언트의 모델 호출은 원래 자격 증명을
+그대로 씁니다.
+
+| 클라이언트 | 실행 자격 증명만 보는 대상 |
+|---|---|
+| Claude Code | 실행하는 명령(`CLAUDE_CODE_SHELL_PREFIX` 래퍼). Amazon Bedrock의 모델 호출은 원래 프로필을 씁니다. |
+| Codex | 실행하는 명령(`shell_environment_policy`). `-c` 옵션 때문에 공유 백그라운드 서버 없이 실행된다는 안내가 나옵니다. |
+| Kiro CLI | 프로세스 전체. Kiro는 AWS 설정이 아니라 자체 계정으로 로그인합니다. |
+
+`--print`는 클라이언트를 시작하지 않고 계획만 보여 줍니다. launch는 선택 사항이며, 쓰지 않아도 가드와 헬퍼 검사는 그대로
+적용됩니다.
 
 ## 프로필이 계정을 변경할 수 있는 경우
 

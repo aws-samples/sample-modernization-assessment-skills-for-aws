@@ -7,6 +7,7 @@ from datetime import date
 import hashlib
 import importlib.util
 import json
+import os
 from pathlib import Path
 import sys
 import tempfile
@@ -138,7 +139,7 @@ def replies(command):
     return table.get((service, operation), {})
 
 
-def plan_run(test, inspector, **extra):
+def plan_run(test, inspector, profile="p", **extra):
     tmp = tempfile.TemporaryDirectory()
     test.addCleanup(tmp.cleanup)
     out = Path(tmp.name) / "out"
@@ -148,7 +149,7 @@ def plan_run(test, inspector, **extra):
     def fake(command, **kwargs):
         commands.append(command)
         return completed(0, json.dumps(replies(command)), "")
-    args = argparse.Namespace(profile="p", output=out, max_calls=400, max_workers=4, max_stacks=5, max_instances=5, source_files=0, timeout=10,
+    args = argparse.Namespace(profile=profile, output=out, max_calls=400, max_workers=4, max_stacks=5, max_instances=5, source_files=0, timeout=10,
                               max_findings=50, max_scan_targets=30, **extra)
     scope = {"account_id": ACCOUNT, "workload_name": "app", "workload": {"type": "stack", "stack_names": ["app"]}}
     inventory = planning_inventory(inspector)
@@ -167,6 +168,18 @@ def option(command, flag):
 
 
 class SoftwarePlanning(unittest.TestCase):
+    def test_environment_credentials_send_no_profile(self):
+        """Field case: --profile was required, so runs on environment credentials passed --profile "" and reported it as a
+        workaround. --environment (or an empty profile) now sends no --profile to the AWS CLI."""
+        _, commands, _ = plan_run(self, account_status(ec2="ENABLED"))
+        self.assertTrue(commands and all(option(c, "--profile") == "p" for c in commands))
+        with patch.dict(os.environ, {"AWS_ACCESS_KEY_ID": "ASIAEXAMPLE", "AWS_SECRET_ACCESS_KEY": "x", "AWS_SESSION_TOKEN": "t"}):
+            _, commands, _ = plan_run(self, account_status(ec2="ENABLED"), profile=None)
+        self.assertTrue(commands)
+        self.assertFalse(any("--profile" in c for c in commands))
+        usage = run_python(str(ROOT / "skills/aws-as-is-analysis/scripts/supplement.py"), "--help", capture_output=True, text=True).stdout
+        self.assertIn("--environment", usage)
+
     def test_inspector_findings_and_coverage_are_planned_per_scoped_resource_when_enabled(self):
         job, commands, out = plan_run(self, account_status(ec2="ENABLED", ecr="ENABLED", **{"lambda": "ENABLED"}))
         findings = [json.loads(option(c, "--filter-criteria")) for c in calls_of(commands, "inspector2", "list-findings")]

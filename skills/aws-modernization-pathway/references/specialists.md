@@ -22,7 +22,9 @@ advice for a review by a person; it is a draft the assessing architect confirms.
    and groups, the list prices already looked up, its pathway drafts, a pre-filled `advice.json` skeleton and the three
    commands it runs. A specialist does not open `inventory.json`, `findings.json` or the raw evidence.
 2. Announce the step to the person in one line in the run language (`scope.json` `output_language`, Korean for `lang ko`).
-   Then start the five Specialist SA Agents in parallel as sub-agents (Kiro `subagent`, Claude Code `Task`, Codex agent), one per ID, with this prompt
+   Then start the five Specialist SA Agents in parallel as sub-agents (Kiro `subagent`, Claude Code `Task`, Codex
+   `spawn_agent` with `fork_turns: "none"`, since the brief is the whole input and a forked Codex sub-agent carries the
+   whole parent conversation into every request), one per ID, with this prompt
    and nothing else (it stays in English), so every client gets the same instructions:
 
    > You are the {role} on the AWS account team for the {workload} assessment. Read

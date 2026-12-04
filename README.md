@@ -62,15 +62,15 @@ installs, mirrors and what the installer changes are in the
 
 ```bash
 mkdir my-assessment && cd my-assessment
-moda-skill config --harness kiro --hooks       # or claude | codex
+moda-skill config --harness kiro               # or claude | codex
 moda-skill doctor
 ```
 
 `config` copies the stage skills and the `/moda-skill` entry skill into the client's project skill
 folder, adds the AWS Knowledge MCP server and downloads the two pinned companion skills. On Kiro
-CLI it also installs the small-model agent the report translation runs on. `--hooks` registers
-the read-only guard and the stop gate ([safety controls](docs/SAFETY.md)); each client asks you to
-trust them once. `doctor` should report `local_prerequisites_ready` and `mcp: connected`.
+CLI it also installs the small-model agent the report translation runs on. It also registers the
+read-only guard and the stop gate ([safety controls](docs/SAFETY.md)); each client asks you to
+trust them once, and a run starts only when the guard runs. `doctor` should report `local_prerequisites_ready` and `mcp: connected`.
 
 ### 3. Run
 
@@ -212,15 +212,16 @@ session's model and effort from the client's own records and prints the recommen
 line; the report records the model and says so when a small one was used. The tiers are in
 [models.json](skills/moda-skill/assets/models.json).
 
-The report translation runs at low effort by design. Claude Code uses Haiku and Kiro CLI the
-`moda-translator` agent (`claude-haiku-5.5`). Codex uses the session's own model, because it hands a
-sub-agent its task in a form only the parent's model can read. Translation needs care
+The report translation runs at low effort by design, on a small model: Claude Haiku 5.5 on Claude Code
+(`moda-skill config` maps the `haiku` alias to it in the project settings) and on Kiro CLI (the
+`moda-translator` agent). Codex uses the session's own model at low effort, started without the parent
+conversation, because it hands a sub-agent its task in a form only the parent's model can read.
+Translation needs care
 with numbers and terms rather than deep reasoning. The translation checker refuses a changed number or
 identifier, an avoided term, an English label left in place, a verb sentence ending, and a sentence
 that still reads as English (the trace of word-by-word substitution, which Luna produced in a
 measured Codex run). When the chosen model is not available in your setup, the agent retries one
-size up. On Claude Code with Amazon Bedrock, check that the model your settings map to Haiku
-(`ANTHROPIC_DEFAULT_HAIKU_MODEL`) is enabled in the account.
+size up. On Claude Code with Amazon Bedrock, check that Claude Haiku 5.5 is enabled in the account.
 
 ## Permissions
 
@@ -270,11 +271,15 @@ of the account owner, and delete the folder when the engagement ends.
 
 ## Safety controls
 
-- **Read-only guard and stop gate.** With `--hooks`, the guard checks every `aws` command before it
+- **Read-only guard and stop gate.** The guard checks every `aws` command before it
   runs and blocks anything that is not a metadata read, including data and credential reads, AWS
   calls hidden in other commands, and `kubectl` from the agent. Once a run has a scope, every AWS
   call must use the run's profile, and commands the agent writes itself need prior approval from
-  `plan_check.py`. The stop gate keeps the agent going until the report is complete.
+  `plan_check.py`. The stop gate keeps the agent going until the report is complete. A run does
+  not start while the guard is not running, unless you give `allow-no-guard "<reason>"`.
+- **Only the run's AWS identity.** The guard and the helpers refuse another profile or account.
+  `moda-skill launch <client> --profile <name>` (or `--environment`) also hides the machine's other
+  profiles from the agent's commands ([details](docs/SAFETY.md#starting-the-client-with-the-runs-identity-only)).
 - **A profile that can change the account.** Stage 1 checks the profile with the IAM policy
   simulator and pauses when it can make changes: switch to a read-only profile, stop, or continue
   with a reason (or give it up front with `write-ok "<reason>"`). At the end, `write_audit.py`

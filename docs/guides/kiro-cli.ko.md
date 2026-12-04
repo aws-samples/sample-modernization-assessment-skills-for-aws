@@ -34,12 +34,12 @@ AWS CloudShell에서 실행한다면 [CLOUDSHELL.md](../CLOUDSHELL.md)를 참고
 
 ```bash
 mkdir shopnow-assessment && cd shopnow-assessment
-moda-skill config --harness kiro --hooks
+moda-skill config --harness kiro
 moda-skill doctor
 ```
 
 `config`는 스킬을 `.kiro/skills`에 복사하고, AWS Knowledge MCP 서버를 추가하고, 보조 스킬 두 개를
-내려받습니다. 보고서 번역에 쓰는 소형 모델 에이전트 `moda-translator`(`.kiro/agents/moda-translator.json`)도 설치합니다. `--hooks`를 지정하면 `.kiro/hooks/moda-skill.json`도 만듭니다. `doctor` 결과에
+내려받습니다. 보고서 번역에 쓰는 소형 모델 에이전트 `moda-translator`(`.kiro/agents/moda-translator.json`)도 설치합니다. `.kiro/hooks/moda-skill.json`도 만듭니다. `doctor` 결과에
 `local_prerequisites_ready`와 `mcp: connected`가 나오면 준비가 끝난 것입니다.
 
 ## 2. Kiro 실행과 훅 확인
@@ -47,6 +47,10 @@ moda-skill doctor
 ```bash
 kiro-cli chat
 ```
+
+이 컴퓨터의 다른 AWS 프로필을 에이전트의 명령에서 숨기려면 대신 `moda-skill launch kiro
+--profile assessment -- <위 인자>`로 시작해 주세요(내보낸 자격 증명은 `--environment`).
+[안전 장치](../SAFETY.ko.md#실행의-자격-증명만-보이게-클라이언트-시작하기)를 참고하세요.
 
 워크스페이스를 신뢰할지 물으면 신뢰를 선택해 주세요. 프로젝트 훅은 신뢰한 폴더에서만 실행됩니다.
 (`kiro-cli chat --trust-workspace`를 쓰면 이번 실행에 한해 이 질문을 건너뛰며, 설정은 저장되지
@@ -177,5 +181,6 @@ Claude 모델이나 중간 수준 이상의 GPT 모델을 effort `high` 이상�
 |---|---|
 | 셸 명령이 "Command timed out after 120000ms"로 끝남 | 명령이 셸 도구의 제한 시간(테스트 환경에서 120초)을 넘었습니다. 리소스가 많은 계정에서는 범위 탐색이 이 시간을 넘기곤 했는데, 지금은 호출을 병렬로 실행해 리전 하나에 약 20초, 기본 리전 전체에 약 45초가 걸렸습니다. `start`에서 리전을 지정하면 더 짧아집니다. |
 | `/moda-skill start`가 단계 스킬이 없다고 안내함 | 이 폴더에서 `moda-skill config --harness kiro`를 실행하고 Kiro를 다시 시작한 뒤 시도해 주세요. `~/.kiro/skills`의 스킬을 복사해 쓰지 마세요. |
-| `/config hooks`에 moda-skill 훅이 없음 | 폴더를 신뢰하지 않았거나 `config`를 `--hooks` 없이 실행한 경우입니다. `moda-skill config --harness kiro --hooks`를 실행하고 Kiro를 다시 시작해 주세요. |
-| 프로젝트 폴더를 옮긴 뒤 가드가 동작하지 않음 | 훅 명령에 폴더의 절대 경로가 들어 있습니다. 새 위치에서 `moda-skill config --harness kiro --hooks`를 실행하고 클라이언트를 다시 시작해 주세요. |
+| `/config hooks`에 moda-skill 훅이 없음 | 폴더를 신뢰하지 않았거나 `config`를 `--no-hooks`로 실행한 경우입니다. `moda-skill config --harness kiro`를 실행하고 Kiro를 다시 시작해 주세요. |
+| 실행이 "the read-only guard did not run"으로 멈춤 | 훅이 등록되지 않았거나, 신뢰하지 않았거나, 꺼진 경우입니다. `moda-skill config --harness kiro`를 실행하고 Kiro를 다시 시작한 뒤 워크스페이스를 신뢰해 주세요. 훅을 쓸 수 없는 환경이면 `allow-no-guard "<reason>"`로 시작합니다. 이때 실행에는 가드가 없습니다. |
+| 프로젝트 폴더를 옮긴 뒤 가드가 동작하지 않음 | 훅 명령에 폴더의 절대 경로가 들어 있습니다. 새 위치에서 `moda-skill config --harness kiro`를 실행하고 클라이언트를 다시 시작해 주세요. |

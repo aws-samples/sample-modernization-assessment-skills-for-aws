@@ -59,7 +59,7 @@ within that API scope, not absence of every backup or delivery mechanism.
 
 ## Evidence and workload handoff
 
-Write a workload table in `as-is-report.md`: component/role, resource IDs, network
+Write a workload table in `03-as-is-enriched/as-is-report.md`: component/role, resource IDs, network
 placement, source/template revision, dependency, evidence IDs and confidence.
 Record shared/excluded components and explain their treatment in scoring.
 

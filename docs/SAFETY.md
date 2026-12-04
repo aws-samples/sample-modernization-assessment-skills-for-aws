@@ -8,11 +8,19 @@ toolkit adds on top of it.
 
 ## The hooks
 
-`moda-skill config --harness <client> --hooks` registers the read-only guard (on shell commands,
-file edits and, in Kiro CLI, the `use_aws` tool) and the stop gate with the client
-(`.kiro/hooks/moda-skill.json`, `.claude/settings.json` or `.codex/hooks.json`). Each client asks
-you to trust project hooks once: Kiro CLI, trust the workspace; Claude Code, accept them at session
-start; Codex, `/hooks`, then `t`.
+`moda-skill config --harness <client>` registers the read-only guard (on shell commands, file
+edits and, in Kiro CLI, the `use_aws` tool) and the stop gate with the client
+(`.kiro/hooks/moda-skill.json`, `.claude/settings.json` or `.codex/hooks.json`); `--no-hooks` leaves
+them out. Each client asks you to trust project hooks once: Kiro CLI, trust the workspace; Claude
+Code, accept them at session start; Codex, `/hooks`, then `t`.
+
+**A run starts only with the guard running.** The guard records a heartbeat
+(`.moda/guard-seen.json`) when it checks the preflight command that `start` and `resume` run. When
+there is none from the last two minutes, the preflight stops the run (exit 5): the hooks are not
+registered, not trusted, or turned off in the client. Trust them and restart the client. If hooks
+cannot run where you are, start with `allow-no-guard "<reason>"`: the reason is recorded in
+`.moda/no-guard.json`, the final message says the run had no guard, and the read-only role is then
+the only control.
 
 **Read-only guard.** It checks every `aws` command before it runs:
 
@@ -35,23 +43,58 @@ counts that last turn too.
 
 The hook commands use the project folder's absolute path, so the guard keeps checking after the
 agent changes into a subfolder. If you move the project folder, run
-`moda-skill config --harness <client> --hooks` again.
+`moda-skill config --harness <client>` again.
 
 ## Rules once a run has a scope
 
 When a run has a `scope.json`, the guard applies stricter rules:
 
-- Every AWS call must use the run's profile. Environment variables that switch credentials,
-  profile files or the endpoint are rejected, and so are changes to the run profile's
-  `role_arn`, `source_profile` or SSO settings.
+- Every AWS call must use the run's credentials: its profile, or no profile at all on a run with
+  environment credentials. That holds for the `--profile` option of the helpers too. Environment
+  variables that switch credentials, profile files or the endpoint are rejected, and so are
+  changes to the run profile's `role_arn`, `source_profile` or SSO settings.
+- The helpers check the credentials themselves, also when no hook runs: `collect.py`,
+  `supplement.py` and `list_price.py` refuse another profile, a profile on a run with environment
+  credentials, and credentials of another account (`sts get-caller-identity` against
+  `scope.json`) before any other AWS call.
 - AWS commands the agent runs outside the helpers must first be listed in
   `RUN_DIR/agent-commands.json` and approved by `plan_check.py`. It approves only plain read
   commands on the run's profile and regions, and rejects options that change the endpoint or TLS
   checks, print request details or read local files. It also rejects any `ssm send-command` the
   agent writes itself. The guard then allows exactly the approved commands.
-- The agent cannot edit `~/.aws`, the installed skills, the hook settings, or the files that record
-  the run's verified access and decisions (`01-setup/access-check.json`, `scope.json` and the
-  approved command list).
+- The agent cannot edit `~/.aws`, the installed skills, the hook settings, the guard's heartbeat,
+  the AWS files `moda-skill launch` wrote (`.moda/aws`), or the files that record the run's
+  verified access and decisions (`01-setup/access-check.json`, `scope.json` and the approved
+  command list).
+
+## Starting the client with the run's identity only
+
+The guard and the helpers refuse another profile or account when they see one. To keep the other
+AWS profiles on this machine out of the agent's reach as well, start the client with
+`moda-skill launch`:
+
+```bash
+moda-skill launch kiro --profile assessment -- chat --trust-all-tools   # client arguments after --
+moda-skill launch claude --environment                                  # the AWS_* credentials exported in this shell
+```
+
+It writes `.moda/aws/config` with the run's profile only (with its `source_profile` chain and SSO
+session) and an empty `.moda/aws/credentials`, and points the commands the agent runs at them.
+Keys are never copied: a profile whose keys are in `~/.aws/credentials` reads them through
+`credential_process` (`export_credentials.py`), which refuses any profile this launch did not allow and
+lets the AWS CLI (`aws configure export-credentials`) answer for the run's profile; no moda-skill code
+reads or prints a key value.
+Any other profile then fails with "The config profile could not be found". The client keeps your
+own credentials for its model:
+
+| Client | What sees only the run's identity |
+|---|---|
+| Claude Code | The commands it runs (a `CLAUDE_CODE_SHELL_PREFIX` wrapper). On Amazon Bedrock the model keeps your profile. |
+| Codex | The commands it runs (`shell_environment_policy`). Because of the `-c` options Codex notes that it runs without its shared background server. |
+| Kiro CLI | The whole process. Kiro signs in with its own account, not the AWS config. |
+
+`--print` shows the plan without starting the client. The launch is optional: without it the
+guard and the helper checks still apply.
 
 ## A profile that can change the account
 

@@ -30,7 +30,7 @@ Claude Code and Codex importers record the split in `breakdown.by_model` (`{"<mo
 Codex response belongs to the model of the turn it answers (a rollout without per-response records is split only
 when it used one model; otherwise its tokens are listed under `""`, "model not recorded"). An entry without a split
 counts under its own `model_id`. A client writes a turn's usage when the turn ends, so the turn that renders the report
-is missing at that moment; the stop hook (`moda-skill config --hooks`) runs `assessment_report.py refresh-usage
+is missing at that moment; the stop hook (registered by `moda-skill config`) runs `assessment_report.py refresh-usage
 --run-dir RUN_DIR` after the turn, which imports again and rewrites the block in `06-assessment` and in every
 `06-assessment-<language>` copy with that language's glossary terms. Without hooks, `report` re-renders with the
 complete figures.
