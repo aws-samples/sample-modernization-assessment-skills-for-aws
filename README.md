@@ -226,6 +226,7 @@ The helpers only read from AWS. Create one role (for example `ModernizationAsses
 | The run's identity only | The guard and the helpers refuse another profile or account. `moda-skill launch <client> --profile <name>` also hides your other profiles from the agent. |
 | Write check | Stage 1 pauses when the profile can change the account. At the end, `write_audit.py` lists from CloudTrail any change the run's principal made. |
 | Stop gate | Keeps the agent working until the report is complete. |
+| CLI advisory check | `moda-skill doctor` and stage 1 warn when your AWS CLI version has a published security advisory, such as CVE-2026-151629 on Windows ([details](docs/SAFETY.md#aws-cli-security-advisories)). |
 
 The guard does not see AWS tools you add yourself, such as an AWS API MCP server. The read-only role is the control
 that holds in every case. Details: [docs/SAFETY.md](docs/SAFETY.md).

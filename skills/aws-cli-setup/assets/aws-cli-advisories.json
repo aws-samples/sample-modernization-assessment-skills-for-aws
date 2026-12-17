@@ -1,0 +1,21 @@
+{
+  "schema_version": "1.0",
+  "updated": "2026-12-16",
+  "note": "Published security advisories for AWS CLI v2 versions. doctor.py and verify_access.py warn when the local `aws --version` falls in an affected range on an affected platform; a warning never stops a run. Ranges are [from, before). Platforms match the operating system token of `aws --version` (Windows, Darwin, Linux); an empty list means every platform.",
+  "advisories": [
+    {
+      "id": "CVE-2026-151629",
+      "severity": "high",
+      "platforms": ["Windows"],
+      "affected": {"from": "2.36.0", "before": "2.39.1"},
+      "fixed": "2.39.1",
+      "summary": "The `aws update` command on Windows can run a crafted file from the folder it is started in, with the user's privileges.",
+      "toolkit_note": "The assessment never runs `aws update`, and the read-only guard blocks it during a run.",
+      "references": [
+        "https://aws.amazon.com/security/security-bulletins/2026-220-aws/",
+        "https://github.com/aws/aws-cli/security/advisories/GHSA-47cw-3xjw-5wgj",
+        "https://github.com/aws/aws-cli/releases/tag/2.39.1"
+      ]
+    }
+  ]
+}

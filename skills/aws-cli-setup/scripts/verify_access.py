@@ -24,6 +24,21 @@ def checked_arguments(arguments):
     return list(arguments)
 
 
+def cli_advisories(version_line):
+    """Published advisories for this AWS CLI (cli_advisories.py beside this script), as (ids, warning lines).
+    Advisory only: the check never fails the access verification."""
+    try:
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("moda_cli_advisories", Path(__file__).resolve().parent / "cli_advisories.py")
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        found = module.check(version_line)
+        version = module.parse(version_line)[0]
+        return [item["id"] for item in found], [module.warning(item, version) for item in found]
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return [], []
+
+
 def aws_environment(mode):
     env = os.environ.copy()
     for key in list(env):
@@ -154,6 +169,7 @@ def verify(args):
             return dict(result, error_code="aws_cli_v2_required")
         result["cli_version"] = match.group(1)
         result["cli_path"] = executable
+        result["cli_advisories"], result["cli_warnings"] = cli_advisories(version.stdout + version.stderr)
         env = aws_environment(result["auth_mode"])
         argv = ["sts", "get-caller-identity", "--region", args.region, "--output", "json", "--no-cli-pager"]
         if args.profile:
@@ -213,7 +229,8 @@ def main():
             # A rerun after the stage-1 pause or a resume: the recorded check stands; nothing is called again.
             print(json.dumps({"status": previous["status"], "output": str(args.output), "reused": True,
                               "error_code": previous.get("error_code"), "principal_type": previous.get("principal_type"),
-                              "write_capability": (previous.get("write_capability") or {}).get("status")}, ensure_ascii=False))
+                              "write_capability": (previous.get("write_capability") or {}).get("status"),
+                              "cli_warnings": previous.get("cli_warnings") or []}, ensure_ascii=False))
             return 0
     result = verify(args)  # first check, or a retry of a failed one / one that did not name the account
     args.output.parent.mkdir(parents=True, exist_ok=True)
@@ -227,7 +244,8 @@ def main():
     print(json.dumps({"status": result["status"], "output": str(args.output),
                       "error_code": result.get("error_code"),
                       "principal_type": result.get("principal_type"),
-                      "write_capability": (result.get("write_capability") or {}).get("status")}, ensure_ascii=False))
+                      "write_capability": (result.get("write_capability") or {}).get("status"),
+                      "cli_warnings": result.get("cli_warnings") or []}, ensure_ascii=False))
     return 0 if result["status"] == "verified" else 1
 
 

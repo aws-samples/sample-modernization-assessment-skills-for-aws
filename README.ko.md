@@ -227,6 +227,7 @@ effort high로 실행한 결과입니다. 보고서를 영어로 받으면 번�
 | 실행의 자격 증명만 사용 | 가드와 헬퍼가 다른 프로필이나 계정을 거부합니다. `moda-skill launch <client> --profile <name>`으로 시작하면 다른 프로필이 에이전트에 보이지도 않습니다. |
 | 쓰기 권한 확인 | 프로필에 계정 변경 권한이 있으면 1단계에서 멈춥니다. 마지막에는 `write_audit.py`가 CloudTrail에서 실행 주체가 만든 변경을 나열합니다. |
 | 진행 확인 훅(stop gate) | 보고서가 완성될 때까지 에이전트가 작업을 이어가게 합니다. |
+| CLI 보안 권고 확인 | 사용하는 AWS CLI 버전에 공개된 보안 권고(예: Windows의 CVE-2026-151629)가 있으면 `moda-skill doctor`와 1단계에서 경고합니다([자세히](docs/SAFETY.ko.md#aws-cli-보안-권고)). |
 
 직접 추가한 AWS 도구(예: AWS API MCP 서버)는 가드가 보지 못합니다. 어떤 경우에도 지켜지는 통제는 읽기 전용 역할입니다.
 자세한 내용: [docs/SAFETY.ko.md](docs/SAFETY.ko.md).
