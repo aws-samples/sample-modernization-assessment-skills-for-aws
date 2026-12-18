@@ -81,21 +81,26 @@
     {
       "name": "aws-cli-setup",
       "source": "skills/aws-cli-setup",
-      "digest": "b72f1b6f82e894423a330da5ade61248d8786707495e6de822bab9a899fc7c60",
+      "digest": "4f0e1e6682046fa0414458bd88d74129b9a806f588ce3ad954ad980ef29a5146",
       "stamp": {
         "package": "moda-skills",
-        "sha256": "b72f1b6f82e894423a330da5ade61248d8786707495e6de822bab9a899fc7c60"
+        "sha256": "4f0e1e6682046fa0414458bd88d74129b9a806f588ce3ad954ad980ef29a5146"
       },
       "files": [
         {
           "path": "SKILL.md",
-          "bytes": 7994,
-          "sha256": "17acfd2d4caa92abe6fc630ab7e0aac5079ae8b2435689de00f6a95ad95676af"
+          "bytes": 8383,
+          "sha256": "c7acb757c4fd65b3bda051f2c04df8a42de08af79498aaf8d71f09e1a125b4a4"
         },
         {
           "path": "agents/openai.yaml",
           "bytes": 241,
           "sha256": "db42abbe590aff381e61921319b290b9e26a7f310a39fd8c04dcf20c2312f9bd"
+        },
+        {
+          "path": "assets/aws-cli-advisories.json",
+          "bytes": 1134,
+          "sha256": "fe39eac416e8cb21ce566e511fca92405bff636002fe3b1e242aa71bbdb6acc5"
         },
         {
           "path": "references/install-and-auth.md",
@@ -106,6 +111,11 @@
           "path": "references/scope-interview.md",
           "bytes": 10785,
           "sha256": "757e48e00390ee881b20280d955bdbd47887062a90208bf5a9ee99ad615dff0c"
+        },
+        {
+          "path": "scripts/cli_advisories.py",
+          "bytes": 3208,
+          "sha256": "0b541b725e20c18ef2d02809fe2fd846ecb23846e957d048ee5c4ef3add67581"
         },
         {
           "path": "scripts/run_identity.py",
@@ -124,18 +134,18 @@
         },
         {
           "path": "scripts/verify_access.py",
-          "bytes": 12297,
-          "sha256": "06d828046e9828c05e7d9ce0ac31b02bfb6a24b66df62070c63b8fbd35a5e3b0"
+          "bytes": 13320,
+          "sha256": "1632a40d3fe67a8d97ad7a310b4a3e9ed1e2af95f0063f71ca7d3c08908f4446"
         }
       ]
     },
     {
       "name": "aws-mcp-setup",
       "source": "skills/aws-mcp-setup",
-      "digest": "09ef4e326637e6b2d0d3a3d8e47f5f3a3610e963459afa40bb9a2ed57ac03373",
+      "digest": "d9acb23d452d0096fdb2be3bae494aae47fc84af4597f283b01f21d887443d7b",
       "stamp": {
         "package": "moda-skills",
-        "sha256": "09ef4e326637e6b2d0d3a3d8e47f5f3a3610e963459afa40bb9a2ed57ac03373"
+        "sha256": "d9acb23d452d0096fdb2be3bae494aae47fc84af4597f283b01f21d887443d7b"
       },
       "files": [
         {
@@ -180,8 +190,8 @@
         },
         {
           "path": "scripts/doctor.py",
-          "bytes": 11240,
-          "sha256": "35a963844806d661070b7728d831fae2939614e3d96b145e9246d10e9581b2cd"
+          "bytes": 12496,
+          "sha256": "b661f4fbdf0039c2d1175f04ed6282ab715cc1160b26f601a90b8131c5351e23"
         },
         {
           "path": "scripts/localize_artifacts.py",
@@ -551,10 +561,10 @@
     {
       "name": "moda-skill",
       "source": "skills/moda-skill",
-      "digest": "df1ca765ac7b2d2113ef9370b75040f3cdec18597f62db89f7808019299a1231",
+      "digest": "3d2f128ef286a7440d9ed65c0d75204111443e437d2f3d31bc321299a692281a",
       "stamp": {
         "package": "moda-skills",
-        "sha256": "df1ca765ac7b2d2113ef9370b75040f3cdec18597f62db89f7808019299a1231"
+        "sha256": "3d2f128ef286a7440d9ed65c0d75204111443e437d2f3d31bc321299a692281a"
       },
       "files": [
         {
@@ -564,8 +574,8 @@
         },
         {
           "path": "SKILL.template.md",
-          "bytes": 14582,
-          "sha256": "39faadbab886a31031a78297e8a54c4d423fd917b413160314912fc104fc16b2"
+          "bytes": 14710,
+          "sha256": "ab08ddee2d3ca397f5aa918e42fffe0aa1dd32e8570be593da6ab93a4563bc47"
         },
         {
           "path": "agents/openai.yaml",
@@ -584,8 +594,8 @@
         },
         {
           "path": "scripts/hook.py",
-          "bytes": 50654,
-          "sha256": "2b0a23649ec31b4b0adbcf8a16bd206a436f58d128554e655f5954fc486584c3"
+          "bytes": 51068,
+          "sha256": "5d8ca65e0805c7274157d91f4e34d2d41517e6813cceef9276fd992da2f345c6"
         },
         {
           "path": "scripts/moda.py",

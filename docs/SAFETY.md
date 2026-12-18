@@ -33,6 +33,7 @@ the only control.
   uses; during a run only `inspect_host.py` sends it, with its fixed probe.
 - During a run it refuses `kubectl`, `helm` and `eksctl` run by the agent, the Kubernetes export
   script, and reads of `~/.kube`.
+- It refuses `aws update`, which changes the AWS CLI installation rather than calling AWS.
 - In Kiro CLI it also checks the built-in `use_aws` tool.
 
 The guard does not see AWS tools that you add yourself, such as an AWS API MCP server.
@@ -124,6 +125,17 @@ read-only calls.
    made it, because other work done with the same principal during the run (a deployment from
    another session, for example) appears too. CloudTrail can take up to 15 minutes to show an
    event, and data events are not included.
+
+## AWS CLI security advisories
+
+`moda-skill doctor` and stage 1 compare the local `aws --version` with the published advisories in
+[aws-cli-advisories.json](../skills/aws-cli-setup/assets/aws-cli-advisories.json). When your version and platform
+are affected, they show a warning with the advisory ID and the fixed version, and the run continues. Upgrade the AWS
+CLI yourself when convenient; the agent does not install software during a run.
+
+| Advisory | Affected | Fixed in | What it means for the assessment |
+|---|---|---|---|
+| CVE-2026-151629 | AWS CLI v2 2.36.0 to 2.39.0 on Windows: `aws update` can run a crafted file from the folder it is started in | 2.39.1 | The assessment never runs `aws update`, and the guard refuses it |
 
 ## What is never stored
 

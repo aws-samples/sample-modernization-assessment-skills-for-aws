@@ -25,7 +25,7 @@ Stage **0 of 5**. The usual way in is the installer: `install.sh` then `moda-ski
    ```bash
    python3 "$SOURCE_ROOT/skills/aws-mcp-setup/scripts/doctor.py" --targets <client> --scope user --probe-mcp --output /tmp/moda-doctor/before.json
    ```
-   Tell the user the result in two or three lines (what is already in place, what you will install). If everything is ready and the MCP probe connected, say so and stop: nothing to do.
+   Tell the user the result in two or three lines (what is already in place, what you will install). If everything is ready and the MCP probe connected, say so and stop: nothing to do. `warnings` (a security advisory for the local AWS CLI) are for the user: show each in one line, do not upgrade the CLI yourself, and do not treat it as missing.
 2. **Fix each `next_actions` item** with the workflow sections below (skills → MCP → companions). When a step fails, do not stop at the error: read it, name the cause, apply the fix from [Troubleshooting](#troubleshooting), and retry once. If the retry fails, continue with the remaining items and report that item as incomplete with the exact error text.
 3. **Verify.** Run `doctor.py` again to a new output path. It must report `local_prerequisites_ready` and `mcp: connected` (or `mcp: not_tested` if the user skipped MCP).
 4. **Report** with the readiness table (bottom of this file). Then say the one thing the user must do: reload the client so the new skills are discovered (`/quit` and start again in Kiro; new session in Claude Code and Codex), and that the next prompt can simply be "start the assessment" / "평가 시작해".

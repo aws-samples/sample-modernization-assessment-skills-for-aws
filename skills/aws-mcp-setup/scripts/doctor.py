@@ -130,6 +130,25 @@ def inspect_binary(name):
         return {"status": "failed"}
 
 
+def cli_advisories(version_line):
+    """Published advisories that apply to the local AWS CLI (aws-cli-setup/scripts/cli_advisories.py), as
+    (advisories, warning lines). Advisory only: a match never changes the binary's status or the readiness result.
+    Without the sibling skill nothing is checked."""
+    module_path = Path(__file__).resolve().parents[2] / "aws-cli-setup" / "scripts" / "cli_advisories.py"
+    if not version_line or not module_path.is_file():
+        return [], []
+    try:
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("moda_cli_advisories", module_path)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        found = module.check(version_line)
+        version = module.parse(version_line)[0]
+        return found, [module.warning(item, version) for item in found]
+    except (OSError, ValueError, KeyError, TypeError):
+        return [], []
+
+
 def main(argv=None):
     """Command line entry point; the moda-skill CLI calls it in-process with an explicit argv."""
     parser = argparse.ArgumentParser(description=__doc__)
@@ -140,6 +159,9 @@ def main(argv=None):
     binaries = {name: inspect_binary(name) for name in ("aws", "git", "node", "d2")}
     if binaries["aws"].get("version") and not binaries["aws"]["version"].startswith("aws-cli/2."):
         binaries["aws"]["status"] = "wrong_version"
+    advisories, warnings = cli_advisories(binaries["aws"].get("version"))
+    if advisories:
+        binaries["aws"]["advisories"] = [item["id"] for item in advisories]
     if binaries["node"].get("version"):
         try:
             if int(binaries["node"]["version"].lstrip("v").split(".")[0]) < 18:
@@ -204,10 +226,11 @@ def main(argv=None):
         actions.append("MCP probe: " + result["mcp"]["hint"] if result["mcp"].get("hint")
                        else "MCP endpoint unreachable: check outbound network/proxy to knowledge-mcp.global.api.aws")
     result["next_actions"] = actions
+    result["warnings"] = warnings  # tell the person; never a reason to stop or to upgrade software yourself
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(json.dumps(result, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     print(json.dumps({"status": result["status"], "mcp": result["mcp"]["status"],
-                      "next_actions": actions, "output": str(args.output)}, ensure_ascii=False))
+                      "next_actions": actions, "warnings": warnings, "output": str(args.output)}, ensure_ascii=False))
     return 0 if local_ready and (not args.probe_mcp or result["mcp"]["status"] == "connected") else 1
 
 

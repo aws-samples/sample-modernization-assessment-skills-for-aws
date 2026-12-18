@@ -401,9 +401,16 @@ def option_value(arguments, name):
     return None
 
 
+# AWS CLI commands that change the CLI installation itself rather than call AWS: `aws update` replaces the local
+# binaries (and on Windows 2.36.0 to 2.39.0 could run a file from the working folder, CVE-2026-151629).
+CLI_SELF_COMMANDS = {"update"}
+
+
 def judge(service, operation, arguments=()):
     """None when allowed, else the reason the call is blocked."""
     arguments = list(arguments)
+    if service in CLI_SELF_COMMANDS:
+        return f"aws {service} changes the AWS CLI installation, not an AWS call; the person upgrades the CLI outside the run"
     if service in ALLOW_SERVICES:
         return None
     if service == "configure":

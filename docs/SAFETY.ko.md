@@ -28,6 +28,7 @@
 - `ssm send-command`는 호스트 점검에 쓰는 `AWS-RunShellScript` 문서일 때만 허용합니다. 평가 중에는 `inspect_host.py`만
   고정 프로브로 이 명령을 보냅니다.
 - 평가 중에는 에이전트가 실행하는 `kubectl`, `helm`, `eksctl`, Kubernetes 내보내기 스크립트, `~/.kube` 읽기를 거부합니다.
+- AWS 호출이 아니라 AWS CLI 설치를 바꾸는 `aws update`를 거부합니다.
 - Kiro CLI에서는 내장 도구인 `use_aws`도 검사합니다.
 
 직접 추가한 AWS 도구(예: AWS API MCP 서버)는 가드가 보지 못합니다.
@@ -104,6 +105,17 @@ moda-skill launch claude --environment                                  # 이 �
    방법과 작성 정보"에 변경 없음, 확인된 변경, 조회하지 못한 리전 중 하나로 표시됩니다. 같은 주체로 한 다른 작업(예: 다른
    세션의 배포)도 함께 나타나기 때문에, 변경마다 그 호출을 만든 도구를 표시합니다. CloudTrail에 이벤트가 나타나기까지
    최대 15분이 걸릴 수 있고, 데이터 이벤트는 포함되지 않습니다.
+
+## AWS CLI 보안 권고
+
+`moda-skill doctor`와 1단계는 로컬 `aws --version`을
+[aws-cli-advisories.json](../skills/aws-cli-setup/assets/aws-cli-advisories.json)에 정리한 공개 보안 권고와 비교합니다.
+사용하는 버전과 플랫폼이 해당하면 권고 ID와 수정 버전을 경고로 보여 주고, 평가는 계속 진행합니다. AWS CLI 업그레이드는
+편할 때 직접 해 주세요. 에이전트는 실행 중에 소프트웨어를 설치하지 않습니다.
+
+| 권고 | 영향 범위 | 수정 버전 | 평가에 미치는 영향 |
+|---|---|---|---|
+| CVE-2026-151629 | Windows의 AWS CLI v2 2.36.0~2.39.0: `aws update`가 실행한 폴더의 조작된 파일을 실행할 수 있음 | 2.39.1 | 평가는 `aws update`를 실행하지 않으며, 가드가 이 명령을 거부함 |
 
 ## 저장하지 않는 것
 
