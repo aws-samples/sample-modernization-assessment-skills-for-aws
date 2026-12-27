@@ -61,19 +61,22 @@ def kubernetes_problems(ki, hi):
 
 
 def agentic_readiness_problems(ar):
-    """The optional agentic readiness (ARA) record, start option `ara <path>[,<path>...]`: local repository checkouts the
-    ARA definition reads, and the person's consent to source reading (ARA cites file and line evidence)."""
+    """The optional agentic readiness (ARA) record, start option `ara [<path>,...]`: the 43 ARA questions are answered from
+    the account; `consented` is the person's agreement to source reading (local checkouts in `repositories` and the
+    workload's CodeCommit repositories), which ARA cites by file and line. Without consent only the account is used."""
     if not isinstance(ar, dict):
         return ["agentic_readiness must be an object"]
     problems = []
     if ar.get("enabled") is not True:
         problems.append("agentic_readiness.enabled must be true when the record is present")
-    if ar.get("consented") is not True:
-        problems.append("agentic_readiness.consented must be true: ask the source-reading question of the scope interview first")
-    repos = ar.get("repositories")
-    if not isinstance(repos, list) or not repos:
-        problems.append("agentic_readiness.repositories must list at least one repository")
+    if not isinstance(ar.get("consented"), bool):
+        problems.append("agentic_readiness.consented must be boolean (the answer to the source-reading question)")
+    repos = ar.get("repositories", [])
+    if not isinstance(repos, list):
+        problems.append("agentic_readiness.repositories must be a list")
         repos = []
+    if repos and ar.get("consented") is not True:
+        problems.append("agentic_readiness.consented must be true to read the named checkouts: ask the source-reading question of the scope interview first")
     names = [r.get("name") for r in repos if isinstance(r, dict)]
     for repo in repos:
         if not isinstance(repo, dict) or not ARA_NAME.match(str(repo.get("name", ""))):
@@ -207,8 +210,9 @@ def build(args):
         if args.kubernetes_include_namespace:
             record["include_namespaces"] = list(dict.fromkeys(args.kubernetes_include_namespace))
         doc["kubernetes_inspection"] = record
-    if getattr(args, "ara_repo", None):
-        # Start option `ara <path>[,<path>...]`: the ARA definition reads these checkouts after the person agreed to it.
+    if getattr(args, "ara", False) or getattr(args, "ara_repo", None):
+        # Start option `ara [<path>,...]`: ARA from the account, plus the source of these checkouts and of the workload's
+        # CodeCommit repositories when the person agreed to source reading.
         record = {"enabled": True, "consented": bool(args.ara_consented), "repositories": ara_repositories(args.ara_repo)}
         if args.ara_consented:
             record["consented_at"] = datetime.now(timezone.utc).isoformat()
@@ -243,12 +247,13 @@ def main():
                    help="the person confirmed the Kubernetes inspection (for host mode: that the host's kubectl access is used read-only)")
     w.add_argument("--kubernetes-include-namespace", action="append", metavar="NAMESPACE",
                    help="also judge an add-on namespace that is skipped by default (repeatable)")
+    w.add_argument("--ara", action="store_true", help="start option `ara`: agentic readiness of the workload from the account (and repositories)")
     w.add_argument("--ara-repo", action="append", metavar="PATH[=REPO_TYPE]",
                    help="start option `ara <path>`: a local repository checkout for the agentic readiness analysis (repeatable); "
                         "optional =application|infrastructure-only|deployment-config|monorepo|library")
     w.add_argument("--ara-agent-scope", choices=ARA_AGENT_SCOPES, help="start option `ara-scope`: the agent access level ARA assumes; inferred when absent")
     w.add_argument("--ara-consented", action="store_true",
-                   help="the person agreed in the scope interview that ARA reads the source of these repositories")
+                   help="the person agreed in the scope interview that ARA reads source: the named checkouts and the workload's CodeCommit repositories")
     w.add_argument("--language", default="en", help="report language; English unless the person gave lang <tag> (for example lang ko)")
     auth = w.add_mutually_exclusive_group(required=True)
     auth.add_argument("--profile")
@@ -278,8 +283,8 @@ def main():
         path = value.rpartition("=")[0] if value.rsplit("=", 1)[-1] in ARA_REPO_TYPES else value
         if not Path(path).expanduser().is_dir():
             parser.error(f"--ara-repo {path} is not a directory; give the path of a local checkout of the repository")
-    if (args.ara_agent_scope or args.ara_consented) and not args.ara_repo:
-        parser.error("--ara-agent-scope and --ara-consented need --ara-repo")
+    if (args.ara_agent_scope or args.ara_consented) and not (args.ara or args.ara_repo):
+        parser.error("--ara-agent-scope and --ara-consented need --ara or --ara-repo")
     if args.kubernetes_include_namespace and not (args.kubernetes_import or args.kubernetes_host):
         parser.error("--kubernetes-include-namespace needs --kubernetes-import or --kubernetes-host")
     doc = build(args)
@@ -294,7 +299,8 @@ def main():
     if doc.get("kubernetes_inspection"):
         summary["kubernetes_inspection"] = doc["kubernetes_inspection"]["mode"]
     if doc.get("agentic_readiness"):
-        summary["agentic_readiness"] = [r["name"] for r in doc["agentic_readiness"]["repositories"]]
+        summary["agentic_readiness"] = {"repositories": [r["name"] for r in doc["agentic_readiness"]["repositories"]],
+                                        "source_reading": doc["agentic_readiness"]["consented"]}
     print(json.dumps(summary, ensure_ascii=False))
     return 0
 

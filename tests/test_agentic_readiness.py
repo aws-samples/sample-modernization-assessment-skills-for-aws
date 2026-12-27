@@ -1,5 +1,5 @@
 """Optional agentic readiness (ARA) stage: vendored definitions, scope record, schema check, redaction, account
-corroboration, the report page and the stage row in moda.py status (offline fixtures, no AWS)."""
+account evaluation, the report page and the stage row in moda.py status (offline fixtures, no AWS)."""
 import copy
 import hashlib
 import importlib.util
@@ -21,6 +21,7 @@ REVIEW = ROOT / "skills/aws-architecture-review/scripts/review.py"
 RECOMMEND = ROOT / "skills/aws-modernization-pathway/scripts/recommend.py"
 REPORT = ROOT / "skills/aws-modernization-pathway/scripts/assessment_report.py"
 MODA = ROOT / "skills/moda-skill/scripts/moda.py"
+FETCH = ROOT / "skills/aws-agentic-readiness/scripts/fetch_sources.py"
 
 
 def load(name, path):
@@ -90,7 +91,7 @@ def write_bundle(folder, name, doc, secret=None):
 
 
 def account_fixture(run):
-    """03-as-is-enriched and 04-review/findings.json with the checks the corroboration reads."""
+    """03-as-is-enriched and 04-review/findings.json with the checks the account evaluation reads."""
     root = run / "03-as-is-enriched"
     (root / "raw").mkdir(parents=True)
     acl = {"WebACL": {"Name": "edge", "Rules": [{"Name": "rate", "Statement": {"RateBasedStatement": {"Limit": 1000, "AggregateKeyType": "IP"}}}]}}
@@ -112,7 +113,7 @@ def account_fixture(run):
                 "weight": 2, "evidence_ids": evidence, "observation": f"{rule} {status}", "recommendation": "r", "source_urls": []}
     checks = [check(1, "CLOUDTRAIL_LOGGING", "PASS", ["e0003"]), check(2, "SEC_WAF", "PASS", ["e0002"]),
               check(3, "ALARM_COVERAGE", "WARN", ["e0004"]), check(4, "IAC_COVERAGE", "PASS", ["e0001"]),
-              check(5, "SECRET_ROTATION", "UNKNOWN", [])]
+              check(5, "SECRET_ROTATION", "UNKNOWN", []), check(6, "EBS_ENCRYPTION", "PASS", ["e0001"])]
     (run / "04-review").mkdir(parents=True)
     (run / "04-review/findings.json").write_text(json.dumps({"run_id": "fixture", "account_id": "111111111111", "checks": checks}))
 
@@ -222,22 +223,58 @@ class RedactionTests(unittest.TestCase):
 
 
 class StageTests(unittest.TestCase):
-    def build(self, root, repos=("orders-api", "infra")):
+    def build(self, root, repos=("orders-api", "infra"), consent=True):
         run = root / "artifacts/shop/20261227T000000Z"
         run.mkdir(parents=True)
         checkouts = []
         for name in repos:
             (root / "src" / name).mkdir(parents=True)
             checkouts += ["--ara-repo", str(root / "src" / name)]
-        refused = run_python(*scope_args(run, *checkouts), capture_output=True, text=True)
-        self.assertEqual(refused.returncode, 1)
-        self.assertIn("consented must be true", refused.stderr)
-        written = run_python(*scope_args(run, *checkouts, "--ara-consented"), capture_output=True, text=True)
+        if repos:
+            refused = run_python(*scope_args(run, *checkouts), capture_output=True, text=True)
+            self.assertEqual(refused.returncode, 1)
+            self.assertIn("consented must be true", refused.stderr)
+        written = run_python(*scope_args(run, "--ara", *checkouts, *(["--ara-consented"] if consent else [])), capture_output=True, text=True)
         self.assertEqual(written.returncode, 0, written.stderr)
         account_fixture(run)
         return run
 
-    def test_plan_finish_corroborate_and_report(self):
+    def test_account_only_run_answers_what_the_account_can_and_names_the_rest(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            run = self.build(Path(temporary), repos=(), consent=False)
+            self.assertEqual(run_python(str(ARA), "plan", "--run-dir", str(run), capture_output=True, text=True).returncode, 0)
+            done = run_python(str(ARA), "finish", "--run-dir", str(run), capture_output=True, text=True)
+            self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+            summary = json.loads((run / "04-agentic-readiness/agentic-readiness.json").read_text())
+            rows = {r["question_id"]: r for r in summary["questions"]}
+            self.assertEqual(rows["AUTH-Q6"]["outcome"], "pass")  # CloudTrail logging passes, nothing else judged
+            self.assertEqual(rows["STATE-Q5"]["outcome"], "pass")  # web ACL with a rate-based rule
+            self.assertIn("e0002", rows["STATE-Q5"]["account"]["evidence_ids"])
+            self.assertEqual(rows["OBS-Q1"]["outcome"], "pass")  # Lambda tracing Active
+            self.assertEqual(rows["OBS-Q2"]["outcome"], "finding")  # alarm coverage warns
+            self.assertEqual(rows["API-Q4"]["outcome"], "needs_repository")
+            w = summary["workload"]
+            self.assertTrue(w["lower_bound"])
+            self.assertIn("API-Q4", w["coverage"]["needs_repository"])
+            self.assertEqual(w["agent_scope"], "read-only")  # no repository, no scope given: the definition's default
+            report = Path(run / w["reports"]["json"])
+            doc = json.loads(report.read_text())
+            errors, _ = ara.check_report(doc)
+            self.assertEqual(errors, [])
+            f = next(x for x in doc["findings"] if x["question_id"] == "OBS-Q2")
+            self.assertEqual(f["ara_metadata"]["native_severity"], "RISK-QUALITY")
+            self.assertEqual(f["evidence"]["evidence_ids"], ["e0004"])
+            self.assertEqual(f["ara_metadata"]["evidence_sources"][0]["evidence_level"], "configuration")
+            self.assertEqual(next(e for e in doc["evaluations"] if e["question_id"] == "API-Q4")["status"], "not_evaluated_source")
+            self.assertIn("repository is needed", (report.parent / f"{w['name']}-ara-report.html").read_text())
+            # The extension status is only accepted in an account-mode report.
+            plain = copy.deepcopy(doc); plain["metadata"]["evidence_mode"] = None
+            self.assertIn("status must be one of", " ".join(ara.check_report(plain)[0]))
+            fetch = run_python(str(FETCH), "--run-dir", str(run), "--profile", "assessment", capture_output=True, text=True)
+            self.assertEqual(fetch.returncode, 1)
+            self.assertIn("did not agree to source reading", fetch.stderr)
+
+    def test_repositories_and_account_combine_and_feed_the_report(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             run = self.build(root)
@@ -245,26 +282,26 @@ class StageTests(unittest.TestCase):
             self.assertEqual(planned.returncode, 0, planned.stderr)
             plan = json.loads((run / "04-agentic-readiness/plan.json").read_text())
             self.assertEqual([r["name"] for r in plan["repositories"]], ["orders-api", "infra"])
-            self.assertEqual(plan["portfolio"]["portfolio_name"], "shop")
+            self.assertEqual(plan["workload_report"]["name"], "shop")
             self.assertIn('context: "Repository of the AWS workload shop', plan["repositories"][0]["additional_plan_context"])
-            # ARA output, as the sub-agents would write it: one repository leaves a secret in a cited snippet.
             orders = ara_report("orders-api", {"API-Q4": "BLOCKER", "AUTH-Q1": "BLOCKER", "AUTH-Q6": "BLOCKER", "STATE-Q5": "RISK-SAFETY",
                                                "OBS-Q1": "RISK-QUALITY"}, passes={"OBS-Q2", "ENG-Q1"})
-            infra = ara_report("infra", {"ENG-Q2": "RISK-QUALITY"}, passes={"ENG-Q1"})
+            infra = ara_report("infra", {"ENG-Q2": "RISK-QUALITY", "ENG-Q5": "RISK-QUALITY"}, passes={"ENG-Q1"})
             write_bundle(Path(plan["repositories"][0]["output_dir"]), "orders-api", orders, secret="hunter2-prod")
             write_bundle(Path(plan["repositories"][1]["output_dir"]), "infra", infra)
             failed = run_python(str(ARA), "finish", "--run-dir", str(run), capture_output=True, text=True)
             self.assertEqual(failed.returncode, 1)
-            self.assertIn("missing artifact shop-portfolio-ara-report.json", failed.stdout)
+            self.assertIn("missing artifact shop-repositories-portfolio-ara-report.json", failed.stdout)
             portfolio = Path(plan["portfolio"]["output_dir"])
             portfolio.mkdir(parents=True)
             pdoc = {k: {} for k in ara.PORTFOLIO_TOP_LEVEL}
             pdoc.update(analysis_type="portfolio-ara", repositories=[{"repo_name": "orders-api"}, {"repo_name": "infra"}],
                         cross_cutting_findings=[{"question_id": "ENG-Q2"}], findings=[], recommended_actions=[], portfolio_level_findings=[])
-            (portfolio / "shop-portfolio-ara-report.json").write_text(json.dumps(pdoc))
-            (portfolio / "shop-portfolio-ara-report.md").write_text("# shop\n")
-            (portfolio / "shop-portfolio-ara-report.html").write_text("<html></html>")
-            (portfolio / "shop-portfolio-ara-report.metadata.json").write_text(json.dumps(
+            name = plan["portfolio"]["portfolio_name"]
+            (portfolio / f"{name}-portfolio-ara-report.json").write_text(json.dumps(pdoc))
+            (portfolio / f"{name}-portfolio-ara-report.md").write_text("# shop\n")
+            (portfolio / f"{name}-portfolio-ara-report.html").write_text("<html></html>")
+            (portfolio / f"{name}-portfolio-ara-report.metadata.json").write_text(json.dumps(
                 {"analysis_type": "portfolio-ara", "analysis_date": "2026-12-27", "td_version": "portfolio-agentic-readiness", "portfolio_name_source": "supplied"}))
             done = run_python(str(ARA), "finish", "--run-dir", str(run), capture_output=True, text=True)
             self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
@@ -272,30 +309,33 @@ class StageTests(unittest.TestCase):
             for path in stage.rglob("*-ara-report.*"):
                 self.assertNotIn("hunter2-prod", path.read_text(), path.name)
             self.assertGreaterEqual(json.loads((stage / "redactions.json").read_text())["total"], 2)
-            json.loads((Path(plan["repositories"][0]["output_dir"]) / "orders-api-ara-report.json").read_text())  # still valid JSON
             summary = json.loads((stage / "agentic-readiness.json").read_text())
-            self.assertEqual(summary["schema_check"], "pass")
-            self.assertEqual(summary["repositories"][0]["tier"], "Not Agent-Integrable")
-            self.assertEqual([b["question_id"] for b in summary["repositories"][0]["blockers"]], ["API-Q4", "AUTH-Q1", "AUTH-Q6"])
-            rows = {(r["repository"], r["question_id"]): r for r in summary["corroboration"]}
-            self.assertEqual(rows[("orders-api", "AUTH-Q6")]["result"], "resolved by account")  # CloudTrail logging passes
-            self.assertEqual(rows[("orders-api", "STATE-Q5")]["result"], "resolved by account")  # web ACL with a rate-based rule
-            self.assertIn("e0002", rows[("orders-api", "STATE-Q5")]["account"]["evidence_ids"])
-            self.assertEqual(rows[("orders-api", "OBS-Q1")]["result"], "resolved by account")  # Lambda tracing Active
-            self.assertEqual(rows[("orders-api", "OBS-Q2")]["result"], "conflicts")  # declared in code, alarm coverage warns
-            self.assertEqual(rows[("orders-api", "ENG-Q1")]["result"], "confirmed")
-            self.assertEqual(rows[("orders-api", "AUTH-Q5")]["result"], "not checkable")  # rotation UNKNOWN, ARA N/A
-            self.assertEqual(rows[("infra", "AUTH-Q6")]["result"], "not checkable")  # N/A in the repository
-            for row in summary["corroboration"]:
-                self.assertEqual((row["repository_evidence_level"], row["account_evidence_level"]), ("source_declared", "configuration"))
-                self.assertIn(row["result"], ara.RESULTS)
-            self.assertEqual(json.loads(orders and (Path(plan["repositories"][0]["output_dir"]) / "orders-api-ara-report.json").read_text())["classification"]["tier"],
-                             "Not Agent-Integrable", "the ARA verdict is never changed")
+            rows = {r["question_id"]: r for r in summary["questions"]}
+            self.assertEqual((rows["AUTH-Q6"]["outcome"], rows["AUTH-Q6"]["native_severity"]), ("finding", "BLOCKER"))  # the code gap stands
+            self.assertEqual(rows["STATE-Q5"]["outcome"], "pass")  # rate limit at the edge is enough
+            self.assertTrue(rows["STATE-Q5"]["resolved_by_account"])
+            self.assertEqual(rows["OBS-Q2"]["outcome"], "finding")  # declared in code, alarm coverage warns in the account
+            self.assertEqual(rows["ENG-Q1"]["outcome"], "pass")
+            self.assertEqual(rows["API-Q4"]["outcome"], "finding")  # source only, from the repository
+            # Encryption lives in the account: a repository without that IaC reports a gap, the account shows it on.
+            self.assertEqual(rows["ENG-Q5"]["outcome"], "pass")
+            self.assertTrue(rows["ENG-Q5"]["resolved_by_account"])
+            self.assertIn("ENG-Q5", summary["resolved_by_account"])
+            w = summary["workload"]
+            self.assertEqual(w["agent_scope"], "write-enabled")  # inferred from the repositories
+            self.assertEqual([b["question_id"] for b in w["blockers"]], ["API-Q4", "AUTH-Q1", "AUTH-Q6"])
+            self.assertEqual(w["tier"], "Not Agent-Integrable")
+            doc = json.loads((run / w["reports"]["json"]).read_text())
+            self.assertEqual(ara.check_report(doc)[0], [])
+            auth6 = next(f for f in doc["findings"] if f["question_id"] == "AUTH-Q6")
+            self.assertEqual(auth6["evidence"]["file"], "orders-api/src/app.py")
+            self.assertEqual({s["source"] for s in auth6["ara_metadata"]["evidence_sources"]}, {"account", "repository:orders-api", "repository:infra"})
+            self.assertEqual(json.loads((Path(plan["repositories"][0]["output_dir"]) / "orders-api-ara-report.json").read_text())["classification"]["tier"],
+                             "Not Agent-Integrable", "the repository verdict is never changed")
             self.report(run)
 
     def report(self, run):
-        """The unified report adds an agent-readiness page with tiers, BLOCKERs, the corroboration table and links."""
-        sys.path.insert(0, str(ROOT / "tests"))
+        """The unified report adds an agent-readiness page with the tier, coverage, BLOCKERs, evidence per question and links."""
         from test_workflow import fixture
         fixture(run / "03-as-is")
         review = run_python(str(REVIEW), "--as-is", str(run / "03-as-is"), "--output", str(run / "04-review-base"), capture_output=True, text=True)
@@ -322,7 +362,8 @@ class StageTests(unittest.TestCase):
         self.assertEqual(re.findall(r'<section class="page" id="([^"]+)"', html), ["p-summary", "p-asis", "p-pillars", "p-modern", "p-agents", "p-appendix"])
         self.assertIn("5 · </span>Agent readiness", html)
         self.assertIn("Not Agent-Integrable", html)
-        self.assertIn("resolved by account", html); self.assertIn("conflicts", html)
+        self.assertIn("resolved by account", html)
+        self.assertIn("Evidence per question", html)
         for href in re.findall(r'href="(\.\./04-agentic-readiness/[^"]+)"', html):
             self.assertTrue((run / "06-assessment" / href).resolve().is_file(), href)
         self.assertIn('href="#ev-e0002"', html)
@@ -332,13 +373,21 @@ class StageTests(unittest.TestCase):
         self.assertIn("## 5. Agent readiness", md)
         summary = json.loads((run / "06-assessment/assessment-summary.json").read_text())
         self.assertIn("p-agents", summary["sections"])
-        self.assertEqual(summary["agentic_readiness"]["repositories"][0]["blockers"], ["API-Q4", "AUTH-Q1", "AUTH-Q6"])
-        # Without the stage output the report says so and stays a draft.
+        self.assertEqual(summary["agentic_readiness"]["blockers"], ["API-Q4", "AUTH-Q1", "AUTH-Q6"])
         stage.unlink()
         pending = run_python(str(REPORT), "--run-dir", str(run), "--workload", "shop", "--output", str(run / "06-pending"), capture_output=True, text=True)
         self.assertEqual(pending.returncode, 0, pending.stderr)
         self.assertIn("has not finished", (run / "06-pending/assessment.html").read_text())
         self.assertEqual(json.loads((run / "06-pending/assessment-summary.json").read_text())["agentic_readiness"], "pending")
+
+    def test_account_questions_cover_the_question_bank_and_name_real_rules(self):
+        spec = json.loads((ROOT / "skills/aws-agentic-readiness/assets/account-questions.json").read_text())["questions"]
+        self.assertEqual(set(spec), set(ara.question_bank()))
+        source = "\n".join(p.read_text() for p in (ROOT / "skills/aws-architecture-review/scripts").glob("*.py"))
+        for qid, s in spec.items():
+            self.assertIn(s["basis"], ("account", "account+source", "source"), qid)
+            for rule in s.get("rules") or []:
+                self.assertRegex(source, rf'"{rule}"', f"{qid}: {rule} is not a review rule")
 
     def test_status_lists_the_stage_only_when_the_scope_turned_it_on(self):
         with tempfile.TemporaryDirectory() as temporary:

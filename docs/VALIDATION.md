@@ -273,6 +273,10 @@ Readiness Analysis definitions are vendored unmodified from aws-samples/sample-a
 at commit `b48fd5ee1c94e56a7da76513ec388b6e00e886e5`. `sync_upstream.py` copied the same ten files from a local clone
 (`git show`) and from GitHub over HTTPS; both matched the lock.
 
+The stage answers the 43 questions from the account (the review's checks and collected facts, per
+`assets/account-questions.json`) and from repository analyses made with the vendored definition, then writes one
+workload report in the ARA contract. The comparison below is per repository, the part that must match AWS Transform.
+
 **Offline acceptance comparison** on a sample Spring Boot repository (ecommerce-backend), three ARA runs made outside
 this toolkit, checked with `ara.py check-report` and `ara.py compare --reference <AWS Transform>`:
 
@@ -300,22 +304,34 @@ rendered the Agent readiness page with links to all three ARA HTML reports; the 
 values (database passwords in properties files, a committed API key) and kept the file and line references.
 
 **Live account run (2026-12-27).** The shopnow demo workload (7 CloudFormation stacks, 71 in-scope resources, us-east-1)
-in a test account, with the stage helpers run in order and the ARA of the shopnow source repository
-(`moda-skill-testbed`) run by a Kiro CLI sub-agent with the skill's brief:
+in a test account, with the stage helpers run in order: collection 354 read-only calls (350 ok, 4 not enabled), review
+159 checks, diagram audit pass, report `Final` with the page 5 Agent readiness and working links to every ARA HTML. The
+write audit listed 6 events for the run's principal, all `transform-custom:SendTelemetryEvent` from the `app/kiro-cli`
+user agent: telemetry of the client that shared the session, not a change made by the run.
 
-- Collection 354 read-only calls (350 ok, 4 not enabled), review 159 checks, diagram audit pass, report `Final` with the
-  page 5 Agent readiness and a working link to the ARA HTML.
-- ARA: Not Agent-Integrable, BLOCKERs API-Q4, AUTH-Q1, AUTH-Q6, STATE-Q1, DATA-Q1, DATA-Q2; schema check pass; the
-  repository was unchanged afterwards (`git status` empty); no value needed masking.
-- Corroboration from real checks: AUTH-Q5 confirmed (SECRET_ROTATION warns), AUTH-Q6 confirmed (CloudTrail logging
-  passes, but load balancer access logs warn), OBS-Q2 confirmed (alarm coverage warns on 8 resources, the alarm topic
-  has no subscriber), ENG-Q1 confirmed (IaC coverage warns). STATE-Q5 and OBS-Q1 not checkable: no WAF check applied to
-  the scope and no Lambda function is in it.
-- `write_audit.py` listed 6 events for the run's principal, all `transform-custom:SendTelemetryEvent` from the
-  `app/kiro-cli` user agent: telemetry of the client that shared the session, not a change made by the run.
+The agent-readiness stage was run twice on the same snapshot:
 
-Not yet done: a full `/moda-skill start ... ara` run in each client, where the entry skill drives the stages.
+| Run | Source read | Questions judged | Tier | BLOCKERs |
+|---|---|---|---|---|
+| Account only (no consent to source) | none | 10 of 43 | Pilot-Ready (Safety Concerns), lower bound | none among the judged questions |
+| Account and repositories | CodeCommit `shopnow-catalog-api` (4 files, 7 read-only CodeCommit calls) and the local checkout of the shopnow source | 43 of 43 | Not Agent-Integrable | API-Q4, AUTH-Q1, AUTH-Q6, STATE-Q1, DATA-Q1, DATA-Q2 |
+
+- Account only: AUTH-Q2, AUTH-Q5, AUTH-Q6 (RISK-SAFETY at the default read-only scope), OBS-Q1, OBS-Q2, ENG-Q1, ENG-Q2,
+  ENG-Q3 were findings from the review's checks (wildcard IAM, secret rotation off, load balancer access logs off and log
+  retention unset, no tracing add-on or sidecar, an alarm topic without subscribers, no Config recorder, no test stage in
+  the pipeline, ECS circuit breaker off); API-Q7 and ENG-Q5 passed (EventBridge and SNS in scope; RDS, EBS, ElastiCache
+  and S3 encrypted). AUTH-Q1 was not judged: the internal load balancer has no authenticate action, but the application
+  may authenticate in code, so the report says a repository is needed. The report names the 33 questions that need one.
+- Account and repositories: each repository was analysed by a Kiro CLI sub-agent with the vendored definition
+  (`moda-skill-testbed` Not Agent-Integrable; `shopnow-catalog-api` Remediation Required, AUTH-Q1), the portfolio
+  definition named AUTH-Q1 as the cross-cutting BLOCKER, and every bundle passed the schema check. ENG-Q5 was
+  **resolved by account**: the catalog-api repository holds no IaC, so its analysis reported missing encryption at rest,
+  while the account shows the data stores encrypted. The repositories were unchanged afterwards; 7 secret-looking values
+  in cited snippets were masked.
+
+Not yet done: a full `/moda-skill start ... ara` run in each client, where the entry skill drives the stages; API Gateway
+stage throttling and container X-Ray settings are not collected yet.
 
 New tests in `tests/test_agentic_readiness.py` cover the pin and layout checks, the schema check and its failure
-messages, redaction, consent in `scope.json`, the corroboration results, the report page and the stage row in
-`moda.py status`.
+messages, redaction, consent in `scope.json` and in the source helper, the account-only and the combined evaluation, the
+coverage of the question bank by `account-questions.json`, the report page and the stage row in `moda.py status`.

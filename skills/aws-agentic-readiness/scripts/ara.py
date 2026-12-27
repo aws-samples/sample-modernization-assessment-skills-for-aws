@@ -1,24 +1,30 @@
 #!/usr/bin/env python3
-"""Optional agentic readiness (ARA) stage: plan the per-repository runs, check their output, corroborate from the account.
+"""Optional agentic readiness (ARA) stage: the 43 ARA questions answered from the live account and the workload's
+repositories, with the ARA tier rules, in the ARA output contract.
 
-The analysis itself is the AWS Transform managed Agentic Readiness Analysis definition, vendored unmodified under
-assets/upstream/ (sync_upstream.py). The agent runs it once per repository named with the start option `ara`, then the
-managed portfolio definition when there are two or more. This helper does everything around it, with no AWS calls:
+The question set, severities, priorities and tier rules are the AWS Transform managed Agentic Readiness Analysis
+definition, vendored unmodified under assets/upstream/ (sync_upstream.py). Unlike a repository-only ARA run, the
+account is a primary input: what stage 3 collected and stage 4 judged answers the questions the account can answer
+(identity at the edge, IAM scoping, secrets, audit logs, rate limits, tracing, alarms, IaC, rollback, encryption).
+Repositories (local checkouts named with `ara <path>`, and the workload's CodeCommit repositories read by
+fetch_sources.py) are analysed with the vendored definition itself and answer the questions only source can answer.
 
-  ara.py plan        --run-dir RUN            # 04-agentic-readiness/plan.json: output folders and additionalPlanContext
-  ara.py redact      --run-dir RUN            # mask secret-looking values in the cited snippets of every ARA artifact
-  ara.py validate    --run-dir RUN            # four-artifact contract and JSON schema check (schema-check.json)
-  ara.py corroborate --run-dir RUN            # account evidence next to each candidate question (corroboration.json)
-  ara.py finish      --run-dir RUN            # redact, validate, corroborate, then write agentic-readiness.json
-  ara.py check-report FILE.json [--sidecar F] # schema check of one ARA JSON, outside a run
-  ara.py compare --reference A.json --candidate B.json [--markdown]   # tier, BLOCKERs and per-question differences
+  ara.py plan     --run-dir RUN    # 04-agentic-readiness/plan.json: repository runs (local and fetched), workload report
+  ara.py finish   --run-dir RUN    # redact, check the repository bundles, write the workload ARA report and the summary
+  ara.py redact | validate --run-dir RUN
+  ara.py check-report FILE.json [--sidecar F]
+  ara.py compare --reference A.json --candidate B.json [--markdown]
 
-The ARA verdict is never changed. Account corroboration is a separate layer: per question, the repository verdict
-(evidence level source_declared) sits next to the account result (evidence level configuration) from the checks the
-review already judged, as `resolved by account`, `confirmed`, `conflicts` or `not checkable`. Python stdlib only.
+The workload report is services/<workload>/agentic-readiness-analysis/<workload>-ara-report.{md,json,html} with its
+metadata sidecar. Each finding's `evidence` names the resource (ARN or inventory ID) with the evidence IDs behind it,
+or the repository file and lines. Questions that only source can answer and no repository answered are recorded as
+`not_evaluated_source` (an extension of the evaluation statuses), counted in `metadata.coverage`, and make the tier a
+lower bound: the report says that a repository is needed for them. No AWS calls. Python stdlib only.
 """
 import argparse
 from collections import Counter
+from datetime import datetime, timezone
+import html as htmllib
 import json
 from pathlib import Path
 import re
@@ -32,16 +38,28 @@ SUMMARY = "agentic-readiness.json"
 REPO_TYPES = ("application", "infrastructure-only", "deployment-config", "monorepo", "library")
 AGENT_SCOPES = ("read-only", "write-enabled")
 NATIVE = ("BLOCKER", "RISK-SAFETY", "RISK-QUALITY", "INFO")
+RANK = {"INFO": 0, "RISK-QUALITY": 1, "RISK-SAFETY": 2, "BLOCKER": 3}
 UNIFIED = {"BLOCKER": "High", "RISK-SAFETY": "High", "RISK-QUALITY": "Medium", "INFO": "Low"}
 EVAL_STATUS = ("pass", "na", "not_evaluated_extended", "not_evaluated_archetype")
+ACCOUNT_EVAL_STATUS = EVAL_STATUS + ("not_evaluated_source",)
 CONDITIONAL = ("API-Q4", "STATE-Q1", "AUTH-Q6", "DATA-Q1", "DATA-Q2")
+# Read-only resolution of the conditional and scope-calibrated questions (02-question-bank.md, each question's ⚡ block).
+READ_ONLY = {"API-Q4": "INFO", "STATE-Q1": "RISK-SAFETY", "AUTH-Q6": "RISK-SAFETY", "DATA-Q1": "RISK-SAFETY", "DATA-Q2": "RISK-SAFETY",
+             "STATE-Q3": "INFO", "STATE-Q6": "INFO", "HITL-Q1": "INFO", "HITL-Q2": "INFO"}
 FINDING_FIELDS = ("question_id", "category", "category_display", "category_id", "title", "description", "gap",
                   "recommendation", "severity", "priority", "effort", "phase", "evidence")
 TOP_LEVEL = ("repo_name", "metadata", "classification", "counts", "findings", "evaluations", "remediation_roadmap", "recommended_actions")
 PORTFOLIO_TOP_LEVEL = ("analysis_type", "metadata", "summary", "filter_vocab", "executive_dashboard", "repositories", "findings",
                        "cross_cutting_findings", "remediation_roadmap", "recommended_actions", "portfolio_level_findings", "dependency_map")
 TIERS = ("Agent-Ready", "Pilot-Ready", "Remediation Required", "Not Agent-Integrable")
-RESULTS = ("resolved by account", "confirmed", "conflicts", "not checkable")
+SECTIONS = {"API": "API Surface", "AUTH": "Authentication & Authorization", "STATE": "State Management", "HITL": "Human-in-the-Loop",
+            "DATA": "Data Accessibility", "DISC": "Discovery & Documentation", "OBS": "Observability", "ENG": "Engineering Maturity"}
+SECTION_ORDER = list(SECTIONS)
+RULES_MATCHED = {("Agent-Ready", None): "0 BLOCKER, 0 RISK-SAFETY → Agent-Ready",
+                 ("Pilot-Ready", None): "0 BLOCKER, 1-2 RISK-SAFETY → Pilot-Ready",
+                 ("Pilot-Ready", "Pilot-Ready (Safety Concerns)"): "0 BLOCKER, ≥3 RISK-SAFETY → Pilot-Ready (Safety Concerns)",
+                 ("Remediation Required", None): "1-2 BLOCKER → Remediation Required",
+                 ("Not Agent-Integrable", None): "≥3 BLOCKER → Not Agent-Integrable"}
 DATE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 
 # Secret-looking values in cited snippets. ARA quotes file and line evidence; a run keeps the location and masks the value.
@@ -78,8 +96,18 @@ def slug(name):
 # --------------------------------------------------------------------------------------------------------------------
 def question_bank():
     """question_id -> title, from references/02-question-bank.md."""
+    return {q: v["title"] for q, v in question_details().items()}
+
+
+def question_details():
+    """question_id -> {title, native (base severity), kind (fixed, conditional, scope)} from the question bank headers."""
     text = (ARA_DEF / "references/02-question-bank.md").read_text(encoding="utf-8")
-    return {m[0]: m[1].strip() for m in re.findall(r"^#### ([A-Z]+-Q\d+): (.+?) — ", text, re.M)}
+    out = {}
+    for qid, title, rest in re.findall(r"^#### ([A-Z]+-Q\d+): (.+?) — (.+)$", text, re.M):
+        native = rest.split()[0]
+        kind = "conditional" if "Conditional" in rest else ("scope" if "Scope-Calibrated" in rest else "fixed")
+        out[qid] = {"title": title.strip(), "native": native, "kind": kind}
+    return out
 
 
 def contract_tables():
@@ -95,6 +123,14 @@ def contract_tables():
     return priority, display
 
 
+def resolved_severity(qid, details, scope):
+    """The native severity of a finding on qid for this agent scope, by the question bank's conditional rules."""
+    d = details[qid]
+    if d["kind"] in ("conditional", "scope") and scope != "write-enabled":
+        return READ_ONLY[qid]
+    return d["native"]
+
+
 # --------------------------------------------------------------------------------------------------------------------
 # Plan
 # --------------------------------------------------------------------------------------------------------------------
@@ -102,9 +138,7 @@ def scope_record(run):
     scope = read_json(run / "scope.json")
     record = scope.get("agentic_readiness")
     if not record or not record.get("enabled"):
-        raise SystemExit("scope.json has no agentic_readiness record: the start option `ara <repository path>` was not given")
-    if record.get("consented") is not True:
-        raise SystemExit("agentic_readiness.consented is not true: the person did not agree to source reading in the scope interview")
+        raise SystemExit("scope.json has no agentic_readiness record: the start option `ara` was not given")
     return scope, record
 
 
@@ -128,35 +162,59 @@ def yaml_block(fields):
     return "\n".join(lines) + "\n"
 
 
+def planned_repositories(run, record):
+    """Local checkouts from scope.json and CodeCommit repositories fetch_sources.py read into the run, by name."""
+    repos = [dict(r, origin="local") for r in record.get("repositories") or []]
+    sources = run / STAGE_DIR / "sources/sources.json"
+    others = []
+    if sources.is_file():
+        doc = read_json(sources)
+        names = {r["name"] for r in repos}
+        for r in doc.get("repositories") or []:
+            if r.get("status") == "fetched" and r["name"] not in names:
+                repos.append({"name": r["name"], "path": r["path"], "origin": "codecommit", "repository": r["repository"], "commit": r.get("commit")})
+        others = doc.get("needs_local_checkout") or []
+    return repos, others
+
+
 def plan(run):
     scope, record = scope_record(run)
     stage = run / STAGE_DIR
-    workload = scope.get("workload_name") or run.parent.name
+    workload = slug(scope.get("workload_name") or run.parent.name)
     context = record.get("context") or f"Repository of the AWS workload {workload} ({', '.join(scope.get('regions') or [])})."
+    found, others = planned_repositories(run, record)
+    if found and record.get("consented") is not True:
+        raise SystemExit("agentic_readiness.consented is not true: the person did not agree to source reading in the scope interview")
     repos = []
-    for repo in record["repositories"]:
+    for repo in found:
         path = Path(repo["path"])
         if not path.is_dir():
             raise SystemExit(f"repository path {path} is not a readable directory")
         out = stage / "services" / repo["name"] / "agentic-readiness-analysis"
         fields = {"repo_type": repo.get("repo_type"), "agent_scope": repo.get("agent_scope") or record.get("agent_scope"),
                   "context": repo.get("context") or context, "tags": ["moda-skill", workload]}
-        repos.append({"name": repo["name"], "path": str(path), "output_dir": str(out),
+        repos.append({"name": repo["name"], "path": str(path), "origin": repo["origin"], "repository": repo.get("repository"),
+                      "commit": repo.get("commit"), "output_dir": str(out),
                       "files": {k: f"{repo['name']}-ara-report.{k}" for k in ("md", "json", "html")} | {"metadata": f"{repo['name']}-ara-report.metadata.json"},
                       "additional_plan_context": yaml_block(fields)})
+    if workload in {r["name"] for r in repos}:
+        raise SystemExit(f"a repository is named like the workload ({workload}); give the checkout another folder name")
     portfolio = None
     if len(repos) >= 2:
-        name = slug(workload)
+        name = workload + "-repositories"
         inventory = [{"name": r["name"], "path": f"services/{r['name']}", "repo_type": rec.get("repo_type"),
-                      "agent_scope": rec.get("agent_scope") or record.get("agent_scope")} for r, rec in zip(repos, record["repositories"])]
+                      "agent_scope": rec.get("agent_scope") or record.get("agent_scope")} for r, rec in zip(repos, found)]
         portfolio = {"portfolio_name": name, "portfolio_root": str(stage), "output_dir": str(stage / "agentic-readiness-analysis"),
                      "files": {k: f"{name}-portfolio-ara-report.{k}" for k in ("md", "json", "html")} | {"metadata": f"{name}-portfolio-ara-report.metadata.json"},
                      "additional_plan_context": yaml_block({"portfolio_name": name, "context": f"Repositories of the AWS workload {workload}.",
                                                             "service_inventory": inventory})}
     lock = read_json(UPSTREAM / "lock.json")
-    doc = {"schema_version": "1.0", "workload": workload, "upstream": {"repository": lock["repository"], "commit": lock["commit"]},
+    out = stage / "services" / workload / "agentic-readiness-analysis"
+    doc = {"schema_version": "2.0", "workload": workload, "upstream": {"repository": lock["repository"], "commit": lock["commit"]},
            "definition": str(ARA_DEF / "SKILL.md"), "portfolio_definition": str(UPSTREAM / "portfolio-agentic-readiness-analysis/SKILL.md"),
-           "repositories": repos, "portfolio": portfolio}
+           "repositories": repos, "portfolio": portfolio, "needs_local_checkout": others,
+           "workload_report": {"name": workload, "output_dir": str(out),
+                               "files": {k: f"{workload}-ara-report.{k}" for k in ("md", "json", "html")} | {"metadata": f"{workload}-ara-report.metadata.json"}}}
     write_json(stage / "plan.json", doc)
     return doc
 
@@ -318,8 +376,9 @@ def check_report(doc, sidecar=None, expected_name=None):
             errors.append("an evaluation has no question_id")
             continue
         seen[qid] += 1
-        if e.get("status") not in EVAL_STATUS:
-            errors.append(f"evaluation {qid} status must be one of {', '.join(EVAL_STATUS)}")
+        allowed = ACCOUNT_EVAL_STATUS if meta.get("evidence_mode") == "account" else EVAL_STATUS
+        if e.get("status") not in allowed:
+            errors.append(f"evaluation {qid} status must be one of {', '.join(allowed)}")
         if not e.get("reason"):
             warnings.append(f"evaluation {qid} has no reason")
     for qid, n in seen.items():
@@ -439,23 +498,54 @@ def validate(run):
 
 
 # --------------------------------------------------------------------------------------------------------------------
-# Account corroboration
+# Account evidence
 # --------------------------------------------------------------------------------------------------------------------
 def as_is_dir(run):
     return run / "03-as-is-enriched" if (run / "03-as-is-enriched/inventory.json").is_file() else run / "03-as-is"
 
 
-def raw_evidence(root, calls, evidence_id):
-    call = calls.get(evidence_id) or {}
-    if call.get("status") != "ok" or not call.get("raw_path"):
-        return None
-    path = (root / call["raw_path"]).resolve()
-    if not path.is_relative_to(root.resolve()) or not path.is_file():
-        return None
-    try:
-        return read_json(path)
-    except ValueError:
-        return None
+class Account:
+    """The run's enriched snapshot and review findings, restricted to the workload scope."""
+
+    def __init__(self, run):
+        self.root = as_is_dir(run)
+        self.inventory = read_json(self.root / "inventory.json")
+        self.manifest = read_json(self.root / "collection-manifest.json")
+        self.calls = {c["id"]: c for c in self.manifest.get("calls", [])}
+        path = self.root / "scope-resources.json"
+        self.scope = {r["id"] for r in read_json(path).get("resources", [])} if path.is_file() else None
+        self.resources = [r for r in self.inventory.get("resources", []) if self.scope is None or r["id"] in self.scope]
+        self.by_id = {r["id"]: r for r in self.inventory.get("resources", [])}
+        self.findings = read_json(run / "04-review/findings.json")
+        self.checks = self.findings.get("checks") or []
+
+    def typed(self, *types):
+        return [r for r in self.resources if r.get("type") in types]
+
+    def raw(self, call_id):
+        call = self.calls.get(call_id) or {}
+        if call.get("status") != "ok" or not call.get("raw_path"):
+            return None
+        path = (self.root / call["raw_path"]).resolve()
+        if not path.is_relative_to(self.root.resolve()) or not path.is_file():
+            return None
+        try:
+            return read_json(path)
+        except ValueError:
+            return None
+
+    def ok_calls(self, service, operation):
+        return [c for c in self.calls.values() if c.get("service") == service and c.get("operation") == operation and c.get("status") == "ok"]
+
+    def arn(self, resource_id):
+        r = self.by_id.get(resource_id) or {}
+        a = r.get("attributes") or {}
+        for key in ("Arn", "ARN", "arn", "LoadBalancerArn", "DBClusterArn", "DBInstanceArn", "TrailARN", "AlarmArn", "TopicArn",
+                    "serviceArn", "clusterArn", "FunctionArn", "repositoryArn", "Arn"):
+            if isinstance(a.get(key), str) and a[key].startswith("arn:"):
+                return a[key]
+        native = r.get("native_id")
+        return native if isinstance(native, str) and native.startswith("arn:") else resource_id
 
 
 def has_key(value, key):
@@ -466,158 +556,432 @@ def has_key(value, key):
     return False
 
 
-def extra_checks(kind, run, checks):
-    """Account signals the review rules do not judge on their own, read from evidence the run already holds."""
-    root = as_is_dir(run)
-    try:
-        manifest = read_json(root / "collection-manifest.json")
-        inventory = read_json(root / "inventory.json")
-    except (OSError, ValueError):
-        return []
-    calls = {c["id"]: c for c in manifest.get("calls", [])}
+def signal(kind, acc):
+    """A list of {status PASS|WARN, resource_id, evidence_ids, observation} for one account fact."""
     out = []
-    if kind == "waf_rate_rules":
-        for c in checks:
-            if c["rule_id"] != "SEC_WAF" or c["status"] != "PASS":
+
+    def add(status, r, observation, evidence=None):
+        out.append({"status": status, "resource_id": r["id"] if r else None, "evidence_ids": list(evidence if evidence is not None else (r or {}).get("evidence_ids") or []),
+                    "observation": observation})
+    if kind == "apigateway_api":
+        for r in acc.typed("apigateway.rest-api", "apigatewayv2.api"):
+            add("PASS", r, f"API Gateway API {r.get('name')} is in scope; its definition can be exported (apigateway get-export).")
+    elif kind == "async_services":
+        for r in acc.typed("sqs.queue", "stepfunctions.state-machine"):
+            add("PASS", r, f"{r['type'].split('.')[0].upper() if r['type'].startswith('sqs') else 'Step Functions'} {r.get('name')} gives an asynchronous path.")
+    elif kind == "event_services":
+        for r in acc.typed("sns.topic", "events.rule", "sqs.queue", "kinesis.stream"):
+            add("PASS", r, f"{r['type']} {r.get('name')} can carry state-change events.")
+    elif kind == "rate_limit_edge":
+        for c in acc.checks:
+            if c["rule_id"] in ("SEC_WAF", "CLOUDFRONT_WAF") and c["status"] == "PASS":
+                for eid in c.get("evidence_ids") or []:
+                    if (acc.calls.get(eid) or {}).get("operation") != "get-web-acl-for-resource":
+                        continue
+                    acl = (acc.raw(eid) or {}).get("WebACL") or {}
+                    rated = has_key(acl.get("Rules") or [], "RateBasedStatement")
+                    add("PASS" if rated else "WARN", acc.by_id.get(c.get("resource_id")),
+                        f"Web ACL {acl.get('Name') or '?'} " + ("has a rate-based rule." if rated else "has no rate-based rule, so it does not limit request rates."), [eid])
+        for call in acc.ok_calls("apigateway", "get-usage-plans"):
+            plans = (acc.raw(call["id"]) or {}).get("items") or []
+            if any(p.get("throttle") for p in plans):
+                add("PASS", None, "API Gateway usage plans set throttling limits.", [call["id"]])
+    elif kind == "edge_authentication":
+        for call in acc.ok_calls("elbv2", "describe-rules") + acc.ok_calls("elbv2", "describe-listeners"):
+            data = acc.raw(call["id"]) or {}
+            items = data.get("Rules") or data.get("Listeners") or []
+            actions = [a for item in items for a in (item.get("Actions") or item.get("DefaultActions") or [])]
+            ids = [i for i in call.get("resource_ids") or [] if acc.scope is None or i in acc.scope]
+            if not ids and call.get("resource_ids") is not None:
                 continue
-            for eid in c.get("evidence_ids") or []:
-                if (calls.get(eid) or {}).get("operation") != "get-web-acl-for-resource":
-                    continue
-                data = raw_evidence(root, calls, eid) or {}
-                acl = data.get("WebACL") or {}
-                rated = has_key(acl.get("Rules") or [], "RateBasedStatement")
-                out.append({"source": "waf_rate_rules", "resource_id": c.get("resource_id"), "status": "PASS" if rated else "WARN",
-                            "evidence_ids": [eid], "observation": f"Web ACL {acl.get('Name') or '?'} on this load balancer "
-                            + ("has a rate-based rule." if rated else "has no rate-based rule, so it does not limit request rates.")})
-    elif kind == "lambda_tracing":
-        scope_ids = None
-        if (root / "scope-resources.json").is_file():
-            try:
-                scope_ids = {r["id"] for r in read_json(root / "scope-resources.json").get("resources", [])}
-            except (ValueError, KeyError):
-                scope_ids = None
-        for r in inventory.get("resources", []):
-            if r.get("type") != "lambda.function" or (scope_ids is not None and r["id"] not in scope_ids):
-                continue
+            lb = acc.by_id.get(ids[0]) if ids else None
+            if any(a.get("Type") in ("authenticate-cognito", "authenticate-oidc") for a in actions):
+                add("PASS", lb, f"Load balancer {lb.get('name') if lb else '?'} authenticates callers (authenticate-cognito / authenticate-oidc).", [call["id"]])
+            elif lb and actions:
+                add("WARN", lb, f"Load balancer {lb.get('name')} forwards requests without an authenticate action; any identity check is left to the application.", [call["id"]])
+        for r in acc.typed("cognito.user-pool"):
+            add("PASS", r, f"Cognito user pool {r.get('name')} can issue machine identities (app clients).")
+    elif kind == "revocable_identities":
+        for r in acc.typed("cognito.user-pool"):
+            add("PASS", r, f"Cognito user pool {r.get('name')}: individual users and app clients can be disabled.")
+    elif kind == "data_catalog":
+        for r in acc.typed("glue.database"):
+            add("PASS", r, f"Glue Data Catalog database {r.get('name')} describes data in the account.")
+    elif kind == "tracing":
+        for r in acc.typed("lambda.function"):
             mode = ((r.get("attributes") or {}).get("TracingConfig") or {}).get("Mode")
-            out.append({"source": "lambda_tracing", "resource_id": r["id"], "status": "PASS" if mode == "Active" else "WARN",
-                        "evidence_ids": list(r.get("evidence_ids") or []),
-                        "observation": f"Lambda function {r.get('name')}: X-Ray tracing {mode or 'not set'}."})
+            add("PASS" if mode == "Active" else "WARN", r, f"Lambda function {r.get('name')}: X-Ray tracing {mode or 'not set'}.")
+        for call in acc.ok_calls("ecs", "describe-task-definition"):
+            td = (acc.raw(call["id"]) or {}).get("taskDefinition") or {}
+            names = " ".join(str(c.get("image", "")) + " " + str(c.get("name", "")) for c in td.get("containerDefinitions") or [])
+            ids = [i for i in call.get("resource_ids") or [] if acc.scope is None or i in acc.scope]
+            if not ids:
+                continue
+            sidecar = re.search(r"(?i)xray|aws-otel|opentelemetry|adot|cloudwatch-agent", names)
+            svc = acc.by_id.get(ids[0])
+            add("PASS" if sidecar else "WARN", svc, f"ECS task definition {td.get('family') or '?'}: " +
+                ("runs a tracing sidecar (X-Ray / OpenTelemetry)." if sidecar else "has no X-Ray or OpenTelemetry sidecar."), [call["id"]])
+    elif kind == "custom_metrics":
+        for call in acc.ok_calls("cloudwatch", "list-metrics"):
+            spaces = {m.get("Namespace") for m in (acc.raw(call["id"]) or {}).get("Metrics") or []}
+            custom = sorted(s for s in spaces if s and not s.startswith("AWS/"))
+            if custom:
+                add("PASS", None, "Custom metric namespaces: " + ", ".join(custom[:5]) + ".", [call["id"]])
+    elif kind == "encryption_at_rest":
+        for r in acc.typed("elasticache.replication-group"):
+            on = (r.get("attributes") or {}).get("AtRestEncryptionEnabled")
+            add("PASS" if on else "WARN", r, f"ElastiCache {r.get('name')}: encryption at rest {'on' if on else 'off'}.")
+        for r in acc.typed("s3.bucket"):
+            for eid in r.get("evidence_ids") or []:
+                if (acc.calls.get(eid) or {}).get("operation") == "get-bucket-encryption":
+                    rules = ((acc.raw(eid) or {}).get("ServerSideEncryptionConfiguration") or {}).get("Rules") or []
+                    algo = ((rules[0] if rules else {}).get("ApplyServerSideEncryptionByDefault") or {}).get("SSEAlgorithm")
+                    add("PASS" if algo else "WARN", r, f"S3 bucket {r.get('name')}: default encryption {algo or 'not set'}.", [eid])
     return out
 
 
-def repo_verdict(doc, qid):
+def account_verdict(qid, spec, acc):
+    """{status: pass|gap|unknown, checks, signals, evidence_ids, resources, observations} for one question."""
+    rules = set(spec.get("rules") or [])
+    judged = [c for c in acc.checks if c["rule_id"] in rules and c["status"] in ("PASS", "FAIL", "WARN")]
+    open_ = [c for c in acc.checks if c["rule_id"] in rules and c["status"] == "UNKNOWN"]
+    signals = [s for kind in spec.get("signals") or [] for s in signal(kind, acc)]
+    items = judged + signals
+    gaps = [c for c in items if c["status"] in ("FAIL", "WARN")]
+    passes = [c for c in items if c["status"] == "PASS"]
+    if spec.get("pass_only"):
+        gaps = [c for c in gaps if c in judged]
+    if spec.get("edge"):
+        status = "pass" if passes else ("gap" if gaps else "unknown")
+    else:
+        status = "gap" if gaps else ("pass" if passes else "unknown")
+    chosen = gaps if status == "gap" else (passes if status == "pass" else [])
+    evidence = list(dict.fromkeys(e for c in chosen for e in c.get("evidence_ids") or []))
+    resources = list(dict.fromkeys(c["resource_id"] for c in chosen if c.get("resource_id")))
+    return {"status": status, "finding_ids": [c["id"] for c in judged if c in chosen and c.get("id")],
+            "open_finding_ids": [c["id"] for c in open_], "evidence_ids": evidence, "resources": resources,
+            "arns": [acc.arn(r) for r in resources], "observations": list(dict.fromkeys(c.get("observation") for c in chosen if c.get("observation")))[:8],
+            "recommendations": list(dict.fromkeys(c.get("recommendation") for c in chosen if c.get("recommendation") and c in judged))[:3]}
+
+
+# --------------------------------------------------------------------------------------------------------------------
+# Workload report: account and repositories in one ARA document
+# --------------------------------------------------------------------------------------------------------------------
+def repo_outcome(doc, qid):
     for f in doc.get("findings") or []:
         if f.get("question_id") == qid:
-            sev = (f.get("ara_metadata") or {}).get("native_severity")
-            return {"verdict": "gap", "native_severity": sev, "title": f.get("title"), "evidence": f.get("evidence")}
+            return {"verdict": "gap", "native_severity": (f.get("ara_metadata") or {}).get("native_severity"), "finding": f}
     for e in doc.get("evaluations") or []:
         if e.get("question_id") == qid:
-            status = e.get("status")
-            return {"verdict": "pass" if status == "pass" else ("na" if status == "na" else "not_evaluated"), "native_severity": None,
-                    "title": e.get("title"), "evidence": None, "reason": e.get("reason")}
-    return {"verdict": "missing", "native_severity": None, "title": None, "evidence": None}
+            s = e.get("status")
+            return {"verdict": "pass" if s == "pass" else ("na" if s == "na" else "not_evaluated"), "reason": e.get("reason")}
+    return {"verdict": "missing"}
 
 
-def combine(repo, account):
-    if account == "unknown":
-        return "not checkable"
-    if repo["verdict"] not in ("gap", "pass"):
-        return "not checkable"
-    if repo["verdict"] == "gap":
-        return "resolved by account" if account == "pass" else "confirmed"
-    return "confirmed" if account == "pass" else "conflicts"
+def resolve_scope(record, repo_docs):
+    """The agent scope for the workload: given in the scope, else write-enabled when any repository resolved it so, else
+    read-only (the definition's default when the write surface is unknown)."""
+    if record.get("agent_scope") in AGENT_SCOPES:
+        return record["agent_scope"], "user-provided"
+    scopes = {(d.get("metadata") or {}).get("agent_scope") for d in repo_docs.values()}
+    if "write-enabled" in scopes:
+        return "write-enabled", "inferred from the repositories"
+    if scopes & {"read-only"}:
+        return "read-only", "inferred from the repositories"
+    return "read-only", "default: no repository, so the write surface is unknown"
 
 
-def corroborate(run):
-    plan_doc = read_json(run / STAGE_DIR / "plan.json")
-    mapping = read_json(SKILL_DIR / "assets/corroboration.json")["questions"]
-    findings = read_json(run / "04-review/findings.json")
-    checks = findings.get("checks") or []
-    bank = question_bank()
-    account = {}
-    for qid, spec in mapping.items():
-        related = [c for c in checks if c["rule_id"] in spec.get("rules", [])]
-        extras = extra_checks(spec["extra"], run, checks) if spec.get("extra") else []
-        judged = [c for c in related if c["status"] in ("PASS", "FAIL", "WARN")] + extras
-        if not judged:
-            status = "unknown"
-        elif any(c["status"] in ("FAIL", "WARN") for c in judged):
-            status = "gap"
-        else:
-            status = "pass"
-        evidence = list(dict.fromkeys(e for c in judged for e in c.get("evidence_ids") or []))
-        account[qid] = {"status": status, "finding_ids": [c["id"] for c in related if c["status"] in ("PASS", "FAIL", "WARN")],
-                        "open_finding_ids": [c["id"] for c in related if c["status"] == "UNKNOWN"],
-                        "signals": [{k: x.get(k) for k in ("source", "resource_id", "status", "observation", "evidence_ids")} for x in extras],
-                        "gaps": [c.get("observation") for c in judged if c["status"] in ("FAIL", "WARN")][:6],
-                        "evidence_ids": evidence}
-    rows = []
+def workload_document(run, plan_doc, record):
+    details = question_details()
+    priority, display = contract_tables()
+    spec_all = read_json(SKILL_DIR / "assets/account-questions.json")["questions"]
+    if set(spec_all) != set(details):
+        raise SystemExit("assets/account-questions.json does not cover exactly the vendored question bank")
+    acc = Account(run)
+    repo_docs = {}
     for repo in plan_doc["repositories"]:
         path = Path(repo["output_dir"]) / repo["files"]["json"]
-        doc = read_json(path) if path.is_file() else {}
-        for qid, spec in mapping.items():
-            verdict = repo_verdict(doc, qid)
-            acc = account[qid]
-            rows.append({"repository": repo["name"], "question_id": qid, "question": bank.get(qid) or verdict.get("title"),
-                         "topic": spec["topic"], "repository_verdict": verdict, "repository_evidence_level": "source_declared",
-                         "account": dict(acc, evidence=spec["account_evidence"]), "account_evidence_level": "configuration",
-                         "result": combine(verdict, acc["status"]), "limits": spec.get("limits")})
-    doc = {"schema_version": "1.0", "run_id": findings.get("run_id"), "account_id": findings.get("account_id"),
-           "results": dict(Counter(r["result"] for r in rows)), "rows": rows,
-           "note": "The ARA verdict is unchanged; this layer adds what the live account shows for the same question."}
-    write_json(run / STAGE_DIR / "corroboration.json", doc)
-    return doc
+        repo_docs[repo["name"]] = read_json(path)
+    scope, scope_source = resolve_scope(record, repo_docs)
+    findings, evaluations, rows, needs_repo = [], [], [], []
+    for qid, d in details.items():
+        spec = spec_all[qid]
+        section = qid.split("-")[0]
+        account = account_verdict(qid, spec, acc) if spec["basis"] != "source" else {"status": "not_applicable"}
+        repos = {name: repo_outcome(doc, qid) for name, doc in repo_docs.items()}
+        repo_gaps = {n: o for n, o in repos.items() if o["verdict"] == "gap"}
+        repo_pass = [n for n, o in repos.items() if o["verdict"] == "pass"]
+        repo_na = [n for n, o in repos.items() if o["verdict"] == "na"]
+        sources = []
+        if spec["basis"] != "source":
+            sources.append({"source": "account", "evidence_level": "configuration", "verdict": account["status"],
+                            "finding_ids": account["finding_ids"], "evidence_ids": account["evidence_ids"], "resources": account["arns"]})
+        for n, o in repos.items():
+            ev = (o.get("finding") or {}).get("evidence")
+            sources.append({"source": f"repository:{n}", "evidence_level": "source_declared", "verdict": o["verdict"],
+                            "native_severity": o.get("native_severity"), "evidence": ev})
+        # Combine: a gap on either side is a finding, except where a control at the edge or in the application is
+        # enough (edge questions: a pass on either side passes).
+        edge_only = spec.get("edge") and not repo_gaps  # no control at the edge proves nothing while the code is unread
+        account_decides = spec["basis"] == "account" and account["status"] in ("pass", "gap")
+        if account_decides:
+            # The control lives in the account (IAM, alarms, IaC coverage, rollback, encryption): what the account shows
+            # decides; a repository without that IaC cannot see it.
+            outcome = "finding" if account["status"] == "gap" else "pass"
+            repo_gaps = {} if outcome == "pass" else repo_gaps
+            resolved_gaps = {n: o for n, o in repos.items() if o["verdict"] == "gap"} if outcome == "pass" else {}
+        elif spec.get("edge") and (account["status"] == "pass" or repo_pass):
+            outcome = "pass"
+        elif repo_gaps or (account["status"] == "gap" and not edge_only):
+            outcome = "finding"
+        elif account["status"] == "pass" or repo_pass:
+            outcome = "pass"
+        elif repo_na and len(repo_na) == len(repos) and spec["basis"] == "source":
+            outcome = "na"
+        else:
+            outcome = "needs_repository" if spec["basis"] != "account" else "unknown"
+        resolved_by_account = (bool(resolved_gaps) if account_decides else bool(repo_gaps)) and outcome == "pass"
+        if account_decides and outcome == "pass":
+            repo_gaps = resolved_gaps
+        row = {"question_id": qid, "title": d["title"], "basis": spec["basis"], "outcome": outcome, "account": account,
+               "repositories": {n: {k: v for k, v in o.items() if k != "finding"} for n, o in repos.items()},
+               "resolved_by_account": resolved_by_account, "why": spec.get("why")}
+        if outcome == "finding":
+            sev_list = [] if account_decides else [o["native_severity"] for o in repo_gaps.values() if o.get("native_severity") in RANK]
+            if account["status"] == "gap" and not spec.get("edge"):
+                sev_list.append(resolved_severity(qid, details, scope))
+            native = max(sev_list, key=RANK.get)
+            base = max(repo_gaps.values(), key=lambda o: RANK.get(o.get("native_severity"), -1))["finding"] if repo_gaps else None
+            if base:
+                evidence = dict(base.get("evidence") or {}, file=f"{min(repo_gaps)}/{(base.get('evidence') or {}).get('file') or ''}".rstrip("/"))
+            else:
+                evidence = {"file": account["arns"][0] if account["arns"] else "account", "lines": None}
+            evidence["evidence_ids"] = account.get("evidence_ids") or []
+            evidence["resources"] = account.get("arns") or []
+            account_text = " ".join(account.get("observations") or [])
+            description = " ".join(x for x in [(base or {}).get("description"), ("Account: " + account_text) if account["status"] == "gap" and account_text else None] if x)
+            gap = (base or {}).get("gap") or ("The account shows: " + account_text if account_text else d["title"] + " is not in place.")
+            recommendation = (base or {}).get("recommendation") or " ".join(account.get("recommendations") or []) or f"Put {d['title'].lower()} in place for the agent-facing surface."
+            meta = dict((base or {}).get("ara_metadata") or {})
+            meta.update(native_severity=native, safety_impact=native in ("BLOCKER", "RISK-SAFETY"), evidence_sources=sources)
+            if qid in CONDITIONAL:
+                meta.setdefault("agent_scope", scope)
+                meta.setdefault("conditional_resolution", f"Resolved to {native}: agent_scope={scope}")
+                meta.setdefault("resolution_reasoning", f"agent_scope {scope} ({scope_source}); " + ("account configuration" if account["status"] == "gap" else "repository analysis") + " shows the gap.")
+            if base is None:
+                meta["effort_basis"] = "not estimated: the contract requires a value; Medium is a placeholder"
+            prio = priority.get(qid, "P2")
+            findings.append({"question_id": qid, "category": SECTIONS[section], "category_display": display.get(SECTIONS[section], SECTIONS[section]),
+                             "category_id": section, "title": (base or {}).get("title") or d["title"], "description": description or d["title"],
+                             "gap": gap, "recommendation": recommendation, "severity": UNIFIED[native], "priority": prio,
+                             "effort": (base or {}).get("effort") or "Medium", "phase": (base or {}).get("phase") or {"P0": 1, "P1": 1, "P2": 2, "P3": 3}[prio],
+                             "evidence": evidence, "ara_metadata": meta})
+            row["native_severity"] = native
+        else:
+            status = {"pass": "pass", "na": "na", "needs_repository": "not_evaluated_source", "unknown": "not_evaluated_source"}[outcome]
+            if outcome == "needs_repository":
+                needs_repo.append(qid)
+                reason = "Only source code answers this question and no repository was analysed: " + (spec.get("why") or "")
+            elif outcome == "unknown":
+                needs_repo.append(qid)
+                reason = "No judged account evidence (" + (", ".join(account.get("open_finding_ids") or []) or "nothing collected") + ") and no repository answered it."
+            elif outcome == "pass":
+                reason = ("Account: " + " ".join(account.get("observations") or [])) if account["status"] == "pass" else f"Repository pass: {', '.join(repo_pass)}"
+                if resolved_by_account:
+                    reason += f" The repository analysis reported a gap ({', '.join(repo_gaps)}); the control is in the account."
+            else:
+                reason = "Not applicable in every analysed repository."
+            evaluations.append({"question_id": qid, "category_id": section, "title": d["title"], "status": status, "reason": reason.strip(),
+                                "evidence_sources": sources})
+        rows.append(row)
+    natives = Counter(f["ara_metadata"]["native_severity"] for f in findings)
+    tier, sub = tier_for(natives["BLOCKER"], natives["RISK-SAFETY"])
+    unified = Counter(f["severity"] for f in findings)
+    judged = len(details) - len(needs_repo)
+    lock = read_json(UPSTREAM / "lock.json")
+    today = datetime.now(timezone.utc).date().isoformat()
+    name = plan_doc["workload_report"]["name"]
+    meta = {"analysis_type": "ara", "analysis_date": today, "td_version": "agentic-readiness-analysis",
+            "td_version_note": f"vendored at {lock['commit']}; evaluated by moda-skill aws-agentic-readiness from account and repository evidence",
+            "evidence_mode": "account", "repo_type": "application", "repo_type_source": "workload (account and repositories)",
+            "agent_scope": scope, "agent_scope_source": scope_source, "portfolio_name": plan_doc["workload"],
+            "context": f"AWS workload {plan_doc['workload']}: account {acc.inventory.get('account_id')}, {', '.join(acc.inventory.get('regions') or [])}",
+            "language": "multiple", "loc": None,
+            "tech_stack": {"language": None, "loc": None, "framework": None, "architecture": f"{len(acc.resources)} AWS resources in scope"},
+            "coverage": {"questions": len(details), "judged": judged, "needs_repository": needs_repo,
+                         "repositories": [{"name": r["name"], "origin": r["origin"], "repository": r.get("repository"), "commit": r.get("commit")} for r in plan_doc["repositories"]],
+                         "needs_local_checkout": plan_doc.get("needs_local_checkout") or [],
+                         "lower_bound": bool(needs_repo),
+                         "note": (f"{len(needs_repo)} of {len(details)} questions need repository source; the tier is a lower bound until a repository is analysed."
+                                  if needs_repo else "Every question was judged.")}}
+    phases = sorted({f["phase"] for f in findings})
+    names = {1: "Blockers", 2: "Safety", 3: "Quality", 4: "Quality"}
+    roadmap = {"phases": phases, "items": [{"phase": p, "phase_name": names[p], "findings": [f["question_id"] for f in findings if f["phase"] == p],
+                                            "summary": f"{sum(f['phase'] == p for f in findings)} findings in phase {p}."} for p in phases]}
+    actions = [{"action": f["title"], "question_ids": [f["question_id"]], "priority": f["priority"], "effort": f["effort"],
+                "rationale": f["recommendation"]} for f in findings if f["ara_metadata"]["native_severity"] == "BLOCKER"]
+    doc = {"repo_name": name, "metadata": meta,
+           "classification": {"tier": tier, "sub_qualifier": sub, "blocker_count": natives["BLOCKER"], "risk_safety_count": natives["RISK-SAFETY"],
+                              "risk_quality_count": natives["RISK-QUALITY"], "info_count": natives["INFO"], "high_count": unified["High"],
+                              "medium_count": unified["Medium"], "low_count": unified["Low"], "rule_matched": RULES_MATCHED[(tier, sub)],
+                              "lower_bound": bool(needs_repo)},
+           "counts": {"total": len(findings), "high": unified["High"], "medium": unified["Medium"], "low": unified["Low"]},
+           "findings": sorted(findings, key=lambda f: (-RANK[f["ara_metadata"]["native_severity"]], SECTION_ORDER.index(f["category_id"]), f["question_id"])),
+           "evaluations": evaluations, "remediation_roadmap": roadmap, "recommended_actions": actions}
+    return doc, rows
+
+
+def esc(value):
+    return htmllib.escape("" if value is None else str(value))
+
+
+def evidence_text(ev):
+    if not isinstance(ev, dict) or not ev.get("file"):
+        return ""
+    text = str(ev["file"]) + (f":{ev['lines']}" if ev.get("lines") else "")
+    if ev.get("evidence_ids"):
+        text += " (evidence " + ", ".join(ev["evidence_ids"][:6]) + ")"
+    return text
+
+
+def workload_markdown(doc):
+    m, c = doc["metadata"], doc["classification"]
+    cov = m["coverage"]
+    tier = c.get("sub_qualifier") or c["tier"]
+    lines = [f"# {doc['repo_name']} - Agentic Readiness Analysis (account and repositories)", "",
+             f"- Date {m['analysis_date']} · {m['context']} · agent scope {m['agent_scope']} ({m['agent_scope_source']})",
+             f"- Definition: AWS Transform managed Agentic Readiness Analysis ({m['td_version_note']})", "",
+             f"## Classification: {tier}" + (" (lower bound)" if c.get("lower_bound") else ""), "",
+             f"This workload has {c['blocker_count']} BLOCKER findings and {c['risk_safety_count']} RISK-SAFETY findings: {c['rule_matched']}. "
+             f"The readiness profile is {tier}.", "", f"**Coverage.** {cov['judged']} of {cov['questions']} questions judged. {cov['note']}"]
+    if cov["needs_repository"]:
+        lines += ["", "Questions that need repository source: " + ", ".join(cov["needs_repository"]) + ". "
+                  "Name a local checkout with the start option `ara <path>`, or keep the workload's code in CodeCommit, which the stage reads."]
+    if cov.get("needs_local_checkout"):
+        lines += ["", "Repositories the pipelines name outside CodeCommit (need a local checkout): " +
+                  ", ".join(f"{x.get('repository')} ({x.get('provider')})" for x in cov["needs_local_checkout"])]
+    lines += ["", "## Findings", "", "| Question | Severity | Title | Evidence |", "|---|---|---|---|"]
+    for f in doc["findings"]:
+        lines.append(f"| {f['question_id']} | {f['ara_metadata']['native_severity']} | {f['title']} | {evidence_text(f['evidence'])} |".replace("\n", " "))
+    lines += ["", "## Detailed findings", ""]
+    for f in doc["findings"]:
+        lines += [f"### {f['question_id']}: {f['title']} ({f['ara_metadata']['native_severity']})", "", f["description"], "",
+                  f"**Gap** {f['gap']}", "", f"**Recommendation** {f['recommendation']}", "", f"Evidence: {evidence_text(f['evidence'])}", "",
+                  "Sources: " + "; ".join(f"{s['source']} {s['verdict']}" for s in f["ara_metadata"]["evidence_sources"]), ""]
+    lines += ["## Questions without a finding", "", "| Question | Status | Reason |", "|---|---|---|"]
+    for e in doc["evaluations"]:
+        lines.append(f"| {e['question_id']} | {e['status']} | {e['reason'].replace('|', '/')} |".replace("\n", " "))
+    return "\n".join(lines) + "\n"
+
+
+def workload_html(doc):
+    m, c = doc["metadata"], doc["classification"]
+    cov = m["coverage"]
+    tier = c.get("sub_qualifier") or c["tier"]
+    emoji = {"Agent-Ready": "🟢", "Pilot-Ready": "🟡", "Remediation Required": "🟠", "Not Agent-Integrable": "🚫"}.get(c["tier"], "")
+    cards = "".join(f'<div class="card"><b>{esc(doc["counts"][k])}</b><span>{esc(label)}</span></div>'
+                    for k, label in (("total", "Total findings"), ("high", "High"), ("medium", "Medium"), ("low", "Low")))
+    by_dim = Counter(f["category_display"] for f in doc["findings"])
+    dims = "".join(f"<tr><td>{esc(name)}</td><td>{by_dim.get(name, 0)}</td></tr>" for name in dict.fromkeys(
+        contract_tables()[1].get(SECTIONS[s], SECTIONS[s]) for s in SECTION_ORDER))
+    cards_f = "".join(
+        f'<article><h3>{esc(f["question_id"])}: {esc(f["title"])} <span class="sev">{esc(f["ara_metadata"]["native_severity"])}</span></h3>'
+        f'<p>{esc(f["description"])}</p><p><b>Gap</b> {esc(f["gap"])}</p><p><b>Recommendation</b> {esc(f["recommendation"])}</p>'
+        f'<p class="small">Effort {esc(f["effort"])} · Evidence <code>{esc(evidence_text(f["evidence"]))}</code> · Sources '
+        + esc("; ".join(f"{s['source']} {s['verdict']}" for s in f["ara_metadata"]["evidence_sources"])) + "</p></article>" for f in doc["findings"])
+    evals = "".join(f"<tr><td>{esc(e['question_id'])}</td><td>{esc(e['status'])}</td><td>{esc(e['reason'])}</td></tr>" for e in doc["evaluations"])
+    need = (f'<p class="callout"><b>A repository is needed for {len(cov["needs_repository"])} questions</b> ({esc(", ".join(cov["needs_repository"]))}). '
+            'The tier is a lower bound until they are analysed: name a local checkout with the start option <code>ara &lt;path&gt;</code>, '
+            'or keep the code in CodeCommit, which the stage reads.</p>') if cov["needs_repository"] else ""
+    css = ("body{font-family:system-ui,sans-serif;margin:2rem;color:#232F3E}table{border-collapse:collapse;width:100%}td,th{border:1px solid #ddd;padding:4px 8px;"
+           "text-align:left;vertical-align:top}.cards{display:flex;gap:1rem}.card{border:1px solid #ddd;padding:.8rem 1.2rem}.card b{display:block;font-size:1.6rem}"
+           ".small{font-size:.85rem;color:#545B64}.sev{font-size:.8rem;background:#F2F3F3;padding:2px 6px}.callout{background:#FFF7E6;padding:.6rem 1rem}"
+           "article{border-top:1px solid #ddd;padding:.4rem 0}")
+    return (f'<!doctype html><html lang="en"><head><meta charset="utf-8"><title>{esc(doc["repo_name"])} - Agentic Readiness Analysis Report</title>'
+            f"<style>{css}</style></head><body><h1>{esc(doc['repo_name'])} - Agentic Readiness Analysis Report</h1>"
+            f'<p class="small">{esc(m["analysis_date"])} · {esc(m["context"])} · agent scope {esc(m["agent_scope"])} ({esc(m["agent_scope_source"])})</p>'
+            f"<h2>Overall analysis: {emoji} {esc(tier)}{' (lower bound)' if c.get('lower_bound') else ''}</h2>"
+            f"<p>{esc(c['rule_matched'])}. {cov['judged']} of {cov['questions']} questions judged from the account and the repositories.</p>{need}"
+            f'<div class="cards">{cards}</div><h2>Findings by dimension</h2><table><tr><th>Dimension</th><th>Findings</th></tr>{dims}</table>'
+            f"<h2>Detailed findings</h2>{cards_f}<h2>Questions without a finding</h2><table><tr><th>Question</th><th>Status</th><th>Reason</th></tr>{evals}</table>"
+            f'<footer class="small"><p>Questions, severities and tier rules: AWS Transform managed Agentic Readiness Analysis, vendored unmodified ({esc(m["td_version_note"])}). '
+            "Evaluated by moda-skill from read-only account evidence and repository analysis; not an AWS Transform service run.</p></footer></body></html>")
+
+
+def write_workload(plan_doc, doc):
+    spec = plan_doc["workload_report"]
+    out = Path(spec["output_dir"])
+    out.mkdir(parents=True, exist_ok=True)
+    write_json(out / spec["files"]["json"], doc)
+    (out / spec["files"]["md"]).write_text(workload_markdown(doc), encoding="utf-8")
+    (out / spec["files"]["html"]).write_text(workload_html(doc), encoding="utf-8")
+    write_json(out / spec["files"]["metadata"], {k: doc["metadata"][k] for k in ("analysis_type", "analysis_date", "td_version")})
+    return out
 
 
 # --------------------------------------------------------------------------------------------------------------------
 # Summary for the report
 # --------------------------------------------------------------------------------------------------------------------
-def summarize(run, schema, corroboration, redactions):
-    plan_doc = read_json(run / STAGE_DIR / "plan.json")
-    repos = []
-    for repo in plan_doc["repositories"]:
-        out = Path(repo["output_dir"])
-        doc = read_json(out / repo["files"]["json"])
-        meta, cls = doc.get("metadata") or {}, doc.get("classification") or {}
-        blockers = [{"question_id": f["question_id"], "title": f.get("title"), "category_display": f.get("category_display"),
-                     "evidence": f.get("evidence")} for f in doc.get("findings") or [] if (f.get("ara_metadata") or {}).get("native_severity") == "BLOCKER"]
-        repos.append({"name": repo["name"], "repo_type": meta.get("repo_type"), "agent_scope": meta.get("agent_scope"),
-                      "service_archetype": meta.get("service_archetype"), "analysis_date": meta.get("analysis_date"),
-                      "tier": cls.get("tier"), "sub_qualifier": cls.get("sub_qualifier"), "rule_matched": cls.get("rule_matched"),
-                      "counts": {k: cls.get(k) for k in ("blocker_count", "risk_safety_count", "risk_quality_count", "info_count")} | {"findings": len(doc.get("findings") or [])},
-                      "blockers": sorted(blockers, key=lambda b: b["question_id"]),
-                      "reports": {k: str((out / v).relative_to(run)) for k, v in repo["files"].items()}})
-    portfolio = None
-    if plan_doc.get("portfolio"):
-        p = plan_doc["portfolio"]
-        out = Path(p["output_dir"])
-        pdoc = read_json(out / p["files"]["json"])
-        cross = [c.get("question_id") for c in pdoc.get("cross_cutting_findings") or [] if isinstance(c, dict)]
-        portfolio = {"name": p["portfolio_name"], "summary": pdoc.get("summary"), "cross_cutting_question_ids": [c for c in cross if c],
-                     "reports": {k: str((out / v).relative_to(run)) for k, v in p["files"].items()}}
-    findings = read_json(run / "04-review/findings.json")
-    doc = {"schema_version": "1.0", "run_id": findings.get("run_id"), "account_id": findings.get("account_id"),
-           "upstream": plan_doc["upstream"], "repositories": repos, "portfolio": portfolio,
-           "schema_check": schema["status"], "redactions": redactions["total"],
-           "corroboration": corroboration["rows"], "corroboration_results": corroboration["results"]}
-    write_json(run / STAGE_DIR / SUMMARY, doc)
-    return doc
+def repo_summary(run, repo):
+    out = Path(repo["output_dir"])
+    doc = read_json(out / repo["files"]["json"])
+    meta, cls = doc.get("metadata") or {}, doc.get("classification") or {}
+    blockers = [{"question_id": f["question_id"], "title": f.get("title"), "category_display": f.get("category_display"), "evidence": f.get("evidence")}
+                for f in doc.get("findings") or [] if (f.get("ara_metadata") or {}).get("native_severity") == "BLOCKER"]
+    return {"name": repo["name"], "origin": repo.get("origin"), "repo_type": meta.get("repo_type"), "agent_scope": meta.get("agent_scope"),
+            "tier": cls.get("tier"), "sub_qualifier": cls.get("sub_qualifier"), "rule_matched": cls.get("rule_matched"),
+            "counts": {k: cls.get(k) for k in ("blocker_count", "risk_safety_count", "risk_quality_count", "info_count")} | {"findings": len(doc.get("findings") or [])},
+            "blockers": sorted(blockers, key=lambda b: b["question_id"]),
+            "reports": {k: str((out / v).relative_to(run)) for k, v in repo["files"].items()}}
 
 
 def finish(run):
-    if (run / STAGE_DIR / SUMMARY).exists():
-        (run / STAGE_DIR / SUMMARY).unlink()
+    _, record = scope_record(run)
+    stage = run / STAGE_DIR
+    if (stage / SUMMARY).exists():
+        (stage / SUMMARY).unlink()
+    plan_doc = read_json(stage / "plan.json")
     redactions = redact(run)
     schema = validate(run)
     if schema["status"] != "pass":
-        return {"status": "schema_check_failed", "schema_check": str(run / STAGE_DIR / "schema-check.json"),
+        return {"status": "schema_check_failed", "schema_check": str(stage / "schema-check.json"),
                 "errors": [f"{r['name']}: {e}" for r in schema["repositories"] for e in r["errors"]]
                 + [f"portfolio: {e}" for e in (schema.get("portfolio") or {}).get("errors", [])]}
-    corroboration = corroborate(run)
-    summary = summarize(run, schema, corroboration, redactions)
-    return {"status": "complete", "summary": str(run / STAGE_DIR / SUMMARY), "redactions": redactions["total"],
-            "tiers": {r["name"]: r["tier"] for r in summary["repositories"]}, "corroboration": corroboration["results"]}
+    doc, rows = workload_document(run, plan_doc, record)
+    doc = redact_value(doc, Counter())
+    errors, warnings = check_report(doc, {k: doc["metadata"][k] for k in ("analysis_type", "analysis_date", "td_version")}, plan_doc["workload_report"]["name"])
+    if errors:
+        return {"status": "workload_report_invalid", "errors": errors}
+    out = write_workload(plan_doc, doc)
+    spec = plan_doc["workload_report"]
+    schema["workload"] = {"name": spec["name"], "errors": [], "warnings": warnings}
+    write_json(stage / "schema-check.json", schema)
+    findings = read_json(run / "04-review/findings.json")
+    c = doc["classification"]
+    portfolio = None
+    if plan_doc.get("portfolio"):
+        p = plan_doc["portfolio"]
+        pdoc = read_json(Path(p["output_dir"]) / p["files"]["json"])
+        cross = [x.get("question_id") for x in pdoc.get("cross_cutting_findings") or [] if isinstance(x, dict)]
+        portfolio = {"name": p["portfolio_name"], "cross_cutting_question_ids": [q for q in cross if q],
+                     "reports": {k: str((Path(p["output_dir"]) / v).relative_to(run)) for k, v in p["files"].items()}}
+    summary = {"schema_version": "2.0", "run_id": findings.get("run_id"), "account_id": findings.get("account_id"),
+               "upstream": plan_doc["upstream"], "evidence_mode": "account",
+               "workload": {"name": spec["name"], "tier": c["tier"], "sub_qualifier": c.get("sub_qualifier"), "rule_matched": c["rule_matched"],
+                            "lower_bound": c.get("lower_bound"), "agent_scope": doc["metadata"]["agent_scope"],
+                            "agent_scope_source": doc["metadata"]["agent_scope_source"],
+                            "counts": {k: c[k] for k in ("blocker_count", "risk_safety_count", "risk_quality_count", "info_count")} | {"findings": len(doc["findings"])},
+                            "coverage": doc["metadata"]["coverage"],
+                            "blockers": [{"question_id": f["question_id"], "title": f["title"], "category_display": f["category_display"], "evidence": f["evidence"]}
+                                         for f in doc["findings"] if f["ara_metadata"]["native_severity"] == "BLOCKER"],
+                            "reports": {k: str((out / v).relative_to(run)) for k, v in spec["files"].items()}},
+               "questions": rows, "repositories": [repo_summary(run, r) for r in plan_doc["repositories"]], "portfolio": portfolio,
+               "schema_check": "pass", "redactions": redactions["total"],
+               "results": dict(Counter(r["outcome"] for r in rows)), "resolved_by_account": [r["question_id"] for r in rows if r["resolved_by_account"]]}
+    write_json(stage / SUMMARY, summary)
+    return {"status": "complete", "summary": str(stage / SUMMARY), "tier": c["tier"] + (" (lower bound)" if c.get("lower_bound") else ""),
+            "blockers": [b["question_id"] for b in summary["workload"]["blockers"]], "judged": doc["metadata"]["coverage"]["judged"],
+            "needs_repository": len(doc["metadata"]["coverage"]["needs_repository"]), "results": summary["results"], "redactions": redactions["total"]}
 
 
 # --------------------------------------------------------------------------------------------------------------------
@@ -656,7 +1020,7 @@ def compare_markdown(result):
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = parser.add_subparsers(dest="command", required=True)
-    for name in ("plan", "redact", "validate", "corroborate", "finish"):
+    for name in ("plan", "redact", "validate", "finish"):
         p = sub.add_parser(name)
         p.add_argument("--run-dir", type=Path, required=True)
     cr = sub.add_parser("check-report", help="schema check of one ARA JSON")
@@ -679,8 +1043,10 @@ def main():
     run = args.run_dir.resolve()
     if args.command == "plan":
         doc = plan(run)
-        print(json.dumps({"status": "planned", "plan": str(run / STAGE_DIR / "plan.json"), "repositories": [r["name"] for r in doc["repositories"]],
-                          "portfolio": bool(doc["portfolio"]), "upstream_commit": doc["upstream"]["commit"]}))
+        print(json.dumps({"status": "planned", "plan": str(run / STAGE_DIR / "plan.json"),
+                          "repositories": [(r["name"], r["origin"]) for r in doc["repositories"]], "portfolio": bool(doc["portfolio"]),
+                          "workload_report": doc["workload_report"]["name"], "needs_local_checkout": len(doc["needs_local_checkout"]),
+                          "upstream_commit": doc["upstream"]["commit"]}))
         return 0
     if args.command == "redact":
         doc = redact(run)
@@ -690,10 +1056,6 @@ def main():
         doc = validate(run)
         print(json.dumps({"status": doc["status"], "errors": doc["errors"], "schema_check": str(run / STAGE_DIR / "schema-check.json")}))
         return 0 if doc["status"] == "pass" else 1
-    if args.command == "corroborate":
-        doc = corroborate(run)
-        print(json.dumps({"status": "written", "results": doc["results"]}))
-        return 0
     result = finish(run)
     print(json.dumps(result, ensure_ascii=False))
     return 0 if result["status"] == "complete" else 1

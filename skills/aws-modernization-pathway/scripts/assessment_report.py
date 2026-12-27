@@ -1954,10 +1954,11 @@ def kubernetes_markdown(doc, by_id):
 AGENT_PAGE = ("p-agents", "Agent readiness")
 ARA_TIER_COLOUR = {"Agent-Ready": kit.STATUS["PASS"][1], "Pilot-Ready": kit.STATUS["WARN"][1], "Remediation Required": kit.STATUS["FAIL"][1],
                    "Not Agent-Integrable": kit.STATUS["FAIL"][1]}
-ARA_RESULT_COLOUR = {"resolved by account": kit.STATUS["PASS"][1], "confirmed": kit.INK, "conflicts": kit.STATUS["FAIL"][1],
-                     "not checkable": kit.STATUS["UNKNOWN"][1]}
-ARA_VERDICT = {"gap": "finding", "pass": "pass", "na": "not applicable", "not_evaluated": "not evaluated", "missing": "not in the report"}
-ARA_ACCOUNT = {"pass": "control present", "gap": "gap", "unknown": "no judged evidence"}
+ARA_OUTCOME = {"finding": ("finding", kit.STATUS["FAIL"][1]), "pass": ("pass", kit.STATUS["PASS"][1]), "na": ("not applicable", kit.MUTED),
+               "needs_repository": ("needs a repository", kit.STATUS["UNKNOWN"][1]), "unknown": ("no judged evidence", kit.STATUS["UNKNOWN"][1])}
+ARA_VERDICT = {"gap": "gap", "pass": "pass", "na": "not applicable", "not_evaluated": "not evaluated", "missing": "not in the report",
+               "unknown": "no judged evidence", "not_applicable": "-"}
+ARA_BASIS = {"account": "account", "account+source": "account and source", "source": "source only"}
 
 
 def load_agentic_readiness(run, scope_doc, inventory):
@@ -1974,7 +1975,7 @@ def load_agentic_readiness(run, scope_doc, inventory):
 
 
 def ara_tier_text(r):
-    return r.get("sub_qualifier") or r.get("tier") or "unknown"
+    return (r.get("sub_qualifier") or r.get("tier") or "unknown") + (" (lower bound)" if r.get("lower_bound") else "")
 
 
 def ara_link(run, out, rel, label):
@@ -1992,9 +1993,17 @@ def ara_evidence_text(ev):
 
 
 def ara_short_lead(doc):
-    repos = doc.get("repositories") or []
-    parts = [f"{r['name']} {ara_tier_text(r)} ({kit.counted(len(r.get('blockers') or []), 'BLOCKER')})" for r in repos]
-    return "Agent readiness (ARA): " + "; ".join(parts) + "."
+    w = doc.get("workload") or {}
+    cov = w.get("coverage") or {}
+    return (f"Agent readiness (ARA): {ara_tier_text(w)}, {kit.counted(len(w.get('blockers') or []), 'BLOCKER')}, "
+            f"{cov.get('judged', '?')} of {cov.get('questions', 43)} questions judged.")
+
+
+def ara_repo_cell(row):
+    parts = []
+    for name, o in (row.get("repositories") or {}).items():
+        parts.append(f"{name}: {ARA_VERDICT.get(o.get('verdict'), o.get('verdict'))}" + (f" ({o['native_severity']})" if o.get("native_severity") else ""))
+    return "; ".join(parts) or ("no repository" if row.get("basis") != "account" else "-")
 
 
 def agentic_html(doc, enabled, run, out):
@@ -2004,90 +2013,81 @@ def agentic_html(doc, enabled, run, out):
         return ('<h2><span class="hn">5 · </span>Agent readiness</h2><div class="callout"><p><b>The agentic readiness analysis has not finished.</b> '
                 'The start option ara was given, but 04-agentic-readiness/agentic-readiness.json does not exist yet. Run the aws-agentic-readiness '
                 'stage, then render this report again.</p></div>')
-    upstream = doc.get("upstream") or {}
-    repos = doc.get("repositories") or []
+    upstream, w = doc.get("upstream") or {}, doc.get("workload") or {}
+    cov, c = w.get("coverage") or {}, w.get("counts") or {}
+    tile = (f'<table class="software-table"><thead><tr><th>Workload</th><th>Tier</th><th>Agent scope</th><th>BLOCKER</th><th>RISK-SAFETY</th><th>RISK-QUALITY</th>'
+            f'<th>INFO</th><th>Questions judged</th><th>Full report</th></tr></thead><tbody><tr><td><b>{kit.esc(w.get("name"))}</b></td>'
+            f'<td>{kit.chip(ara_tier_text(w), ARA_TIER_COLOUR.get(w.get("tier"), kit.MUTED))}</td><td class="small">{kit.esc(w.get("agent_scope"))} ({kit.esc(w.get("agent_scope_source"))})</td>'
+            + "".join(f'<td>{kit.esc(c.get(k, "-"))}</td>' for k in ("blocker_count", "risk_safety_count", "risk_quality_count", "info_count"))
+            + f'<td>{kit.esc(cov.get("judged"))} of {kit.esc(cov.get("questions"))}</td><td class="small">{ara_link(run, out, (w.get("reports") or {}).get("html"), "ARA report")}</td></tr></tbody></table>')
+    need = ""
+    if cov.get("needs_repository"):
+        need = (f'<div class="callout"><p><b>A repository is needed for {len(cov["needs_repository"])} of {kit.esc(cov.get("questions"))} questions</b> '
+                f'({kit.esc(", ".join(cov["needs_repository"]))}): only source code answers them, so the tier above is a lower bound. Name a local checkout with '
+                f'the start option <code>ara &lt;path&gt;</code>, or keep the code in CodeCommit, which the stage reads after you agree to source reading.</p>'
+                + (f'<p class="small">Repositories the pipelines name outside CodeCommit: {kit.esc(", ".join(str(x.get("repository")) for x in cov.get("needs_local_checkout") or []))}.</p>'
+                   if cov.get("needs_local_checkout") else "") + '</div>')
+    repos = cov.get("repositories") or []
+    repo_line = ("Repositories analysed with the definition itself: " + ", ".join(
+        f'{kit.esc(r["name"])} ({kit.esc(r.get("origin"))}' + (f' {kit.esc(str(r.get("commit"))[:8])}' if r.get("commit") else "") + ")" for r in repos) + ". "
+        + " ".join(ara_link(run, out, (r.get("reports") or {}).get("html"), f"{r['name']} report") for r in doc.get("repositories") or [])) if repos else "No repository was analysed."
+    blockers = "".join(f'<li><b>{kit.esc(b["question_id"])}</b> {kit.esc(b.get("title") or "")} <span class="small">({kit.esc(b.get("category_display") or "-")}'
+                       + (f' · <code>{kit.esc(ara_evidence_text(b.get("evidence")))}</code>' if ara_evidence_text(b.get("evidence")) else "") + ")</span></li>"
+                       for b in w.get("blockers") or [])
     rows = []
-    for r in repos:
-        c = r.get("counts") or {}
-        rows.append(f'<tr><td><b>{kit.esc(r["name"])}</b></td><td class="small">{kit.esc(r.get("repo_type") or "-")}</td>'
-                    f'<td class="small">{kit.esc(r.get("agent_scope") or "-")}</td>'
-                    f'<td>{kit.chip(ara_tier_text(r), ARA_TIER_COLOUR.get(r.get("tier"), kit.MUTED))}</td>'
-                    + "".join(f'<td>{kit.esc(c.get(k, "-"))}</td>' for k in ("blocker_count", "risk_safety_count", "risk_quality_count", "info_count"))
-                    + f'<td class="small">{ara_link(run, out, (r.get("reports") or {}).get("html"), "ARA report")}</td></tr>')
-    table = ('<table class="software-table"><thead><tr><th>Repository</th><th>Type</th><th>Agent scope</th><th>Tier</th><th>BLOCKER</th><th>RISK-SAFETY</th>'
-             f'<th>RISK-QUALITY</th><th>INFO</th><th>Full report</th></tr></thead><tbody>{"".join(rows)}</tbody></table>')
-    blockers = []
-    for r in repos:
-        items = "".join(f'<li><b>{kit.esc(b["question_id"])}</b> {kit.esc(b.get("title") or "")} <span class="small">({kit.esc(b.get("category_display") or "-")}'
-                        + (f' · <code>{kit.esc(ara_evidence_text(b.get("evidence")))}</code>' if ara_evidence_text(b.get("evidence")) else "") + ")</span></li>"
-                        for b in r.get("blockers") or [])
-        blockers.append(f'<h4>{kit.esc(r["name"])}</h4>' + (f"<ul>{items}</ul>" if items else '<p class="small">No BLOCKER.</p>'))
-    portfolio = ""
-    if doc.get("portfolio"):
-        p = doc["portfolio"]
-        cross = ", ".join(p.get("cross_cutting_question_ids") or []) or "none"
-        portfolio = (f'<p class="small">Portfolio analysis ({len(repos)} repositories, managed Portfolio Agentic Readiness Analysis): cross-cutting questions {kit.esc(cross)}. '
-                     f'{ara_link(run, out, (p.get("reports") or {}).get("html"), "Portfolio ARA report")}.</p>')
-    corr = []
-    for row in doc.get("corroboration") or []:
-        verdict, account = row.get("repository_verdict") or {}, row.get("account") or {}
-        repo_text = ARA_VERDICT.get(verdict.get("verdict"), verdict.get("verdict") or "-") + (f' ({verdict["native_severity"]})' if verdict.get("native_severity") else "")
-        repo_ev = ara_evidence_text(verdict.get("evidence"))
-        refs = " ".join(f'<a href="#{kit.esc(f)}">{kit.esc(f)}</a>' for f in account.get("finding_ids") or [])
-        evidence = " ".join(f'<a href="#ev-{kit.esc(e)}">{kit.esc(e)}</a>' for e in (account.get("evidence_ids") or [])[:6])
-        more = f' +{len(account["evidence_ids"]) - 6}' if len(account.get("evidence_ids") or []) > 6 else ""
-        gaps = "; ".join(account.get("gaps") or [])
-        corr.append(f'<tr><td class="small">{kit.esc(row.get("repository"))}</td><td><b>{kit.esc(row.get("question_id"))}</b><div class="small">{kit.esc(row.get("question") or row.get("topic"))}</div></td>'
-                    f'<td class="small">{kit.esc(repo_text)}' + (f'<div><code>{kit.esc(repo_ev)}</code></div>' if repo_ev else "") + '</td>'
-                    f'<td class="small">{kit.esc(ARA_ACCOUNT.get(account.get("status"), account.get("status") or "-"))}<div>{kit.esc(account.get("evidence") or "")}</div>'
-                    + (f'<div>{kit.esc(gaps)}</div>' if gaps else "") + '</td>'
-                    f'<td>{kit.chip(row.get("result") or "-", ARA_RESULT_COLOUR.get(row.get("result"), kit.MUTED))}</td>'
-                    f'<td class="small">{refs or "-"}<div>{evidence or "-"}{more}</div></td>'
-                    f'<td class="small">{kit.esc(row.get("limits") or "")}</td></tr>')
-    results = doc.get("corroboration_results") or {}
-    corr_table = ('<table class="software-table"><thead><tr><th>Repository</th><th>ARA question</th><th>Repository (declared in source)</th><th>Account (configuration)</th>'
-                  f'<th>Result</th><th>Findings / evidence</th><th>Limits</th></tr></thead><tbody>{"".join(corr)}</tbody></table>') if corr else '<p class="small">No corroboration rows.</p>'
+    for r in doc.get("questions") or []:
+        acc = r.get("account") or {}
+        label, colour = ARA_OUTCOME.get(r.get("outcome"), (r.get("outcome"), kit.MUTED))
+        refs = " ".join(f'<a href="#{kit.esc(f)}">{kit.esc(f)}</a>' for f in acc.get("finding_ids") or [])
+        evidence = " ".join(f'<a href="#ev-{kit.esc(e)}">{kit.esc(e)}</a>' for e in (acc.get("evidence_ids") or [])[:6])
+        more = f' +{len(acc["evidence_ids"]) - 6}' if len(acc.get("evidence_ids") or []) > 6 else ""
+        obs = "; ".join((acc.get("observations") or [])[:2])
+        rows.append(f'<tr><td><b>{kit.esc(r["question_id"])}</b><div class="small">{kit.esc(r.get("title"))}</div></td><td class="small">{kit.esc(ARA_BASIS.get(r.get("basis"), r.get("basis")))}</td>'
+                    f'<td class="small">{kit.esc(ARA_VERDICT.get(acc.get("status"), acc.get("status") or "-"))}' + (f'<div>{kit.esc(obs)}</div>' if obs else "") + '</td>'
+                    f'<td class="small">{kit.esc(ara_repo_cell(r))}</td><td>{kit.chip(label + (" (" + r["native_severity"] + ")" if r.get("native_severity") else ""), colour)}'
+                    + ('<div class="small">resolved by account</div>' if r.get("resolved_by_account") else "") + '</td>'
+                    f'<td class="small">{refs or "-"}<div>{evidence or "-"}{more}</div></td></tr>')
+    table = ('<table class="software-table"><thead><tr><th>ARA question</th><th>Answered by</th><th>Account (configuration)</th><th>Repositories (declared in source)</th>'
+             f'<th>Result</th><th>Findings / evidence</th></tr></thead><tbody>{"".join(rows)}</tbody></table>')
+    results = doc.get("results") or {}
     commit = str(upstream.get("commit") or "")[:12]
     return (f'<h2><span class="hn">5 · </span>Agent readiness</h2>'
-            f'<p class="lead">Whether the systems of this workload are ready to be called by AI agents, from the AWS Transform managed Agentic Readiness Analysis '
-            f'(43 questions in 8 sections; definition at commit {kit.esc(commit)}, used unmodified). It reads the source code and configuration of each repository '
-            f'and makes no AWS calls. The tiers and BLOCKERs below are its own result. The account corroboration next to them comes from the read-only '
-            f'configuration this assessment collected and does not change the tier.</p>{table}{portfolio}'
-            f'<h3>BLOCKERs</h3><p class="small">A BLOCKER must be resolved before any agent integration. Each names the file the analysis cited.</p>{"".join(blockers)}'
-            f'<h3>Account corroboration</h3><p class="small">For questions the account can answer, the repository verdict (declared in source) sits next to what the '
-            f'live account shows (configuration): resolved by account = the control exists in the account although the repository does not declare it; '
-            f'confirmed = both agree; conflicts = the repository declares a control the account does not have; not checkable = no judged evidence on one side. '
-            f'Results: {kit.esc(", ".join(f"{k} {v}" for k, v in results.items()) or "none")}.</p>{corr_table}'
-            f'<p class="small">The ARA reports are written in English by the analysis itself; secret-looking values in cited snippets were masked '
-            f'({kit.esc(doc.get("redactions", 0))} values). Schema check: {kit.esc(doc.get("schema_check") or "-")}.</p>')
+            f'<p class="lead">Whether the systems of this workload are ready to be called by AI agents, judged on the 43 questions of the AWS Transform managed '
+            f'Agentic Readiness Analysis (definition at commit {kit.esc(commit)}, used unmodified for the questions, severities and tier rules). The account this '
+            f'assessment read answers the questions it can (identity at the entry points, IAM scoping, secrets, audit logs, rate limits, tracing, alarms, IaC, '
+            f'rollback, encryption); the repositories answer the rest. A gap on either side is a finding; for identity and rate limits at the edge, a control on '
+            f'either side is enough.</p>{tile}{need}<p class="small">{repo_line}</p>'
+            f'<h3>BLOCKERs</h3><p class="small">A BLOCKER must be resolved before any agent integration.</p>'
+            + (f"<ul>{blockers}</ul>" if blockers else '<p class="small">No BLOCKER among the judged questions.</p>')
+            + f'<h3>Evidence per question</h3><p class="small">Results: {kit.esc(", ".join(f"{ARA_OUTCOME.get(k, (k,))[0]} {v}" for k, v in results.items()))}. '
+            f'Resolved by account = the repository analysis reported a gap and the account has the control.</p>{table}'
+            f'<p class="small">Secret-looking values in cited snippets were masked ({kit.esc(doc.get("redactions", 0))} values). Schema check: {kit.esc(doc.get("schema_check") or "-")}.</p>')
 
 
 def agentic_markdown(doc, enabled):
     if not doc:
         return (["## 5. Agent readiness", "", "The agentic readiness analysis has not finished (start option ara given; 04-agentic-readiness/agentic-readiness.json missing).", ""]
                 if enabled else [])
-    upstream = doc.get("upstream") or {}
+    upstream, w = doc.get("upstream") or {}, doc.get("workload") or {}
+    cov, c = w.get("coverage") or {}, w.get("counts") or {}
     out = ["## 5. Agent readiness", "",
-           f"AWS Transform managed Agentic Readiness Analysis, definition at commit {str(upstream.get('commit') or '')[:12]} (unmodified); the tiers are its own result.", "",
-           "| Repository | Type | Agent scope | Tier | BLOCKER | RISK-SAFETY | RISK-QUALITY | INFO | Full report |", "|---|---|---|---|---:|---:|---:|---:|---|"]
-    for r in doc.get("repositories") or []:
-        c = r.get("counts") or {}
-        out.append(f"| {r['name']} | {r.get('repo_type') or '-'} | {r.get('agent_scope') or '-'} | {ara_tier_text(r)} | {c.get('blocker_count', '-')} | "
-                   f"{c.get('risk_safety_count', '-')} | {c.get('risk_quality_count', '-')} | {c.get('info_count', '-')} | {(r.get('reports') or {}).get('html', '-')} |")
-    out += ["", "### BLOCKERs", ""]
-    for r in doc.get("repositories") or []:
-        out += [f"- **{r['name']}**: " + (", ".join(f"{b['question_id']} {b.get('title') or ''}".strip() + (f" (`{ara_evidence_text(b.get('evidence'))}`)" if ara_evidence_text(b.get("evidence")) else "")
-                                               for b in r.get("blockers") or []) or "none")]
-    if doc.get("portfolio"):
-        p = doc["portfolio"]
-        out += ["", f"Portfolio: cross-cutting questions {', '.join(p.get('cross_cutting_question_ids') or []) or 'none'} ({(p.get('reports') or {}).get('html', '-')})."]
-    out += ["", "### Account corroboration", "", "| Repository | ARA question | Repository (declared in source) | Account (configuration) | Result | Findings / evidence |", "|---|---|---|---|---|---|"]
-    for row in doc.get("corroboration") or []:
-        verdict, account = row.get("repository_verdict") or {}, row.get("account") or {}
-        repo_text = ARA_VERDICT.get(verdict.get("verdict"), verdict.get("verdict") or "-") + (f" ({verdict['native_severity']})" if verdict.get("native_severity") else "")
-        refs = ", ".join((account.get("finding_ids") or []) + (account.get("evidence_ids") or [])[:6]) or "-"
-        out.append(f"| {row.get('repository')} | {row.get('question_id')} {row.get('question') or ''} | {repo_text} | "
-                   f"{ARA_ACCOUNT.get(account.get('status'), account.get('status') or '-')} | {row.get('result')} | {refs} |".replace("\n", " "))
+           f"43 questions of the AWS Transform managed Agentic Readiness Analysis (definition at commit {str(upstream.get('commit') or '')[:12]}, unmodified), "
+           "answered from the account and the repositories.", "",
+           f"- Tier: **{ara_tier_text(w)}** ({w.get('rule_matched')}); agent scope {w.get('agent_scope')} ({w.get('agent_scope_source')})",
+           f"- BLOCKER {c.get('blocker_count')} · RISK-SAFETY {c.get('risk_safety_count')} · RISK-QUALITY {c.get('risk_quality_count')} · INFO {c.get('info_count')}",
+           f"- Questions judged: {cov.get('judged')} of {cov.get('questions')} · full report {(w.get('reports') or {}).get('html', '-')}", ""]
+    if cov.get("needs_repository"):
+        out += [f"A repository is needed for {len(cov['needs_repository'])} questions ({', '.join(cov['needs_repository'])}); the tier is a lower bound until they are analysed. "
+                "Name a local checkout with `ara <path>`, or keep the code in CodeCommit.", ""]
+    out += ["### BLOCKERs", ""] + ([f"- {b['question_id']} {b.get('title') or ''}" + (f" (`{ara_evidence_text(b.get('evidence'))}`)" if ara_evidence_text(b.get("evidence")) else "")
+                                    for b in w.get("blockers") or []] or ["- none among the judged questions"])
+    out += ["", "### Evidence per question", "", "| ARA question | Answered by | Account | Repositories | Result | Findings / evidence |", "|---|---|---|---|---|---|"]
+    for r in doc.get("questions") or []:
+        acc = r.get("account") or {}
+        result = ARA_OUTCOME.get(r.get("outcome"), (r.get("outcome"),))[0] + (f" ({r['native_severity']})" if r.get("native_severity") else "") + (", resolved by account" if r.get("resolved_by_account") else "")
+        refs = ", ".join((acc.get("finding_ids") or []) + (acc.get("evidence_ids") or [])[:6]) or "-"
+        out.append(f"| {r['question_id']} {r.get('title') or ''} | {ARA_BASIS.get(r.get('basis'), r.get('basis'))} | {ARA_VERDICT.get(acc.get('status'), acc.get('status') or '-')} | "
+                   f"{ara_repo_cell(r)} | {result} | {refs} |".replace("\n", " "))
     return out + [""]
 
 
@@ -2632,10 +2632,13 @@ def render(args):
                    "directions_conditional": sum(c["status"] == "conditional" for c in moves),
                    "note": "an open question groups the open checks of one rule; quote these counts in the final message"},
         "wall_clock_minutes": run_minutes(inventory),
-        "agentic_readiness": ({"repositories": [{"name": r["name"], "tier": r.get("tier"), "sub_qualifier": r.get("sub_qualifier"),
-                                                 "blockers": [b["question_id"] for b in r.get("blockers") or []]} for r in ara_doc.get("repositories") or []],
-                               "portfolio": (ara_doc.get("portfolio") or {}).get("name"), "corroboration": ara_doc.get("corroboration_results"),
-                               "upstream_commit": (ara_doc.get("upstream") or {}).get("commit")} if ara_doc else ("pending" if ara_enabled else None)),
+        "agentic_readiness": ({"tier": (ara_doc.get("workload") or {}).get("tier"), "lower_bound": (ara_doc.get("workload") or {}).get("lower_bound"),
+                               "blockers": [b["question_id"] for b in (ara_doc.get("workload") or {}).get("blockers") or []],
+                               "judged": ((ara_doc.get("workload") or {}).get("coverage") or {}).get("judged"),
+                               "needs_repository": ((ara_doc.get("workload") or {}).get("coverage") or {}).get("needs_repository"),
+                               "repositories": [{"name": r["name"], "tier": r.get("tier")} for r in ara_doc.get("repositories") or []],
+                               "results": ara_doc.get("results"), "upstream_commit": (ara_doc.get("upstream") or {}).get("commit")}
+                              if ara_doc else ("pending" if ara_enabled else None)),
         "specialists": [{"specialist": sp["specialist"], "role": sp["role"], "recommendations": len(sp.get("recommendations") or []),
                          "pathways": {p: statuses.get(p) for p in sp.get("pathways", [])}, "diagram": (sp.get("diagram") or {}).get("svg")} for sp in specialists],
         "run_metadata": run_meta}, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")

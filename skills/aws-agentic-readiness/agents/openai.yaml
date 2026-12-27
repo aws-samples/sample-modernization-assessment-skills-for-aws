@@ -1,4 +1,4 @@
 interface:
   display_name: "04a - AWS agentic readiness (optional)"
   short_description: "Agent readiness of the workload's repositories (ARA)"
-  default_prompt: "Use $aws-agentic-readiness to run the managed Agentic Readiness Analysis on the repositories in scope.json and corroborate it from the account evidence."
+  default_prompt: "Use $aws-agentic-readiness to judge agent readiness on the managed Agentic Readiness Analysis questions from the account evidence and the workload repositories."

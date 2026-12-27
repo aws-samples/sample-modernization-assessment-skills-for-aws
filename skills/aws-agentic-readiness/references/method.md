@@ -1,71 +1,76 @@
 # Agentic readiness: method
 
-## Why a separate layer
+## Why the account is a primary input
 
-ARA is a design-time review of one repository. It reads source, IaC, CI/CD and configuration, and it cannot see
-what was created in the console, IaC that drifted, or controls that live in the account rather than in the code.
-This toolkit already reads the account read-only, so it adds that view next to the ARA verdict instead of folding it
-in. Folding it in would make the tier differ from an AWS Transform run of the same repository for reasons a reader
-cannot see; keeping it separate keeps both comparable.
+A repository-only ARA run reads source, IaC, CI/CD and configuration. When the infrastructure was created in the
+console, or the IaC drifted, or a control lives only in the account (a CloudTrail trail, a web ACL, an alarm), it
+cannot judge it, and a workload whose repository holds no IaC is hard to assess at all. This toolkit already reads
+the account read-only, so the account answers the questions it can, and the repositories answer the questions only
+source can answer. The questions, severities, priorities and tier rules stay those of the vendored definition, so the
+result keeps the ARA vocabulary and contract.
 
-## Inputs
+## Evidence per question
 
-| Input | Where it comes from | Evidence level |
+`assets/account-questions.json` gives every one of the 43 questions a basis:
+
+| Basis | Questions | Account evidence |
 |---|---|---|
-| ARA findings and evaluations | `04-agentic-readiness/services/<name>/agentic-readiness-analysis/<name>-ara-report.json` | `source_declared` |
-| Account checks | `04-review/findings.json` (rule IDs in `assets/corroboration.json`) | `configuration` |
-| WAF rate-based rules | the `wafv2 get-web-acl-for-resource` response behind a passing `SEC_WAF` check | `configuration` |
-| Lambda tracing | `TracingConfig.Mode` of the in-scope Lambda functions in the inventory | `configuration` |
+| account | AUTH-Q2, OBS-Q2, ENG-Q1, ENG-Q3, ENG-Q5 | IAM wildcard and PassRole checks; alarm coverage and alarm targets; IaC coverage, stack drift, Config recorder; ECS deployment circuit breaker; RDS, EBS, S3 and ElastiCache encryption at rest |
+| account+source | API-Q2, API-Q6, API-Q7, API-Q8, AUTH-Q1, AUTH-Q5, AUTH-Q6, AUTH-Q7, STATE-Q5, DISC-Q3, OBS-Q1, OBS-Q3, ENG-Q2 | API Gateway APIs; queues, state machines, topics, EventBridge rules; WAF rate-based rules and usage plans; load balancer authenticate actions and Cognito; Secrets Manager rotation and secrets in task definitions; CloudTrail, access logs, log retention; Glue Data Catalog; Lambda X-Ray, tracing sidecars, the EKS observability add-on; custom metric namespaces; pipeline test stage |
+| source | the other 25 | none: idempotency, compensation, concurrency, error bodies, field-level data scoping, residency statements, schema versioning and API tests are in code and documentation |
 
-No AWS call is made for corroboration. A question whose account evidence was not collected, was denied, or applies
-to no in-scope resource is `not checkable`; it is never guessed.
+The account result of a question is `gap` when a judged check fails or warns or a fact shows the control missing,
+`pass` when every judged item passes, and `unknown` when nothing was judged. For `pass_only` facts (an API Gateway
+API, a Glue catalog, an event bus) their presence can pass a question, and their absence is not a gap.
 
-## Questions and limits
+## Combining
 
-| ARA question | Account evidence | Limit |
+| Account | Repositories | Result |
 |---|---|---|
-| AUTH-Q5 credential management | `SECRET_ROTATION`, `ECS_SECRETS_IN_ENVIRONMENT` | Credentials the application builds or reads outside the account are seen only in the repository. |
-| AUTH-Q6 audit logging | `CLOUDTRAIL_LOGGING`, `ELB_ACCESS_LOGS`, `CLOUDFRONT_LOGGING` | Account logs record AWS API calls and HTTP requests, not the agent or user an application action was taken for. |
-| STATE-Q5 rate limiting | `SEC_WAF`, `CLOUDFRONT_WAF`, rate-based rules in the associated web ACL | API Gateway stage throttling is not collected. A web ACL without a rate-based rule does not limit request rates. |
-| OBS-Q1 tracing | Active X-Ray tracing on in-scope Lambda functions | X-Ray and Application Signals settings of containers and instances are not collected. |
-| OBS-Q2 alerting | `ALARM_COVERAGE`, `ALARM_NOTIFICATION_TARGET` | Alarms show that thresholds and notifications exist, not that they are tuned to error rates and latency. |
-| ENG-Q1 infrastructure governance | `IAC_COVERAGE`, `STACK_DRIFT` | Resources managed outside CloudFormation (for example Terraform) count as unmanaged. |
+| gap | any | finding, at the definition's severity for the resolved agent scope (the higher of both sides) |
+| any | a finding | finding (the repository's text, effort and phase; the account observations added) |
+| pass | pass or none | pass |
+| none (source-only question) | pass | pass |
+| none (source-only question) | none | `not_evaluated_source`: a repository is needed |
 
-The account result of a question is `pass` when every judged check passes, `gap` when any fails or warns, and
-`unknown` when nothing was judged. It applies to the whole workload; the same account result sits next to the verdict
-of every repository.
+For AUTH-Q1 and STATE-Q5 (identity and rate limits at the entry point), a control on either side is enough: an
+authenticate action or a web ACL with a rate-based rule passes the question even when the repository analysis
+reported the gap (`resolved_by_account`), and a load balancer without them, with no repository analysed, is
+`not_evaluated_source`, because the application may authenticate in code.
 
-## Results
+`not_evaluated_source` is an extension of the contract's evaluation statuses, accepted only in a report whose
+`metadata.evidence_mode` is `account`. The report also carries `metadata.coverage` (`judged`, `needs_repository`,
+the repositories analysed, the repositories that need a local checkout) and `classification.lower_bound`. Since a
+question without evidence never produces a finding, the tier of a report with `needs_repository` questions is a lower
+bound: analysing the repositories can only add findings.
 
-| Repository verdict | Account result | Result | Reading |
-|---|---|---|---|
-| finding | pass | resolved by account | The control exists in the account although the repository does not declare it. Worth moving into code; the ARA finding stays. |
-| finding | gap | confirmed | Both sides show the gap. |
-| pass | pass | confirmed | Both sides show the control. |
-| pass | gap | conflicts | The repository declares the control, the account does not have it (drift, another environment, or not deployed). |
-| N/A or not evaluated | any | not checkable | ARA did not judge the question for this repository. |
-| any | unknown | not checkable | No judged account evidence. |
+Each finding's `evidence` is `{file, lines, evidence_ids, resources}`: `file` is `<repository>/<path>` for a
+repository finding, or the first resource ARN for an account finding; `evidence_ids` and `resources` name the
+collected calls and the ARNs. `ara_metadata.evidence_sources` lists every side's verdict with its evidence level
+(`configuration` for the account, `source_declared` for a repository).
+
+## Agent scope
+
+The person's `ara-scope` when given; else `write-enabled` when any repository analysis resolved it so; else
+`read-only`, the definition's default when the write surface is unknown. The scope decides the severity of the
+conditional and scope-calibrated questions as the question bank describes.
+
+## Limits
+
+- The account answers configuration, not behaviour: CloudTrail on does not show that the application logs the
+  principal of each write; an alarm does not show that it is tuned to error rates.
+- API Gateway stage throttling and container X-Ray settings beyond sidecars are not collected yet.
+- CodeCommit is read at the commit the default branch points to, capped at 2,000 files and 20 MB per repository;
+  binary and vendored files are skipped. Other Git hosts need a local checkout.
 
 ## Schema check
 
-`ara.py validate` (and `finish`) checks each per-repository bundle against the vendored
-`references/04-output-contract.md`:
-
-- the four files `<name>-ara-report.{md,json,html}` and `<name>-ara-report.metadata.json`;
-- the top-level keys `repo_name`, `metadata`, `classification`, `counts`, `findings`, `evaluations`,
-  `remediation_roadmap`, `recommended_actions` (extra keys are allowed and listed as warnings: clients add some);
-- `metadata.analysis_type == "ara"`, `td_version`, an ISO date, and the same three fields in the sidecar;
-- the 13 per-finding fields and `ara_metadata` (`native_severity`, `safety_impact`; the conditional trio on API-Q4,
-  STATE-Q1, AUTH-Q6, DATA-Q1, DATA-Q2; `data_q1_subchecks` on DATA-Q1); unified severity mapped from the native one;
-  `category_display` mapped from `category`; priority against the static table (a difference is a warning);
-- every one of the 43 question IDs of the vendored question bank exactly once across `findings[]` and `evaluations[]`;
-- `classification` counts, tier and sub-qualifier as the classification table derives them from the findings, and
-  `counts` consistent with the findings;
-- an HTML file that fetches no external asset, and no secret-looking value left after redaction.
-
-The portfolio bundle is checked for its four files, its top-level keys, `analysis_type: portfolio-ara`, the sidecar
-with `portfolio_name_source`, and the same repositories as the plan. A bundle that passes can be consumed by the
-portfolio definition and by planning definitions that read ARA JSON.
+`ara.py validate` (and `finish`) checks each repository bundle against the vendored `references/04-output-contract.md`:
+the four files; the top-level keys (extra keys are warnings); the 13 per-finding fields and `ara_metadata`, with the
+conditional trio and the DATA-Q1 sub-checks; each of the 43 questions exactly once across `findings[]` and
+`evaluations[]`; tier and counts derived from the findings; the sidecar; a self-contained HTML; no secret-looking value
+left. The workload report passes the same check. The portfolio bundle is checked for its files, keys, sidecar and
+repositories.
 
 ## Comparing with AWS Transform
 
@@ -74,6 +79,5 @@ python3 scripts/ara.py compare --reference <aws-transform>/<name>-ara-report.jso
   --candidate "$RUN_DIR/04-agentic-readiness/services/<name>/agentic-readiness-analysis/<name>-ara-report.json" --markdown
 ```
 
-It prints whether the tier and the BLOCKER IDs match and lists every question whose outcome differs (native
-severity of a finding, or the evaluation status). Results on the sample Spring Boot repository are in
-[docs/VALIDATION.md](https://github.com/aws-samples/sample-modernization-assessment-skills-for-aws/blob/main/docs/VALIDATION.md#agentic-readiness-ara).
+Compare a repository report with an AWS Transform run of the same repository; the workload report adds the account
+and is not expected to match it.

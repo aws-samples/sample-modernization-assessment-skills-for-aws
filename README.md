@@ -126,7 +126,7 @@ command and file edit. Host inspection (`ssm`), Kubernetes (`k8s`), agentic read
 | 2 · Toolkit | Connects the AWS Knowledge MCP server, checks the tools | [aws-mcp-setup](skills/aws-mcp-setup/SKILL.md) |
 | 3 · Collect | Reads the inventory, account posture, containers, images and software versions | [aws-as-is-analysis](skills/aws-as-is-analysis/SKILL.md) |
 | 4 · Review | Grades the six pillars, draws the current architecture | [aws-architecture-review](skills/aws-architecture-review/SKILL.md) |
-| 4a · Agent readiness (optional, `ara`) | Runs the AWS Transform managed Agentic Readiness Analysis, unmodified, on the repositories you name, and corroborates it from the account | [aws-agentic-readiness](skills/aws-agentic-readiness/SKILL.md) |
+| 4a · Agent readiness (optional, `ara`) | Judges whether the workload is ready to be called by AI agents on the 43 questions of the AWS Transform managed Agentic Readiness Analysis, from the account and the workload's repositories (CodeCommit and local checkouts) | [aws-agentic-readiness](skills/aws-agentic-readiness/SKILL.md) |
 | 5 · Modernize | Runs five specialist reviews, rates the directions, writes and translates the report | [aws-modernization-pathway](skills/aws-modernization-pathway/SKILL.md) |
 
 [moda-skill](skills/moda-skill/SKILL.template.md) is the `/moda-skill` entry point that drives the stages, and
@@ -139,7 +139,7 @@ command and file edit. Host inspection (`ssm`), Kubernetes (`k8s`), agentic read
 | AWS configuration | Tagged resources, CloudFormation templates and drift, Security Hub, GuardDuty, Config, Inspector, Access Analyzer, Compute Optimizer, Trusted Advisor, Health, Organizations, Cost Explorer spend by service |
 | Containers | ECS task definitions and tasks, ECR images and scan findings, EKS node groups, add-ons, upgrade insights, Fargate profiles |
 | Software | Inspector findings (CVE, package, fixed version), runtime, framework and AWS SDK versions with support dates, dependency manifests in the workload's repositories |
-| Optional, with your consent | Host inspection over SSM Run Command (`ssm`), Kubernetes workloads from an export (`k8s`), source code of local repository checkouts for the agentic readiness analysis (`ara`) |
+| Optional, with your consent | Host inspection over SSM Run Command (`ssm`), Kubernetes workloads from an export (`k8s`), source code of the workload's CodeCommit repositories and local checkouts for the agentic readiness analysis (`ara`) |
 | **Never read** | S3 objects, database rows, log events, secret values, environment variable values, Kubernetes Secrets and ConfigMaps |
 
 ### How it judges
@@ -245,7 +245,7 @@ that holds in every case. Details: [docs/SAFETY.md](docs/SAFETY.md).
 - Grades follow this toolkit's own rules ([review method](skills/aws-architecture-review/references/review-method.md#qualitative-grades)).
   They are not AWS Well-Architected Tool results or a security certification.
 - The helpers check that references exist and that numbers have a source, but they cannot prove that the advice is right.
-- Application logic and database contents are not reviewed. From source code, only dependency manifests and runtime declarations are read, unless you add `ara`: then the agentic readiness analysis reads the source of the checkouts you name ([Safety](docs/SAFETY.md#agentic-readiness-analysis-ara)).
+- Application logic and database contents are not reviewed. From source code, only dependency manifests and runtime declarations are read, unless you add `ara` and agree to source reading: then the agentic readiness analysis reads the source of the workload's repositories ([Safety](docs/SAFETY.md#agentic-readiness-analysis-ara)). Without source, about half of its questions stay unanswered and the agent-readiness tier is a lower bound.
 - Vulnerabilities appear only where Amazon Inspector or ECR scanning covers the resource, so counts are a lower bound.
 - Without a Kubernetes export (`k8s`), EKS is judged through the AWS API only.
 - Costs in the report are On-Demand list prices, not a bill forecast. Savings, dates and effort are not estimated.

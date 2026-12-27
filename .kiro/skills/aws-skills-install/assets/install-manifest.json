@@ -81,16 +81,16 @@
     {
       "name": "aws-cli-setup",
       "source": "skills/aws-cli-setup",
-      "digest": "f95c16f5978c36a1b2d2e7f4cc15d60931afbd18d7d53601c85cfcaacfd14570",
+      "digest": "8b504f6526cc0ad778384b2c0ff0093c21d5d86aa53c9c73bf6d57d2528beb28",
       "stamp": {
         "package": "moda-skills",
-        "sha256": "f95c16f5978c36a1b2d2e7f4cc15d60931afbd18d7d53601c85cfcaacfd14570"
+        "sha256": "8b504f6526cc0ad778384b2c0ff0093c21d5d86aa53c9c73bf6d57d2528beb28"
       },
       "files": [
         {
           "path": "SKILL.md",
-          "bytes": 8667,
-          "sha256": "9e9d7a2f0bb8f859da6da4cffdf95fa280f5679afdcacde09ddc4611a0b6d757"
+          "bytes": 8711,
+          "sha256": "a0522cd4b845d8704cdf9ef1da460e6e9ce4b39b27e5a0023de9c0f9a355180f"
         },
         {
           "path": "agents/openai.yaml",
@@ -109,8 +109,8 @@
         },
         {
           "path": "references/scope-interview.md",
-          "bytes": 12736,
-          "sha256": "a1d7f0e6b7a0f15d46abb009f48a8377c3235dbaf6ddaa57087dc99a3aff0245"
+          "bytes": 13210,
+          "sha256": "ea500030909cf03fe818c3e9c680deeee95bc87b59ac975f1dd62e0190980d75"
         },
         {
           "path": "scripts/cli_advisories.py",
@@ -124,8 +124,8 @@
         },
         {
           "path": "scripts/scope.py",
-          "bytes": 19195,
-          "sha256": "6dba9a409913bb1d41b1f142312cf21bff879ddceed79556f08c7a85b601f2c3"
+          "bytes": 19931,
+          "sha256": "d2f35b1bab8a301bd358f2b464a25eaced95802054d29272fa8a8cd7458a6de4"
         },
         {
           "path": "scripts/scope_discovery.py",
@@ -415,16 +415,16 @@
     {
       "name": "aws-modernization-pathway",
       "source": "skills/aws-modernization-pathway",
-      "digest": "d33b526df414805c53ac40c3f171e57ac48f1fc398ffa42aedf1a4b9d69a5c74",
+      "digest": "0756ab2f67accea87264a1b22474dcaac421a1715d82c2d4632732d7bac83ab1",
       "stamp": {
         "package": "moda-skills",
-        "sha256": "d33b526df414805c53ac40c3f171e57ac48f1fc398ffa42aedf1a4b9d69a5c74"
+        "sha256": "0756ab2f67accea87264a1b22474dcaac421a1715d82c2d4632732d7bac83ab1"
       },
       "files": [
         {
           "path": "SKILL.md",
-          "bytes": 27314,
-          "sha256": "bd34a10bc112a09101cebcf4dd75dcb846d3f2b38b19c8ec34bcd19449d6548c"
+          "bytes": 27454,
+          "sha256": "16a7e434d1bbd020837368af19a1d003705853ddd5de7151dc90d3030c987141"
         },
         {
           "path": "agents/openai.yaml",
@@ -523,8 +523,8 @@
         },
         {
           "path": "scripts/assessment_report.py",
-          "bytes": 197963,
-          "sha256": "1f95739ea3dd9f3877a9501325dae1b5bf648ca055c02d745137ce0b26e81d0e"
+          "bytes": 198818,
+          "sha256": "9326ef8dbdf5477a77dd8bc6ab3d23d59280f6ba63e3177fb7c5d535eb136ec9"
         },
         {
           "path": "scripts/benefits.py",
@@ -561,26 +561,26 @@
     {
       "name": "aws-agentic-readiness",
       "source": "skills/aws-agentic-readiness",
-      "digest": "3490e1ad4dd0970089f2cf3628b68e2187ef4629c11474c5eb17ac17ebcdd6ce",
+      "digest": "a23ec41a0f4b11d8df93b57472db78c4bcf862b72577ed7b38de54000f234f32",
       "stamp": {
         "package": "moda-skills",
-        "sha256": "3490e1ad4dd0970089f2cf3628b68e2187ef4629c11474c5eb17ac17ebcdd6ce"
+        "sha256": "a23ec41a0f4b11d8df93b57472db78c4bcf862b72577ed7b38de54000f234f32"
       },
       "files": [
         {
           "path": "SKILL.md",
-          "bytes": 7330,
-          "sha256": "204063e467d8ed35141dde7a2ce9744da2d329f955f1f929326aaec964d00d72"
+          "bytes": 8303,
+          "sha256": "789fa25bf1edead43476c8d98f3d0d5d05883a0648682cce56ab3f1ebd87d7ff"
         },
         {
           "path": "agents/openai.yaml",
-          "bytes": 317,
-          "sha256": "61b9d55a1b0effcf4bbc349b61d20b7953b9a3673191b3cb958ccf93e119466e"
+          "bytes": 325,
+          "sha256": "ffcf82fe00fc7ae2440528c809d3fc618d4c72a9bb9378fce12b4655b0af13c4"
         },
         {
-          "path": "assets/corroboration.json",
-          "bytes": 2568,
-          "sha256": "642facfb77293c4febdc56d9aafeecf6a02e38ec652861d165459ad7c81d3fdf"
+          "path": "assets/account-questions.json",
+          "bytes": 7150,
+          "sha256": "978e858cfae918790faa8bcd4ec0b26a1e8ab48513bc01e77ee331ce8bd583a0"
         },
         {
           "path": "assets/upstream/LICENSE",
@@ -639,13 +639,18 @@
         },
         {
           "path": "references/method.md",
-          "bytes": 5598,
-          "sha256": "64fd5a4fc2f7d139f3d48a9b7ab9871e134e559a7b47c2c822528808fb683945"
+          "bytes": 5727,
+          "sha256": "926ac2157a0d6c2eaafa24c8fe716059e042f32358134571ddf5b0cced431e6a"
         },
         {
           "path": "scripts/ara.py",
-          "bytes": 40340,
-          "sha256": "56c4872636de9f24d153921f1d336c71b4188dd84e214bd217c5360da63f5248"
+          "bytes": 69441,
+          "sha256": "3291c3585032b8c0c0217c1ab632cf3a54a18ffe1bcbbd4c2c7d21a12c27154d"
+        },
+        {
+          "path": "scripts/fetch_sources.py",
+          "bytes": 11565,
+          "sha256": "f4fa8591b11025e997ec429a5ba0fa5b610926cb0137d8c50b12ccf3e808bcf3"
         },
         {
           "path": "scripts/sync_upstream.py",
@@ -657,10 +662,10 @@
     {
       "name": "moda-skill",
       "source": "skills/moda-skill",
-      "digest": "9d7546841ecf01526377e77af969c7fad18cf049604b70a3c02c54387ac9ff24",
+      "digest": "1401ba56615dd5327851162062568b2bde3d3ce1e120002fe25a5a9676348551",
       "stamp": {
         "package": "moda-skills",
-        "sha256": "9d7546841ecf01526377e77af969c7fad18cf049604b70a3c02c54387ac9ff24"
+        "sha256": "1401ba56615dd5327851162062568b2bde3d3ce1e120002fe25a5a9676348551"
       },
       "files": [
         {
@@ -670,8 +675,8 @@
         },
         {
           "path": "SKILL.template.md",
-          "bytes": 15745,
-          "sha256": "4019d6877b92e88b3181e4ce28155e25f164c4dcfb5f971e802edd33524ff959"
+          "bytes": 15819,
+          "sha256": "703cefc7050e0d9334673c6da8565900e2623f6a90b452ae1bcd58a437e1f2ca"
         },
         {
           "path": "agents/openai.yaml",
@@ -695,8 +700,8 @@
         },
         {
           "path": "scripts/moda.py",
-          "bytes": 21722,
-          "sha256": "a4c06e52cbe95f2d7d36a4751fb0098c2044f364cdcb676b92c0f5d45ca118b5"
+          "bytes": 21719,
+          "sha256": "70ad6ee2c43d4da41fc31728d1bb6a5d8e68e70a3996fd58b110e3a0430b3e3c"
         },
         {
           "path": "scripts/plan_check.py",

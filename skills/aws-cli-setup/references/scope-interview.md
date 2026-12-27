@@ -51,16 +51,18 @@ context is not an answer.
      ahead?" [no]. With several `ssm` instances, ask which one holds the kubectl access. A no drops the option; nothing is
      run against the cluster.
    The assessment never gets Kubernetes access of its own: no EKS access entry, no token, no kubectl run by the agent.
-   **Agentic readiness (ARA)** - only when the start options named `ara <path>[,<path>...]`; never offered otherwise, and
-   nothing about it is written to `scope.json` without the option. Each path is a local checkout of one of the workload's
+   **Agentic readiness (ARA)** - only when the start options named `ara` (optionally `ara <path>[,<path>...]`); never
+   offered otherwise, and nothing about it is written to `scope.json` without the option. The account answers part of
+   the 43 questions on its own; the rest need source. Each path is a local checkout of one of the workload's
    repositories (`<path>=<repo type>` sets the type: application, infrastructure-only, deployment-config, monorepo or
-   library; ARA detects it otherwise). Check that every path is a folder, then ask in plain words and wait for a yes:
-   "The agentic readiness analysis reads the source code and configuration of <paths> (not only the dependency
-   manifests) and cites files and lines in its reports under the run folder. Those excerpts, with secret-looking values
+   library). Check that every path is a folder, then ask in plain words and wait for the answer: "Agent readiness is
+   judged from the account this assessment reads. About half of its questions can only be answered from source code.
+   May it read the source of <paths, and/or: the workload's CodeCommit repositories> (not only the dependency
+   manifests)? It cites files and lines in its reports under the run folder; those excerpts, with secret-looking values
    masked, are sent to this client's model provider like the rest of the evidence. Nothing in the repositories is
-   changed and no AWS call is made. Go ahead?" [no]. A no drops the option; no repository is read. `ara-scope
-   read-only|write-enabled` in the start options sets the agent access level ARA assumes; without it ARA infers it from
-   the code.
+   changed. With no, only the account is used and the report lists the questions that need a repository." [no].
+   `ara-scope read-only|write-enabled` sets the agent access level; without it, it is inferred from the code, or
+   read-only when no repository is read.
 4. **Report language** - [English]. The report is in one language from start to finish. Only an explicit `lang <tag>` in the
    prompt (for example `lang ko`) or the reply `4 ko` changes it; the language the person writes in does not. Every
    artifact is written in English and, for another language, the finished report is translated once at the end.
@@ -118,7 +120,7 @@ Reading the reply:
 | `2 b Environment=prod` | tag filter |
 | `3 yes` / `3 i-0abc..., i-0def...` | host inspection on (all SSM-online instances in scope, or the listed ones) |
 | `k8s yes` (after the Kubernetes question) | the fixed read-only export runs on the named host with its kubectl access |
-| `ara yes` (after the agentic readiness question) | ARA reads the named checkouts; `--ara-consented` |
+| `ara yes` / `ara no` (after the agentic readiness question) | source is read (`--ara-consented`) / only the account is used |
 | `4 ko` / `lang ko` | report language Korean (default English) |
 | `defaults` / `기본값으로` (anywhere, including the original prompt) | skip the interview; `confirmed_by: defaults` |
 
@@ -148,16 +150,19 @@ python3 "$SKILL_DIR/scripts/scope.py" write ... --inspect-instance i-0123456789a
   --kubernetes-host i-0123456789abcdef0 --kubernetes-confirmed --output "$RUN_DIR/scope.json"
 ```
 
-Agentic readiness, only with the start option `ara` and after the person said yes to the question above:
+Agentic readiness, only with the start option `ara`:
 
 ```bash
-python3 "$SKILL_DIR/scripts/scope.py" write ... --ara-repo ~/src/orders-api --ara-repo ~/src/infra=infrastructure-only \
+# account only (the person said no to source reading, or named no repository and there is no CodeCommit source)
+python3 "$SKILL_DIR/scripts/scope.py" write ... --ara --output "$RUN_DIR/scope.json"
+# with source, after the person said yes
+python3 "$SKILL_DIR/scripts/scope.py" write ... --ara --ara-repo ~/src/orders-api --ara-repo ~/src/infra=infrastructure-only \
   [--ara-agent-scope write-enabled] --ara-consented --output "$RUN_DIR/scope.json"
 ```
 
-This records `agentic_readiness: {"enabled": true, "consented": true, "repositories": [{"name": "orders-api", "path":
-"<absolute path>"}, ...]}`; the name is the folder name as an ARA slug. Without `--ara-consented` the record is invalid, and
-the aws-agentic-readiness stage refuses to plan without it.
+This records `agentic_readiness: {"enabled": true, "consented": true|false, "repositories": [{"name": "orders-api", "path":
+"<absolute path>"}, ...]}`; the name is the folder name as an ARA slug. Named checkouts without `--ara-consented` make the
+record invalid, and `fetch_sources.py` reads CodeCommit only with consent.
 
 This records `kubernetes_inspection: {"mode": "import", "path": "<absolute path>", "confirmed": true}` or
 `{"mode": "host", "instance_id": "i-...", "confirmed": true}`; host mode is valid only when `host_inspection` covers the same

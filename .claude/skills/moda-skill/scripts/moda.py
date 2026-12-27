@@ -26,7 +26,7 @@ STAGES = (
     ("5 aws-modernization-pathway", "Specialist SA Agent reviews, directions and unified report", ("05-modernization/pathways.json", "06-assessment/assessment.html")),
 )
 # Only when scope.json carries `agentic_readiness` (start option `ara`): runs after the review, before stage 5.
-ARA_STAGE = ("4a aws-agentic-readiness", "agent readiness (ARA) per repository and account corroboration", ("04-agentic-readiness/agentic-readiness.json",))
+ARA_STAGE = ("4a aws-agentic-readiness", "agent readiness (ARA) from the account and the repositories", ("04-agentic-readiness/agentic-readiness.json",))
 
 
 def run_stages(run):
