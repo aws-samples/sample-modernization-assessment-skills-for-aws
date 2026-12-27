@@ -170,7 +170,7 @@ def main(argv=None):
             binaries["node"]["status"] = "unknown_version"
     installed = {}
     core_skills = ("aws-cli-setup", "aws-mcp-setup", "aws-as-is-analysis",
-                   "aws-architecture-review", "aws-modernization-pathway", "aws-skills-install", "moda-skill")
+                   "aws-architecture-review", "aws-modernization-pathway", "aws-agentic-readiness", "aws-skills-install", "moda-skill")
     required_files = {
         "aws-diagram-design": ("SKILL.md", "assets/aws-icons/INDEX.md",
                                "references/style-guide.md", "scripts/self_check.py"),

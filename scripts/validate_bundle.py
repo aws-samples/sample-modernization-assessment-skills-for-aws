@@ -8,7 +8,7 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[1]
 EXPECTED = ("aws-skills-install", "aws-cli-setup", "aws-mcp-setup", "aws-as-is-analysis",
-            "aws-architecture-review", "aws-modernization-pathway")
+            "aws-architecture-review", "aws-modernization-pathway", "aws-agentic-readiness")
 
 
 def validate(root=ROOT):

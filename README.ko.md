@@ -114,7 +114,7 @@ moda-skill doctor                     # expect local_prerequisites_ready and mcp
 
 에이전트가 계정을 확인하고 메시지 하나로 평가 범위를 확정한 뒤 끝까지 실행합니다. 실행 한 번에 도구 호출이 수백 번
 일어나서 위 표처럼 명령별 확인을 끄지만, 가드는 모든 명령과 파일 수정을 계속 검사합니다. 호스트 점검(`ssm`),
-Kubernetes(`k8s`) 등 다른 옵션: [시작 옵션](docs/REFERENCE.ko.md#시작-옵션).
+Kubernetes(`k8s`), 에이전트 준비도(`ara`) 등 다른 옵션: [시작 옵션](docs/REFERENCE.ko.md#시작-옵션).
 
 ## 동작 방식
 
@@ -126,6 +126,7 @@ Kubernetes(`k8s`) 등 다른 옵션: [시작 옵션](docs/REFERENCE.ko.md#시작
 | 2 · 도구 | AWS Knowledge MCP 서버 연결, 도구 점검 | [aws-mcp-setup](skills/aws-mcp-setup/SKILL.md) |
 | 3 · 수집 | 인벤토리, 계정 수준 현황, 컨테이너, 이미지, 소프트웨어 버전 수집 | [aws-as-is-analysis](skills/aws-as-is-analysis/SKILL.md) |
 | 4 · 검토 | 6개 영역 등급 산정, 현재 아키텍처 다이어그램 | [aws-architecture-review](skills/aws-architecture-review/SKILL.md) |
+| 4a · 에이전트 준비도(선택, `ara`) | AWS Transform 관리형 Agentic Readiness Analysis의 43개 질문으로, 계정과 워크로드 저장소(CodeCommit, 로컬 체크아웃)를 근거로 워크로드가 AI 에이전트의 호출을 받을 준비가 됐는지 판단 | [aws-agentic-readiness](skills/aws-agentic-readiness/SKILL.md) |
 | 5 · 현대화 | 다섯 분야 전문가 검토, 방향 판단, 보고서 작성과 번역 | [aws-modernization-pathway](skills/aws-modernization-pathway/SKILL.md) |
 
 [moda-skill](skills/moda-skill/SKILL.template.md)은 단계를 이끄는 `/moda-skill` 진입점이고,
@@ -138,7 +139,7 @@ Kubernetes(`k8s`) 등 다른 옵션: [시작 옵션](docs/REFERENCE.ko.md#시작
 | AWS 구성 | 태그가 붙은 리소스, CloudFormation 템플릿과 드리프트, Security Hub, GuardDuty, Config, Inspector, Access Analyzer, Compute Optimizer, Trusted Advisor, Health, Organizations, 서비스별 Cost Explorer 비용 |
 | 컨테이너 | ECS 태스크 정의와 태스크, ECR 이미지와 스캔 결과, EKS 노드 그룹, 추가 기능, 업그레이드 인사이트, Fargate 프로필 |
 | 소프트웨어 | Inspector 결과(CVE, 패키지, 수정 버전), 런타임·프레임워크·AWS SDK 버전과 지원 종료일, 워크로드 저장소의 의존성 매니페스트 |
-| 선택 사항(동의한 경우) | SSM Run Command를 통한 호스트 점검(`ssm`), 내보내기 파일로 받은 Kubernetes 워크로드(`k8s`) |
+| 선택 사항(동의한 경우) | SSM Run Command를 통한 호스트 점검(`ssm`), 내보내기 파일로 받은 Kubernetes 워크로드(`k8s`), 에이전트 준비도 분석을 위한 워크로드 CodeCommit 저장소와 로컬 체크아웃의 소스 코드(`ara`) |
 | **읽지 않는 것** | S3 객체, 데이터베이스 행, 로그 이벤트, 시크릿 값, 환경 변수 값, Kubernetes Secret과 ConfigMap |
 
 ### 판단 기준
@@ -245,7 +246,7 @@ effort high로 실행한 결과입니다. 보고서를 영어로 받으면 번�
 - 등급은 이 툴킷의 자체 규칙([평가 방법](skills/aws-architecture-review/references/review-method.md#qualitative-grades))을
   따릅니다. AWS Well-Architected Tool의 결과나 보안 인증이 아닙니다.
 - 헬퍼는 인용한 근거가 실제로 있는지, 숫자에 출처가 있는지 확인하지만 제언이 옳은지까지 증명하지는 못합니다.
-- 애플리케이션 로직과 데이터베이스 내용은 검토하지 않습니다. 소스 코드에서는 의존성 매니페스트와 런타임 선언만 읽습니다.
+- 애플리케이션 로직과 데이터베이스 내용은 검토하지 않습니다. 소스 코드에서는 의존성 매니페스트와 런타임 선언만 읽습니다. 단, `ara`를 주고 소스 읽기에 동의하면 에이전트 준비도 분석이 워크로드 저장소의 소스를 읽습니다([안전 장치](docs/SAFETY.ko.md#에이전트-준비도-분석ara)). 소스가 없으면 질문의 절반가량은 답할 수 없어서 에이전트 준비도 등급은 하한값이 됩니다.
 - 취약점은 Amazon Inspector나 ECR 스캔이 다루는 리소스에서만 나오므로, 개수는 최솟값입니다.
 - Kubernetes 내보내기(`k8s`)가 없으면 EKS는 AWS API로만 판단합니다.
 - 보고서의 비용은 공개 온디맨드 요금이며 청구액 예측이 아닙니다. 절감액, 일정, 공수는 추정하지 않습니다.

@@ -146,8 +146,37 @@ CLI yourself when convenient; the agent does not install software during a run.
   the names are kept, the values are replaced at write time.
 - Source code: from repositories only dependency manifests and runtime declarations are read
   (package.json, requirements.txt, pyproject.toml, pom.xml, *.csproj, go.mod, Dockerfile `FROM`).
+  The one exception is the optional agentic readiness analysis (start option `ara`, below), which
+  reads the source of the workload's CodeCommit repositories and of the checkouts you name after you
+  agree to it.
 - From Amazon Inspector: finding metadata only (CVE, package, installed and fixed version,
   severity); code snippets are never requested.
+
+## Agentic readiness analysis (ARA)
+
+Off by default. With the start option `ara` the run judges agent readiness on the 43 questions of the AWS Transform
+managed Agentic Readiness Analysis, from the account it already read and, with your consent, from the workload's source.
+
+- **Account.** No new AWS calls for the questions: the account side uses only what stages 3 and 4 collected and judged.
+- **Consent for source.** About half of the questions can only be answered from code. The scope interview asks before
+  any source is read; with no, only the account is used and the report lists the questions that need a repository.
+  `scope.json` records the answer (`agentic_readiness.consented`); the source helpers refuse to run without it.
+- **What is read.** The workload's CodeCommit repositories (in scope, or the CodeCommit source of an in-scope pipeline),
+  read by `fetch_sources.py` with `codecommit get-repository`, `get-branch`, `get-folder` and `get-file` only, at the
+  default branch's commit, capped at 2,000 files and 20 MB per repository, binary and vendored files skipped, into
+  `04-agentic-readiness/sources/` in the run folder; and the local checkouts you name with `ara <path>`. Nothing in the
+  repositories is changed; the analysis runs no builds, tests, package managers or network commands. Repositories on
+  other Git hosts are listed, not fetched.
+- **Secrets in cited snippets.** The sub-agents cite the location and never copy a secret value. `ara.py redact` then
+  masks values that still look like secrets (passwords and tokens in assignments, access key IDs, private keys,
+  credentials in URLs, bearer tokens, JWTs) in every ARA artifact, and the schema check fails while any remain. Only
+  the counts are kept (`redactions.json`). The fetched source itself is not masked: treat `sources/` and the ARA files
+  as the repository owner's confidential data and delete them with the run folder.
+- **Where it goes.** The excerpts are read by the agent, so they reach your client's model provider like the rest of
+  the evidence.
+- **Unmodified definitions.** The ARA definitions are vendored byte for byte at a pinned commit
+  (`skills/aws-agentic-readiness/assets/upstream/lock.json`); `sync_upstream.py --check` and the tests fail if a vendored
+  file was edited.
 
 ## Kubernetes inspection
 

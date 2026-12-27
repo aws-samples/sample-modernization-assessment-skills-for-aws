@@ -44,7 +44,7 @@ HARNESSES = {
              "subagent": "the `subagent` tool"},
 }
 STAGE_SKILLS = ("aws-skills-install", "aws-cli-setup", "aws-mcp-setup", "aws-as-is-analysis",
-                "aws-architecture-review", "aws-modernization-pathway")
+                "aws-architecture-review", "aws-modernization-pathway", "aws-agentic-readiness")
 ENTRY = "moda-skill"
 TEMPLATE = ROOT / "skills" / ENTRY / "SKILL.template.md"
 VERSION = (ROOT / "VERSION").read_text(encoding="utf-8").strip() if (ROOT / "VERSION").is_file() else "0.0.0"

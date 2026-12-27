@@ -1951,6 +1951,148 @@ def kubernetes_markdown(doc, by_id):
     return out + [""]
 
 
+AGENT_PAGE = ("p-agents", "Agent readiness")
+ARA_TIER_COLOUR = {"Agent-Ready": kit.STATUS["PASS"][1], "Pilot-Ready": kit.STATUS["WARN"][1], "Remediation Required": kit.STATUS["FAIL"][1],
+                   "Not Agent-Integrable": kit.STATUS["FAIL"][1]}
+ARA_OUTCOME = {"finding": ("finding", kit.STATUS["FAIL"][1]), "pass": ("pass", kit.STATUS["PASS"][1]), "na": ("not applicable", kit.MUTED),
+               "needs_repository": ("needs a repository", kit.STATUS["UNKNOWN"][1]), "unknown": ("no judged evidence", kit.STATUS["UNKNOWN"][1])}
+ARA_VERDICT = {"gap": "gap", "pass": "pass", "na": "not applicable", "not_evaluated": "not evaluated", "missing": "not in the report",
+               "unknown": "no judged evidence", "not_applicable": "-"}
+ARA_BASIS = {"account": "account", "account+source": "account and source", "source": "source only"}
+
+
+def load_agentic_readiness(run, scope_doc, inventory):
+    """(enabled, document): whether the scope turned the ARA stage on (start option `ara`), and the stage's
+    04-agentic-readiness/agentic-readiness.json when it finished."""
+    enabled = bool((scope_doc.get("agentic_readiness") or {}).get("enabled"))
+    path = run / "04-agentic-readiness/agentic-readiness.json"
+    if not path.is_file():
+        return enabled, None
+    doc = read_json(path)
+    if doc.get("account_id") and doc["account_id"] != inventory["account_id"]:
+        raise ValueError("agentic-readiness.json belongs to another account")
+    return True, doc
+
+
+def ara_tier_text(r):
+    return (r.get("sub_qualifier") or r.get("tier") or "unknown") + (" (lower bound)" if r.get("lower_bound") else "")
+
+
+def ara_link(run, out, rel, label):
+    """A relative link from the report folder to an ARA artifact of the run; the artifacts stay where ARA wrote them."""
+    if not rel:
+        return "-"
+    href = os.path.relpath(run / rel, out).replace(os.sep, "/")
+    return f'<a href="{kit.esc(href)}">{kit.esc(label)}</a>'
+
+
+def ara_evidence_text(ev):
+    if not isinstance(ev, dict) or not ev.get("file"):
+        return ""
+    return str(ev["file"]) + (f":{ev['lines']}" if ev.get("lines") else "")
+
+
+def ara_short_lead(doc):
+    w = doc.get("workload") or {}
+    cov = w.get("coverage") or {}
+    return (f"Agent readiness (ARA): {ara_tier_text(w)}, {kit.counted(len(w.get('blockers') or []), 'BLOCKER')}, "
+            f"{cov.get('judged', '?')} of {cov.get('questions', 43)} questions judged.")
+
+
+def ara_repo_cell(row):
+    parts = []
+    for name, o in (row.get("repositories") or {}).items():
+        parts.append(f"{name}: {ARA_VERDICT.get(o.get('verdict'), o.get('verdict'))}" + (f" ({o['native_severity']})" if o.get("native_severity") else ""))
+    return "; ".join(parts) or ("no repository" if row.get("basis") != "account" else "-")
+
+
+def agentic_html(doc, enabled, run, out, evidence_ids=None):
+    if not doc:
+        if not enabled:
+            return ""
+        return ('<h2><span class="hn">5 · </span>Agent readiness</h2><div class="callout"><p><b>The agentic readiness analysis has not finished.</b> '
+                'The start option ara was given, but 04-agentic-readiness/agentic-readiness.json does not exist yet. Run the aws-agentic-readiness '
+                'stage, then render this report again.</p></div>')
+    upstream, w = doc.get("upstream") or {}, doc.get("workload") or {}
+    cov, c = w.get("coverage") or {}, w.get("counts") or {}
+    tile = (f'<table class="software-table"><thead><tr><th>Workload</th><th>Tier</th><th>Agent scope</th><th>BLOCKER</th><th>RISK-SAFETY</th><th>RISK-QUALITY</th>'
+            f'<th>INFO</th><th>Questions judged</th><th>Full report</th></tr></thead><tbody><tr><td><b>{kit.esc(w.get("name"))}</b></td>'
+            f'<td>{kit.chip(ara_tier_text(w), ARA_TIER_COLOUR.get(w.get("tier"), kit.MUTED))}</td><td class="small">{kit.esc(w.get("agent_scope"))} ({kit.esc(w.get("agent_scope_source"))})</td>'
+            + "".join(f'<td>{kit.esc(c.get(k, "-"))}</td>' for k in ("blocker_count", "risk_safety_count", "risk_quality_count", "info_count"))
+            + f'<td>{kit.esc(cov.get("judged"))} of {kit.esc(cov.get("questions"))}</td><td class="small">{ara_link(run, out, (w.get("reports") or {}).get("html"), "ARA report")}</td></tr></tbody></table>')
+    need = ""
+    if cov.get("needs_repository"):
+        need = (f'<div class="callout"><p><b>A repository is needed for {len(cov["needs_repository"])} of {kit.esc(cov.get("questions"))} questions</b> '
+                f'({kit.esc(", ".join(cov["needs_repository"]))}): only source code answers them, so the tier above is a lower bound. Name a local checkout with '
+                f'the start option <code>ara &lt;path&gt;</code>, or keep the code in CodeCommit, which the stage reads after you agree to source reading.</p>'
+                + (f'<p class="small">Repositories the pipelines name outside CodeCommit: {kit.esc(", ".join(str(x.get("repository")) for x in cov.get("needs_local_checkout") or []))}.</p>'
+                   if cov.get("needs_local_checkout") else "") + '</div>')
+    repos = cov.get("repositories") or []
+    repo_line = ("Repositories analysed with the definition itself: " + ", ".join(
+        f'{kit.esc(r["name"])} ({kit.esc(r.get("origin"))}' + (f' {kit.esc(str(r.get("commit"))[:8])}' if r.get("commit") else "") + ")" for r in repos) + ". "
+        + " ".join(ara_link(run, out, (r.get("reports") or {}).get("html"), f"{r['name']} report") for r in doc.get("repositories") or [])) if repos else "No repository was analysed."
+    blockers = "".join(f'<li><b>{kit.esc(b["question_id"])}</b> {kit.esc(b.get("title") or "")} <span class="small">({kit.esc(b.get("category_display") or "-")}'
+                       + (f' · <code>{kit.esc(ara_evidence_text(b.get("evidence")))}</code>' if ara_evidence_text(b.get("evidence")) else "") + ")</span></li>"
+                       for b in w.get("blockers") or [])
+    rows = []
+    for r in doc.get("questions") or []:
+        acc = r.get("account") or {}
+        label, colour = ARA_OUTCOME.get(r.get("outcome"), (r.get("outcome"), kit.MUTED))
+        refs = " ".join(f'<a href="#{kit.esc(f)}">{kit.esc(f)}</a>' for f in acc.get("finding_ids") or [])
+        # an evidence ID links to its row in appendix A when the table lists it (it lists the evidence findings cite)
+        evidence = " ".join(f'<a href="#ev-{kit.esc(e)}">{kit.esc(e)}</a>' if evidence_ids is None or e in evidence_ids else f"<code>{kit.esc(e)}</code>"
+                            for e in (acc.get("evidence_ids") or [])[:6])
+        more = f' +{len(acc["evidence_ids"]) - 6}' if len(acc.get("evidence_ids") or []) > 6 else ""
+        obs = "; ".join((acc.get("observations") or [])[:2])
+        rows.append(f'<tr><td><b>{kit.esc(r["question_id"])}</b><div class="small">{kit.esc(r.get("title"))}</div></td><td class="small">{kit.esc(ARA_BASIS.get(r.get("basis"), r.get("basis")))}</td>'
+                    f'<td class="small">{kit.esc(ARA_VERDICT.get(acc.get("status"), acc.get("status") or "-"))}' + (f'<div>{kit.esc(obs)}</div>' if obs else "") + '</td>'
+                    f'<td class="small">{kit.esc(ara_repo_cell(r))}</td><td>{kit.chip(label + (" (" + r["native_severity"] + ")" if r.get("native_severity") else ""), colour)}'
+                    + ('<div class="small">resolved by account</div>' if r.get("resolved_by_account") else "") + '</td>'
+                    f'<td class="small">{refs or "-"}<div>{evidence or "-"}{more}</div></td></tr>')
+    table = ('<table class="software-table"><thead><tr><th>ARA question</th><th>Answered by</th><th>Account (configuration)</th><th>Repositories (declared in source)</th>'
+             f'<th>Result</th><th>Findings / evidence</th></tr></thead><tbody>{"".join(rows)}</tbody></table>')
+    results = doc.get("results") or {}
+    commit = str(upstream.get("commit") or "")[:12]
+    return (f'<h2><span class="hn">5 · </span>Agent readiness</h2>'
+            f'<p class="lead">Whether the systems of this workload are ready to be called by AI agents, judged on the 43 questions of the AWS Transform managed '
+            f'Agentic Readiness Analysis (definition at commit {kit.esc(commit)}, used unmodified for the questions, severities and tier rules). The account this '
+            f'assessment read answers the questions it can (identity at the entry points, IAM scoping, secrets, audit logs, rate limits, tracing, alarms, IaC, '
+            f'rollback, encryption); the repositories answer the rest. A gap on either side is a finding; for identity and rate limits at the edge, a control on '
+            f'either side is enough.</p>{tile}{need}<p class="small">{repo_line}</p>'
+            f'<h3>BLOCKERs</h3><p class="small">A BLOCKER must be resolved before any agent integration.</p>'
+            + (f"<ul>{blockers}</ul>" if blockers else '<p class="small">No BLOCKER among the judged questions.</p>')
+            + f'<h3>Evidence per question</h3><p class="small">Results: {kit.esc(", ".join(f"{ARA_OUTCOME.get(k, (k,))[0]} {v}" for k, v in results.items()))}. '
+            f'Resolved by account = the repository analysis reported a gap and the account has the control.</p>{table}'
+            f'<p class="small">Secret-looking values in cited snippets were masked ({kit.esc(doc.get("redactions", 0))} values). Schema check: {kit.esc(doc.get("schema_check") or "-")}.</p>')
+
+
+def agentic_markdown(doc, enabled):
+    if not doc:
+        return (["## 5. Agent readiness", "", "The agentic readiness analysis has not finished (start option ara given; 04-agentic-readiness/agentic-readiness.json missing).", ""]
+                if enabled else [])
+    upstream, w = doc.get("upstream") or {}, doc.get("workload") or {}
+    cov, c = w.get("coverage") or {}, w.get("counts") or {}
+    out = ["## 5. Agent readiness", "",
+           f"43 questions of the AWS Transform managed Agentic Readiness Analysis (definition at commit {str(upstream.get('commit') or '')[:12]}, unmodified), "
+           "answered from the account and the repositories.", "",
+           f"- Tier: **{ara_tier_text(w)}** ({w.get('rule_matched')}); agent scope {w.get('agent_scope')} ({w.get('agent_scope_source')})",
+           f"- BLOCKER {c.get('blocker_count')} · RISK-SAFETY {c.get('risk_safety_count')} · RISK-QUALITY {c.get('risk_quality_count')} · INFO {c.get('info_count')}",
+           f"- Questions judged: {cov.get('judged')} of {cov.get('questions')} · full report {(w.get('reports') or {}).get('html', '-')}", ""]
+    if cov.get("needs_repository"):
+        out += [f"A repository is needed for {len(cov['needs_repository'])} questions ({', '.join(cov['needs_repository'])}); the tier is a lower bound until they are analysed. "
+                "Name a local checkout with `ara <path>`, or keep the code in CodeCommit.", ""]
+    out += ["### BLOCKERs", ""] + ([f"- {b['question_id']} {b.get('title') or ''}" + (f" (`{ara_evidence_text(b.get('evidence'))}`)" if ara_evidence_text(b.get("evidence")) else "")
+                                    for b in w.get("blockers") or []] or ["- none among the judged questions"])
+    out += ["", "### Evidence per question", "", "| ARA question | Answered by | Account | Repositories | Result | Findings / evidence |", "|---|---|---|---|---|---|"]
+    for r in doc.get("questions") or []:
+        acc = r.get("account") or {}
+        result = ARA_OUTCOME.get(r.get("outcome"), (r.get("outcome"),))[0] + (f" ({r['native_severity']})" if r.get("native_severity") else "") + (", resolved by account" if r.get("resolved_by_account") else "")
+        refs = ", ".join((acc.get("finding_ids") or []) + (acc.get("evidence_ids") or [])[:6]) or "-"
+        out.append(f"| {r['question_id']} {r.get('title') or ''} | {ARA_BASIS.get(r.get('basis'), r.get('basis'))} | {ARA_VERDICT.get(acc.get('status'), acc.get('status') or '-')} | "
+                   f"{ara_repo_cell(r)} | {result} | {refs} |".replace("\n", " "))
+    return out + [""]
+
+
 SERVICE_WORDS = {"ec2": "EC2 and VPC", "elbv2": "Load balancing", "ecs": "ECS", "eks": "EKS", "rds": "RDS and Aurora", "elasticache": "ElastiCache", "logs": "CloudWatch Logs",
                  "cloudwatch": "CloudWatch", "s3": "S3", "lambda": "Lambda", "iam": "IAM", "secretsmanager": "Secrets Manager", "ecr": "ECR", "sns": "SNS", "sqs": "SQS",
                  "events": "EventBridge", "codepipeline": "CodePipeline", "codebuild": "CodeBuild", "codecommit": "CodeCommit", "kms": "KMS", "dynamodb": "DynamoDB",
@@ -2240,6 +2382,9 @@ def render(args):
     checks = findings["checks"]; pathways = pathways_doc["candidates"]
     software_doc = load_software(run, findings)
     kubernetes_doc = load_kubernetes(run, findings)
+    ara_enabled, ara_doc = load_agentic_readiness(run, scope_doc, inventory)
+    out_dir = Path(args.output or run / "06-assessment")
+    page_list = PAGES[:4] + [AGENT_PAGE] + PAGES[4:] if ara_enabled else list(PAGES)
     KNOWN_USERS.clear()
     KNOWN_USERS.update(iam_user_names(inventory, findings))
     BENEFITS["result"] = None
@@ -2284,6 +2429,8 @@ def render(args):
     moves = recommended_directions(pathways)  # the seven directions only; the foundations are not counted
     draft = not (as_is_svg and (to_be_svg or not recommended)) or not diagram_ok
     status = "Final" if not draft else ("Draft - diagram does not cover every collected resource" if as_is_svg and not diagram_ok else "Draft - diagrams pending")
+    if status == "Final" and ara_enabled and not ara_doc:
+        status = "Draft - agent readiness (ARA) pending"
     anchors = {p: anchor(p) for p in PILLARS}
 
     hero = kit.hero("AWS modernization assessment", f"{args.workload}: current state and modernization directions",
@@ -2328,7 +2475,8 @@ def render(args):
     pages["p-summary"] = (
         f'<h2><span class="hn">1 · </span>Executive summary</h2><p class="lead">{kit.esc(scope_text)}</p>{environment_note(inventory, scope_ids, scope_context)}'
         f'<div class="kpis">{kpis}</div>'
-        f'{modernization_glance_html(pathways, specialists)}{top_recommendations_html(specialists, statuses, by_id)}'
+        + (f'<p class="small">{kit.esc(ara_short_lead(ara_doc))} <a href="#p-agents">Agent readiness</a></p>' if ara_doc else "")
+        + f'{modernization_glance_html(pathways, specialists)}{top_recommendations_html(specialists, statuses, by_id)}'
         f'<section id="wa-review" class="sub"><h3>Well-Architected review</h3>{radar_html(scores, grades)}'
         f'<p class="small">{kit.esc(worst_text)} Counts grow with the number of resources checked; they are an index, not a verdict.</p>'
         f'<h4>Key improvements</h4><p class="lead">The changes worth deciding on first, in order. Each links to its full description under its pillar.</p>{improvements_html(issues, by_id)}'
@@ -2357,8 +2505,10 @@ def render(args):
     else:
         pages["p-modern"] = (f'<h2><span class="hn">4 · </span>Modernization directions</h2><p class="lead">The seven modernization directions and the two foundations were compared against the evidence. '
                              f'Each card states whether it is recommended, under what conditions, or why not.</p><div id="directions"></div>{pathway_cards(pathways)}<h3>Proposed target architecture</h3>{to_be_block}')
+    if ara_enabled:
+        pages["p-agents"] = agentic_html(ara_doc, ara_enabled, run, out_dir, {r["id"] for r in evidence_rows})
     pages["p-appendix"] = (
-        f'<h2>Appendix</h2><p class="lead">What the four sections rest on. Links from the sections above open the matching part here.</p>'
+        f'<h2>Appendix</h2><p class="lead">What the {"five" if ara_enabled else "four"} sections rest on. Links from the sections above open the matching part here.</p>'
         f'<h3 id="evidence"><span class="appendix-letter">A</span>Evidence</h3>{evidence_html(evidence_rows)}'
         f'<h3 id="appendix"><span class="appendix-letter">B</span>Method and provenance</h3>{method_appendix(scores, checks, pathways, pathways_doc["weights"])}{run_clock_html(inventory)}{write_audit_html(write_audit)}'
         f'<details><summary>Scope and limitations</summary><div class="body"><ul><li>Services in scope: {kit.esc(", ".join(inventory["services"]))}.</li><li>Query results: <code>{kit.esc(json.dumps(manifest["coverage"]))}</code>.</li>'
@@ -2368,11 +2518,11 @@ def render(args):
         f'<h3 id="next"><span class="appendix-letter">E</span>Reference material</h3>{next_steps_html(pathways_doc.get("next_steps") or {}, args.language)}'
         f'<h3 id="terms"><span class="appendix-letter">F</span>Terms used in this report</h3>@@TERMS@@')
     generated = datetime.now(timezone.utc).isoformat(timespec="minutes")
-    sections = "".join(f'<section class="page" id="{pid}">{pages[pid]}{kit.pager(PAGES, k)}</section>' for k, (pid, _) in enumerate(PAGES))
-    body = (f'{hero}{kit.pages_nav(PAGES)}<div class="wrap">{sections}'
+    sections = "".join(f'<section class="page" id="{pid}">{pages[pid]}{kit.pager(page_list, k)}</section>' for k, (pid, _) in enumerate(page_list))
+    body = (f'{hero}{kit.pages_nav(page_list)}<div class="wrap">{sections}'
             f'<footer>findings.json · scorecard.json · pathways.json · diagrams · {kit.esc(status)} · generated {generated}</footer></div>')
     body = body.replace("@@TERMS@@", terms_html(re.sub(r"<[^>]+>", " ", body)))
-    html_doc = kit.page(f"AWS modernization assessment - {args.workload}", body, extra_css=kit.pages_css([pid for pid, _ in PAGES]))
+    html_doc = kit.page(f"AWS modernization assessment - {args.workload}", body, extra_css=kit.pages_css([pid for pid, _ in page_list]))
 
     # Markdown twin, in the same order.
     head = [f"- Account `{inventory['account_id']}` · {', '.join(inventory['regions'])} · collected {str(manifest.get('completed_at', ''))[:16]} · {status}",
@@ -2430,6 +2580,7 @@ def render(args):
         if c["pathway"] == FOUNDATIONS[0]:
             md.append(f"| **{FOUNDATIONS_LABEL}** | | |")
         md.append(f"| {PATHWAYS[c['pathway']]} | {kit.PATHWAY_STATUS[c['status']][0]} | {reason_text(c).replace('|', '/')} |")
+    md += [""] + agentic_markdown(ara_doc, ara_enabled)
     md += ["", "## Appendix", "", "### A. Evidence", "", CODES_SENTENCE + " Raw responses stay in the run directory.", "",
            "| ID | Call | Target / locator | Kind | Collected (UTC) | Used by |", "|---|---|---|---|---|---|"]
     md += [f"| {r['id']} | `{r['what']}` | {r['target']} | {r['kind']} | {r['when']} | {', '.join(r['findings'][:6])}{' +' + str(len(r['findings']) - 6) if len(r['findings']) > 6 else ''} |" for r in evidence_rows]
@@ -2458,7 +2609,7 @@ def render(args):
         or ["- No account-level service was checked."]) + [""]
     # the catalog's own "## Reference material" heading would repeat this one
     md += ["### E. Reference material", ""] + next_steps.markdown(pathways_doc.get("next_steps") or {}, next_steps.labels(args.language).get("pathways", PATHWAYS), args.language)[2:]
-    out = args.output or run / "06-assessment"
+    out = out_dir
     out.mkdir(parents=True, exist_ok=True)
     for stale in (DETAILS_FILE, "details.md"):  # the two-page layout of earlier versions
         if (out / stale).is_file():
@@ -2470,7 +2621,7 @@ def render(args):
         "schema_version": "1.2", "run_id": inventory["run_id"], "account_id": inventory["account_id"], "workload": args.workload, "status": status,
         "language": "en", "files": {"report": REPORT_FILE, "markdown": "assessment.md"},
         "report_sha256": report_digest(final_html),  # moda.py status compares it: a report edited by hand shows a warning
-        "sections": [pid for pid, _ in PAGES],
+        "sections": [pid for pid, _ in page_list],
         "grades": {p: {"grade": grades[p][0], **{k: v for k, v in grades[p][1].items() if k != "drivers"}, "drivers": [c["rule_id"] for c in grades[p][1]["drivers"]]} for p in PILLARS},
         "key_issues": issues, "iac_changes": changes, "diagram_coverage": (diagram_audit or {}).get("coverage", {}).get("status", "not_run"),
         "imported_findings": {"count": len(screener), "tool": "Service Screener" if upstream_manifest else None,
@@ -2483,6 +2634,13 @@ def render(args):
                    "directions_conditional": sum(c["status"] == "conditional" for c in moves),
                    "note": "an open question groups the open checks of one rule; quote these counts in the final message"},
         "wall_clock_minutes": run_minutes(inventory),
+        "agentic_readiness": ({"tier": (ara_doc.get("workload") or {}).get("tier"), "lower_bound": (ara_doc.get("workload") or {}).get("lower_bound"),
+                               "blockers": [b["question_id"] for b in (ara_doc.get("workload") or {}).get("blockers") or []],
+                               "judged": ((ara_doc.get("workload") or {}).get("coverage") or {}).get("judged"),
+                               "needs_repository": ((ara_doc.get("workload") or {}).get("coverage") or {}).get("needs_repository"),
+                               "repositories": [{"name": r["name"], "tier": r.get("tier")} for r in ara_doc.get("repositories") or []],
+                               "results": ara_doc.get("results"), "upstream_commit": (ara_doc.get("upstream") or {}).get("commit")}
+                              if ara_doc else ("pending" if ara_enabled else None)),
         "specialists": [{"specialist": sp["specialist"], "role": sp["role"], "recommendations": len(sp.get("recommendations") or []),
                          "pathways": {p: statuses.get(p) for p in sp.get("pathways", [])}, "diagram": (sp.get("diagram") or {}).get("svg")} for sp in specialists],
         "run_metadata": run_meta}, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")

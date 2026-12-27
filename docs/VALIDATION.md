@@ -265,3 +265,73 @@ turn recorded 17 of 436 credits, and `/moda-skill report` afterwards added the w
 entry; the corrected report shows 436.24 credits over 391 requests, the figure Kiro's own status line reports.
 
 **203 tests passed.**
+
+## Agentic readiness (ARA)
+
+Optional stage 4a (`ara`), issue #11. The AWS Transform managed Agentic Readiness Analysis and Portfolio Agentic
+Readiness Analysis definitions are vendored unmodified from aws-samples/sample-agentic-readiness-analysis-orchestrator
+at commit `b48fd5ee1c94e56a7da76513ec388b6e00e886e5`. `sync_upstream.py` copied the same ten files from a local clone
+(`git show`) and from GitHub over HTTPS; both matched the lock.
+
+The stage answers the 43 questions from the account (the review's checks and collected facts, per
+`assets/account-questions.json`) and from repository analyses made with the vendored definition, then writes one
+workload report in the ARA contract. The comparison below is per repository, the part that must match AWS Transform.
+
+**Offline acceptance comparison** on a sample Spring Boot repository (ecommerce-backend), three ARA runs made outside
+this toolkit, checked with `ara.py check-report` and `ara.py compare --reference <AWS Transform>`:
+
+| Run | Schema check | Tier | BLOCKERs | Questions that differ from AWS Transform |
+|---|---|---|---|---|
+| AWS Transform | pass (extra key `repo_path`) | Not Agent-Integrable | API-Q4, AUTH-Q1, AUTH-Q6, DATA-Q1, DATA-Q2, STATE-Q1 | - |
+| Kiro CLI | pass (extra keys `readiness_profile`, `estimated_remediation`) | Not Agent-Integrable | the same without DATA-Q1 | 6 of 43 |
+| Claude Code | pass (extra key `blocker_question_ids`) | Not Agent-Integrable | the same without DATA-Q1 | 6 of 43 |
+
+The six differences are the same for both clients:
+
+- **DATA-Q1, BLOCKER in AWS Transform, RISK-SAFETY in the clients.** AWS Transform fired sub-check B1 because
+  `src/main/resources/static/data.sql` is served at `/data.sql` and holds plaintext passwords, emails and phone numbers.
+  The clients judged B1 on the DTOs only (UserDto excludes the password) and did not treat the statically served seed
+  file as an agent-facing response. Both readings are allowed by the question text. The tier does not change (five
+  BLOCKERs are already at least three).
+- **API-Q5, API-Q7, DISC-Q2, DISC-Q3: pass in AWS Transform, INFO findings in the clients.** These are INFO questions;
+  the clients emitted the observation as a finding, AWS Transform as a pass. INFO does not affect the tier.
+- **HITL-Q3: RISK-QUALITY in AWS Transform, pass in the clients.** The clients counted the dev and prod Spring profiles
+  as a staging environment. RISK-QUALITY does not affect the tier.
+
+The reference run on a repository with AgentCore Gateway IaC (legacy-shipping-api-gw, AUTH-Q1 and AUTH-Q7 passed), and
+the two-repository portfolio report, also pass the schema check. A dev run that used these outputs as stage input
+rendered the Agent readiness page with links to all three ARA HTML reports; the redaction pass masked 12 secret-looking
+values (database passwords in properties files, a committed API key) and kept the file and line references.
+
+**Live account run (2026-12-27).** The shopnow demo workload (7 CloudFormation stacks, 71 in-scope resources, us-east-1)
+in a test account, with the stage helpers run in order: collection 354 read-only calls (350 ok, 4 not enabled), review
+159 checks, diagram audit pass, report `Final` with the page 5 Agent readiness and working links to every ARA HTML. The
+write audit listed 6 events for the run's principal, all `transform-custom:SendTelemetryEvent` from the `app/kiro-cli`
+user agent: telemetry of the client that shared the session, not a change made by the run.
+
+The agent-readiness stage was run twice on the same snapshot:
+
+| Run | Source read | Questions judged | Tier | BLOCKERs |
+|---|---|---|---|---|
+| Account only (no consent to source) | none | 10 of 43 | Pilot-Ready (Safety Concerns), lower bound | none among the judged questions |
+| Account and repositories | CodeCommit `shopnow-catalog-api` (4 files, 7 read-only CodeCommit calls) and the local checkout of the shopnow source | 43 of 43 | Not Agent-Integrable | API-Q4, AUTH-Q1, AUTH-Q6, STATE-Q1, DATA-Q1, DATA-Q2 |
+
+- Account only: AUTH-Q2, AUTH-Q5, AUTH-Q6 (RISK-SAFETY at the default read-only scope), OBS-Q1, OBS-Q2, ENG-Q1, ENG-Q2,
+  ENG-Q3 were findings from the review's checks (wildcard IAM, secret rotation off, load balancer access logs off and log
+  retention unset, no tracing add-on or sidecar, an alarm topic without subscribers, no Config recorder, no test stage in
+  the pipeline, ECS circuit breaker off); API-Q7 and ENG-Q5 passed (EventBridge and SNS in scope; RDS, EBS, ElastiCache
+  and S3 encrypted). AUTH-Q1 was not judged: the internal load balancer has no authenticate action, but the application
+  may authenticate in code, so the report says a repository is needed. The report names the 33 questions that need one.
+- Account and repositories: each repository was analysed by a Kiro CLI sub-agent with the vendored definition
+  (`moda-skill-testbed` Not Agent-Integrable; `shopnow-catalog-api` Remediation Required, AUTH-Q1), the portfolio
+  definition named AUTH-Q1 as the cross-cutting BLOCKER, and every bundle passed the schema check. ENG-Q5 was
+  **resolved by account**: the catalog-api repository holds no IaC, so its analysis reported missing encryption at rest,
+  while the account shows the data stores encrypted. The repositories were unchanged afterwards; 7 secret-looking values
+  in cited snippets were masked.
+
+Not yet done: a full `/moda-skill start ... ara` run in each client, where the entry skill drives the stages; API Gateway
+stage throttling and container X-Ray settings are not collected yet.
+
+New tests in `tests/test_agentic_readiness.py` cover the pin and layout checks, the schema check and its failure
+messages, redaction, consent in `scope.json` and in the source helper, the account-only and the combined evaluation, the
+coverage of the question bank by `account-questions.json`, the report page and the stage row in `moda.py status`.

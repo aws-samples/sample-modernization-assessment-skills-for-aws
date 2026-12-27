@@ -34,6 +34,8 @@ Kiro CLI와 Claude Code는 `/moda-skill`을, Codex는 `$moda-skill`을 씁니다
 | `ssm <instance-id,...>` \| `no-ssm` | 지정한 인스턴스에서 SSM Run Command로 호스트 점검, 또는 점검하지 않음 | `ssm i-0abc123` |
 | `k8s <export.json>` | `k8s_export.sh`로 직접 만든 Kubernetes 내보내기 파일을 가져옴([안전 장치](SAFETY.ko.md#kubernetes-점검) 참고) | `k8s moda-k8s-export.json` |
 | `k8s` with `ssm <instance-id>` | 확인을 받은 뒤 같은 고정 Kubernetes 내보내기를 SSM으로 그 호스트에서 실행 | `ssm i-0abc123 k8s` |
+| `ara` \| `ara <path>[,<path>...]` | 에이전트 준비도(ARA). AWS Transform 관리형 Agentic Readiness Analysis의 43개 질문을 계정과 워크로드 저장소를 근거로 답하고, 보고서에 에이전트 준비도 페이지를 더함. 소스를 읽기 전에 범위 인터뷰에서 물음. 대상은 워크로드의 CodeCommit 저장소와 지정한 로컬 체크아웃([안전 장치](SAFETY.ko.md#에이전트-준비도-분석ara)). 소스가 없으면 코드로만 답할 수 있는 질문은 저장소가 필요하다고 표시하고 등급은 하한값이 됨. `<path>=<type>`으로 저장소 유형 지정(application, infrastructure-only, deployment-config, monorepo, library) | `ara` · `ara ~/src/orders-api,~/src/infra=infrastructure-only` |
+| `ara-scope read-only\|write-enabled` | `ara`와 함께: 에이전트 접근 수준. 없으면 코드에서 추론하고, 소스가 없으면 read-only | `ara-scope write-enabled` |
 | `lang <tag>` | 보고서 언어. 기본은 영어이며, 마지막에 한 번 번역 | `lang ko` |
 | `write-ok "<reason>"` | 계정을 변경할 수 있는 프로필로 1단계에서 멈추지 않고 계속 진행. 적은 이유가 기록됨 | `write-ok "own sandbox account"` |
 | `allow-no-guard "<reason>"` | 읽기 전용 가드 훅이 동작하지 않아도 시작. 적은 이유가 기록되고 마지막 메시지에 표시됨([안전 장치](SAFETY.ko.md#훅)) | `allow-no-guard "hooks disabled by policy"` |
@@ -120,11 +122,38 @@ artifacts/<workload>/<UTC run id>/
   03-kubernetes/       sanitized Kubernetes export (only with k8s)
   03-as-is-enriched/   the merged evidence the review reads
   04-review/           findings, scorecard, software.json, kubernetes.json, diagrams/
+  04-agentic-readiness/  workload ARA report (services/<workload>/), per-repository reports, CodeCommit
+                       sources (sources/), schema check, agentic-readiness.json (only with ara)
   05-modernization/    specialist reviews and diagrams, pathways, target diagram
   06-assessment/       assessment.html and assessment.md (English)
   06-assessment-ko/    the translated report, with lang ko
   localization-work/   translation plan and checks
 ```
+
+## 에이전트 준비도(ARA)
+
+`ara`를 주면 검토 단계와 현대화 단계 사이에 4a 단계가 실행됩니다.
+
+1. 소스 읽기에 동의하면 `fetch_sources.py`가 워크로드의 CodeCommit 저장소를 읽기 전용으로 `04-agentic-readiness/sources/`에
+   가져옵니다. 대상은 범위 안의 저장소와, 범위 안 파이프라인이 소스로 쓰는 CodeCommit 저장소입니다.
+2. `ara.py plan`이 저장소 실행 목록(가져온 저장소와 로컬 체크아웃)과 워크로드 보고서 위치를 정합니다.
+3. 저장소마다 서브에이전트 하나가 가져온 정의(`skills/aws-agentic-readiness/assets/upstream/`)를 실행해
+   `<name>-ara-report.{md,json,html}`과 메타데이터 파일을 씁니다. 저장소가 두 개 이상이면 포트폴리오 보고서도 만듭니다.
+4. `ara.py finish`가 43개 질문 각각을 계정(`assets/account-questions.json`이 질문과 검토 점검·수집 사실을 연결)과 저장소
+   보고서로 답하고, 같은 계약 형식의 워크로드 보고서 `<workload>-ara-report.*`를 씁니다. 어느 한쪽에서라도 미흡하면
+   발견 사항이 되며, 진입점의 인증과 속도 제한은 한쪽에만 통제가 있어도 충분합니다. 코드로만 답할 수 있는 질문은 저장소가
+   없으면 저장소가 필요하다고 표시하고, 이때 등급은 하한값입니다.
+
+보고서에는 **5 · 에이전트 준비도** 페이지가 추가됩니다. 등급, 판정 범위, BLOCKER, 질문별 근거(계정과 저장소, 발견 사항 ID와
+증거 ID), ARA 보고서 링크가 들어갑니다. 저장소 보고서를 같은 저장소의 AWS Transform 실행과 비교하려면 다음을 실행합니다.
+
+```bash
+python3 skills/aws-agentic-readiness/scripts/ara.py compare --reference <atx>/<name>-ara-report.json \
+  --candidate artifacts/<workload>/<run>/04-agentic-readiness/services/<name>/agentic-readiness-analysis/<name>-ara-report.json --markdown
+```
+
+고정한 정의를 옮기려면 `python3 skills/aws-agentic-readiness/scripts/sync_upstream.py --commit <sha>`를 실행한 뒤
+`build_manifest.py`를 실행합니다. 상위 저장소의 구조가 바뀌었으면 동기화가 멈춥니다.
 
 ## 보고서 번역
 
