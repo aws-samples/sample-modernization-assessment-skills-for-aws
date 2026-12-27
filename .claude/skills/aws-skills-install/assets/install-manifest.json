@@ -415,10 +415,10 @@
     {
       "name": "aws-modernization-pathway",
       "source": "skills/aws-modernization-pathway",
-      "digest": "0756ab2f67accea87264a1b22474dcaac421a1715d82c2d4632732d7bac83ab1",
+      "digest": "106be57e8e05b32543af43b20303d1e55e8c08c8da93574583e8c177f7a0469b",
       "stamp": {
         "package": "moda-skills",
-        "sha256": "0756ab2f67accea87264a1b22474dcaac421a1715d82c2d4632732d7bac83ab1"
+        "sha256": "106be57e8e05b32543af43b20303d1e55e8c08c8da93574583e8c177f7a0469b"
       },
       "files": [
         {
@@ -523,8 +523,8 @@
         },
         {
           "path": "scripts/assessment_report.py",
-          "bytes": 198818,
-          "sha256": "9326ef8dbdf5477a77dd8bc6ab3d23d59280f6ba63e3177fb7c5d535eb136ec9"
+          "bytes": 199096,
+          "sha256": "9e159c36d5621fa706c27a3520ffde6e38e67783913cc7f63f1711d3bcf20953"
         },
         {
           "path": "scripts/benefits.py",

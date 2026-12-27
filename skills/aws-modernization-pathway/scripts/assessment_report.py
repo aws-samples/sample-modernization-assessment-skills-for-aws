@@ -2006,7 +2006,7 @@ def ara_repo_cell(row):
     return "; ".join(parts) or ("no repository" if row.get("basis") != "account" else "-")
 
 
-def agentic_html(doc, enabled, run, out):
+def agentic_html(doc, enabled, run, out, evidence_ids=None):
     if not doc:
         if not enabled:
             return ""
@@ -2039,7 +2039,9 @@ def agentic_html(doc, enabled, run, out):
         acc = r.get("account") or {}
         label, colour = ARA_OUTCOME.get(r.get("outcome"), (r.get("outcome"), kit.MUTED))
         refs = " ".join(f'<a href="#{kit.esc(f)}">{kit.esc(f)}</a>' for f in acc.get("finding_ids") or [])
-        evidence = " ".join(f'<a href="#ev-{kit.esc(e)}">{kit.esc(e)}</a>' for e in (acc.get("evidence_ids") or [])[:6])
+        # an evidence ID links to its row in appendix A when the table lists it (it lists the evidence findings cite)
+        evidence = " ".join(f'<a href="#ev-{kit.esc(e)}">{kit.esc(e)}</a>' if evidence_ids is None or e in evidence_ids else f"<code>{kit.esc(e)}</code>"
+                            for e in (acc.get("evidence_ids") or [])[:6])
         more = f' +{len(acc["evidence_ids"]) - 6}' if len(acc.get("evidence_ids") or []) > 6 else ""
         obs = "; ".join((acc.get("observations") or [])[:2])
         rows.append(f'<tr><td><b>{kit.esc(r["question_id"])}</b><div class="small">{kit.esc(r.get("title"))}</div></td><td class="small">{kit.esc(ARA_BASIS.get(r.get("basis"), r.get("basis")))}</td>'
@@ -2504,7 +2506,7 @@ def render(args):
         pages["p-modern"] = (f'<h2><span class="hn">4 · </span>Modernization directions</h2><p class="lead">The seven modernization directions and the two foundations were compared against the evidence. '
                              f'Each card states whether it is recommended, under what conditions, or why not.</p><div id="directions"></div>{pathway_cards(pathways)}<h3>Proposed target architecture</h3>{to_be_block}')
     if ara_enabled:
-        pages["p-agents"] = agentic_html(ara_doc, ara_enabled, run, out_dir)
+        pages["p-agents"] = agentic_html(ara_doc, ara_enabled, run, out_dir, {r["id"] for r in evidence_rows})
     pages["p-appendix"] = (
         f'<h2>Appendix</h2><p class="lead">What the {"five" if ara_enabled else "four"} sections rest on. Links from the sections above open the matching part here.</p>'
         f'<h3 id="evidence"><span class="appendix-letter">A</span>Evidence</h3>{evidence_html(evidence_rows)}'

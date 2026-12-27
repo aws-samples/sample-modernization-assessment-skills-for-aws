@@ -368,7 +368,7 @@ class StageTests(unittest.TestCase):
             self.assertTrue((run / "06-assessment" / href).resolve().is_file(), href)
         self.assertIn('href="#ev-e0002"', html)
         ids = set(re.findall(r'\bid="([^"]+)"', html))
-        self.assertEqual([h for h in re.findall(r'href="#([^"]+)"', html) if h not in ids and not h.startswith("ev-")], [])
+        self.assertEqual([h for h in re.findall(r'href="#([^"]+)"', html) if h not in ids], [], "every same-page link has a target")
         md = (run / "06-assessment/assessment.md").read_text()
         self.assertIn("## 5. Agent readiness", md)
         summary = json.loads((run / "06-assessment/assessment-summary.json").read_text())
