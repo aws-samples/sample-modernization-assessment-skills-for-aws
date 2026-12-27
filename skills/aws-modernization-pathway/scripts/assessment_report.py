@@ -1954,7 +1954,9 @@ def kubernetes_markdown(doc, by_id):
 AGENT_PAGE = ("p-agents", "Agent readiness")
 ARA_TIER_COLOUR = {"Agent-Ready": kit.STATUS["PASS"][1], "Pilot-Ready": kit.STATUS["WARN"][1], "Remediation Required": kit.STATUS["FAIL"][1],
                    "Not Agent-Integrable": kit.STATUS["FAIL"][1]}
-ARA_OUTCOME = {"finding": ("finding", kit.STATUS["FAIL"][1]), "pass": ("pass", kit.STATUS["PASS"][1]), "na": ("not applicable", kit.MUTED),
+# "gap" rather than "finding": the same word as the account and repository columns, and not the report's own
+# "Findings" (review checks), which the glossary renders differently.
+ARA_OUTCOME = {"finding": ("gap", kit.STATUS["FAIL"][1]), "pass": ("pass", kit.STATUS["PASS"][1]), "na": ("not applicable", kit.MUTED),
                "needs_repository": ("needs a repository", kit.STATUS["UNKNOWN"][1]), "unknown": ("no judged evidence", kit.STATUS["UNKNOWN"][1])}
 ARA_VERDICT = {"gap": "gap", "pass": "pass", "na": "not applicable", "not_evaluated": "not evaluated", "missing": "not in the report",
                "unknown": "no judged evidence", "not_applicable": "-"}

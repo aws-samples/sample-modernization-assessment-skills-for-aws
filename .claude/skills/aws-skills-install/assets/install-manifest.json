@@ -142,10 +142,10 @@
     {
       "name": "aws-mcp-setup",
       "source": "skills/aws-mcp-setup",
-      "digest": "9f5fb93bf18408feadaff2c9749dad0ec43292f1c6993615cc0bf8063136b069",
+      "digest": "7d15a3f2c4b03bd49b5799b75df7bb9a644630bce149fc27a2dda73d2f9c7e6b",
       "stamp": {
         "package": "moda-skills",
-        "sha256": "9f5fb93bf18408feadaff2c9749dad0ec43292f1c6993615cc0bf8063136b069"
+        "sha256": "7d15a3f2c4b03bd49b5799b75df7bb9a644630bce149fc27a2dda73d2f9c7e6b"
       },
       "files": [
         {
@@ -165,8 +165,8 @@
         },
         {
           "path": "assets/glossary.ko.json",
-          "bytes": 28845,
-          "sha256": "838038c0ff83d7bb9b745b0028c05d7cd6b73991651d834a32e7b9d5810167e8"
+          "bytes": 29386,
+          "sha256": "3009a47f01825786367b516981e30d95c8aaf3d23fb33c04a2726ef4886546da"
         },
         {
           "path": "assets/kiro-translator-agent.json",
@@ -415,10 +415,10 @@
     {
       "name": "aws-modernization-pathway",
       "source": "skills/aws-modernization-pathway",
-      "digest": "106be57e8e05b32543af43b20303d1e55e8c08c8da93574583e8c177f7a0469b",
+      "digest": "df395a706b494b27eabbdc20df18dbf0689f69a65cdb0a3d15a2df098f911155",
       "stamp": {
         "package": "moda-skills",
-        "sha256": "106be57e8e05b32543af43b20303d1e55e8c08c8da93574583e8c177f7a0469b"
+        "sha256": "df395a706b494b27eabbdc20df18dbf0689f69a65cdb0a3d15a2df098f911155"
       },
       "files": [
         {
@@ -523,8 +523,8 @@
         },
         {
           "path": "scripts/assessment_report.py",
-          "bytes": 199096,
-          "sha256": "9e159c36d5621fa706c27a3520ffde6e38e67783913cc7f63f1711d3bcf20953"
+          "bytes": 199271,
+          "sha256": "eb2e4fb0bd937f58f4be9d378f22b24db892baf5b062aa091f842a6879b0854b"
         },
         {
           "path": "scripts/benefits.py",
