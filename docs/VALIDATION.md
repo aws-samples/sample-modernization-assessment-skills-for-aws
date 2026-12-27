@@ -299,8 +299,22 @@ the two-repository portfolio report, also pass the schema check. A dev run that 
 rendered the Agent readiness page with links to all three ARA HTML reports; the redaction pass masked 12 secret-looking
 values (database passwords in properties files, a committed API key) and kept the file and line references.
 
-Not yet done: a live run against an AWS account with the account corroboration filled in from real evidence, and an
-end-to-end run where the client's own sub-agents produce the ARA artifacts inside a `/moda-skill start ... ara` run.
+**Live account run (2026-12-27).** The shopnow demo workload (7 CloudFormation stacks, 71 in-scope resources, us-east-1)
+in a test account, with the stage helpers run in order and the ARA of the shopnow source repository
+(`moda-skill-testbed`) run by a Kiro CLI sub-agent with the skill's brief:
+
+- Collection 354 read-only calls (350 ok, 4 not enabled), review 159 checks, diagram audit pass, report `Final` with the
+  page 5 Agent readiness and a working link to the ARA HTML.
+- ARA: Not Agent-Integrable, BLOCKERs API-Q4, AUTH-Q1, AUTH-Q6, STATE-Q1, DATA-Q1, DATA-Q2; schema check pass; the
+  repository was unchanged afterwards (`git status` empty); no value needed masking.
+- Corroboration from real checks: AUTH-Q5 confirmed (SECRET_ROTATION warns), AUTH-Q6 confirmed (CloudTrail logging
+  passes, but load balancer access logs warn), OBS-Q2 confirmed (alarm coverage warns on 8 resources, the alarm topic
+  has no subscriber), ENG-Q1 confirmed (IaC coverage warns). STATE-Q5 and OBS-Q1 not checkable: no WAF check applied to
+  the scope and no Lambda function is in it.
+- `write_audit.py` listed 6 events for the run's principal, all `transform-custom:SendTelemetryEvent` from the
+  `app/kiro-cli` user agent: telemetry of the client that shared the session, not a change made by the run.
+
+Not yet done: a full `/moda-skill start ... ara` run in each client, where the entry skill drives the stages.
 
 New tests in `tests/test_agentic_readiness.py` cover the pin and layout checks, the schema check and its failure
 messages, redaction, consent in `scope.json`, the corroboration results, the report page and the stage row in
