@@ -1,0 +1,44 @@
+{
+  "schema_version": "1.0",
+  "note": "Which review checks (04-review/findings.json rule_id) and collected configuration corroborate an ARA question from the live account. The ARA verdict is never changed; the account result sits next to it with its own evidence level (configuration).",
+  "questions": {
+    "AUTH-Q5": {
+      "topic": "Credential management",
+      "account_evidence": "Secrets Manager rotation of the workload's secrets; secrets passed as plain environment variables in task definitions",
+      "rules": ["SECRET_ROTATION", "ECS_SECRETS_IN_ENVIRONMENT"],
+      "limits": "Covers secrets the account holds; credentials the application builds or reads elsewhere are seen only in the repository."
+    },
+    "AUTH-Q6": {
+      "topic": "Audit logging",
+      "account_evidence": "CloudTrail trails with logging and log file validation; load balancer and CloudFront access logs",
+      "rules": ["CLOUDTRAIL_LOGGING", "ELB_ACCESS_LOGS", "CLOUDFRONT_LOGGING"],
+      "limits": "Account logs record AWS API calls and HTTP requests; they do not record which agent or user an application action was taken for."
+    },
+    "STATE-Q5": {
+      "topic": "Rate limiting",
+      "account_evidence": "AWS WAF web ACLs on the internet-facing entry points, and rate-based rules in them",
+      "rules": ["SEC_WAF", "CLOUDFRONT_WAF"],
+      "extra": "waf_rate_rules",
+      "limits": "API Gateway stage throttling is not collected; a web ACL without a rate-based rule does not limit request rates."
+    },
+    "OBS-Q1": {
+      "topic": "Distributed tracing",
+      "account_evidence": "Active X-Ray tracing on the workload's Lambda functions",
+      "rules": [],
+      "extra": "lambda_tracing",
+      "limits": "X-Ray and Application Signals settings of containers and instances are not collected; without Lambda functions the account side is not checkable."
+    },
+    "OBS-Q2": {
+      "topic": "Alerting",
+      "account_evidence": "CloudWatch alarms on the workload's resources and alarm actions with a subscribed target",
+      "rules": ["ALARM_COVERAGE", "ALARM_NOTIFICATION_TARGET"],
+      "limits": "Alarms show that thresholds and notifications exist, not that they are tuned to error rates and latency."
+    },
+    "ENG-Q1": {
+      "topic": "Infrastructure governance",
+      "account_evidence": "Share of in-scope resources that belong to a CloudFormation stack; stack drift",
+      "rules": ["IAC_COVERAGE", "STACK_DRIFT"],
+      "limits": "Resources managed by Terraform or another tool outside CloudFormation count as unmanaged here."
+    }
+  }
+}

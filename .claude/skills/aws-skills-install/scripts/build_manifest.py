@@ -21,7 +21,7 @@ ROOT = SKILL_DIR.parents[1]
 sys.path.insert(0, str(ROOT / "skills/aws-mcp-setup/scripts"))
 import setup_toolkit  # noqa: E402
 
-SKILLS = ("aws-cli-setup", "aws-mcp-setup", "aws-as-is-analysis", "aws-architecture-review", "aws-modernization-pathway", "moda-skill")
+SKILLS = ("aws-cli-setup", "aws-mcp-setup", "aws-as-is-analysis", "aws-architecture-review", "aws-modernization-pathway", "aws-agentic-readiness", "moda-skill")
 # This installer skill is not listed in its own manifest (the manifest is part of its content); the bootstrap
 # copies under .claude/.agents/.kiro carry it and SKILL.md step 7 installs it.
 BOOTSTRAP = (".claude/skills", ".agents/skills", ".kiro/skills")

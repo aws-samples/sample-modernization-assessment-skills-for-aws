@@ -40,7 +40,7 @@ class EntrySkillRendering(unittest.TestCase):
         """Field case: Codex sub-agents forked the whole parent conversation (fork_turns defaults to all), so every
         specialist and translator request carried 150,000 to 215,000 tokens of it: half of the run's input."""
         codex = cli.render_entry("codex", "project")
-        self.assertEqual(codex.count('fork_turns: "none"'), 2, "the specialists and the translators")
+        self.assertEqual(codex.count('fork_turns: "none"'), 3, "the specialists, the ARA repositories and the translators")
         for harness in ("claude", "kiro"):
             self.assertNotIn("fork_turns", cli.render_entry(harness, "project"))
         for rel in ("skills/aws-modernization-pathway/references/specialists.md", "skills/aws-mcp-setup/references/output-language.md"):

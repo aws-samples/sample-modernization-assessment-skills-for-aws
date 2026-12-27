@@ -25,6 +25,19 @@ STAGES = (
     ("4 aws-architecture-review", "findings, grades and current-state diagram", ("04-review/findings.json", "04-review/diagrams/as-is.aws.svg")),
     ("5 aws-modernization-pathway", "Specialist SA Agent reviews, directions and unified report", ("05-modernization/pathways.json", "06-assessment/assessment.html")),
 )
+# Only when scope.json carries `agentic_readiness` (start option `ara`): runs after the review, before stage 5.
+ARA_STAGE = ("4a aws-agentic-readiness", "agent readiness (ARA) per repository and account corroboration", ("04-agentic-readiness/agentic-readiness.json",))
+
+
+def run_stages(run):
+    """The stages of this run: the five, plus the agentic readiness stage when the scope turned it on."""
+    try:
+        scope = json.loads((Path(run) / "scope.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        scope = {}
+    if (scope.get("agentic_readiness") or {}).get("enabled"):
+        return STAGES[:4] + (ARA_STAGE,) + STAGES[4:]
+    return STAGES
 
 
 MODELS = json.loads((Path(__file__).resolve().parents[1] / "assets/models.json").read_text(encoding="utf-8")) if (Path(__file__).resolve().parents[1] / "assets/models.json").is_file() else {"recommended": [], "tiers": {}}
@@ -173,6 +186,7 @@ def model_check(model_id, effort, client, source="session record"):
 
 
 STAGE_SKILLS = ("aws-cli-setup", "aws-mcp-setup", "aws-as-is-analysis", "aws-architecture-review", "aws-modernization-pathway")
+OPTIONAL_SKILLS = {"ara": "aws-agentic-readiness"}  # start option -> the stage skill it needs
 
 
 GUARD_SEEN = ".moda/guard-seen.json"
@@ -192,30 +206,32 @@ def guard_seen(project_root):
         return None
 
 
-def preflight(skills_dir=None, client="kiro", project_root=None, allow_no_guard=None):
+def preflight(skills_dir=None, client="kiro", project_root=None, allow_no_guard=None, options=()):
     """Which of the five stage skills are missing next to this entry skill, and whether the read-only guard ran for this
     very command (the hook writes a heartbeat before the command runs). Without a live guard a run does not start unless
     the person gave a reason (`allow-no-guard "<reason>"`), which is recorded in .moda/no-guard.json."""
     base = Path(skills_dir) if skills_dir else Path(__file__).resolve().parents[2]
-    missing = [n for n in STAGE_SKILLS if not (base / n / "SKILL.md").is_file()]
+    missing = [n for n in STAGE_SKILLS + tuple(OPTIONAL_SKILLS[o] for o in options if o in OPTIONAL_SKILLS)
+               if not (base / n / "SKILL.md").is_file()]
     fix = f"moda-skill config --harness {client}"
     if missing:
         message = ("missing stage skills: " + ", ".join(missing) + f". This folder only has the bootstrap skills. Run `{fix}` in a "
                    "terminal (add --update if it refuses), restart the client, then run start again.")
         return {"ok": False, "skills_dir": str(base), "missing": missing, "fix": fix, "message": message, "guard": None}
+    extra = "".join(f" and {OPTIONAL_SKILLS[o]}" for o in options if o in OPTIONAL_SKILLS)
     root = Path(project_root) if project_root else Path.cwd()
     age = guard_seen(root)
     live = age is not None and age <= GUARD_FRESH_SECONDS
     result = {"ok": True, "skills_dir": str(base), "missing": [], "fix": fix, "guard": "live" if live else "not running"}
     if live:
-        result["message"] = "ok: all five stage skills are installed in " + str(base) + "; the read-only guard is running"
+        result["message"] = "ok: all five stage skills" + extra + " are installed in " + str(base) + "; the read-only guard is running"
         return result
     reason = (allow_no_guard or "").strip()
     if reason:
         note = root / ".moda/no-guard.json"
         note.parent.mkdir(parents=True, exist_ok=True)
         note.write_text(json.dumps({"reason": reason, "client": client, "at": time.strftime("%Y-%m-%dT%H:%M:%S%z")}) + "\n", encoding="utf-8")
-        result.update(guard="not running (allowed)", message="ok: all five stage skills are installed; the read-only guard is NOT "
+        result.update(guard="not running (allowed)", message="ok: all five stage skills" + extra + " are installed; the read-only guard is NOT "
                       f"running and the person allowed it: {reason}. Say so in the final message.")
         return result
     result.update(ok=False, fix=f"{fix} (registers the hooks), then {HOOK_TRUST.get(client, 'trust the hooks in the client')}",
@@ -250,7 +266,7 @@ def runs(project_root):
 def inspect(run):
     stages = []
     next_stage = None
-    for name, meaning, files in STAGES:
+    for name, meaning, files in run_stages(run):
         present = [f for f in files if (run / f).is_file()]
         state = "done" if len(present) == len(files) else ("partial" if present else "pending")
         if state != "done" and next_stage is None:
@@ -321,6 +337,8 @@ def main():
     pf.add_argument("--json", action="store_true")
     pf.add_argument("--project-root", type=Path, default=Path.cwd())
     pf.add_argument("--allow-no-guard", metavar="REASON", help="start without a live read-only guard; the reason is recorded")
+    pf.add_argument("--option", action="append", choices=sorted(OPTIONAL_SKILLS), default=[],
+                    help="a start option that needs an optional stage skill (ara: aws-agentic-readiness)")
     mc = sub.add_parser("model-check", help="advisory: does the session model and effort meet the recommendation?")
     mc.add_argument("--model", help="fallback model id, used only when the client's session records have none")
     mc.add_argument("--effort", help="fallback effort, used only when the session records have none")
@@ -340,7 +358,7 @@ def main():
         print(json.dumps(result, ensure_ascii=False) if args.json else result["message"])
         return 0  # advisory: the model check never stops a run
     if args.command == "preflight":
-        result = preflight(args.skills_dir, args.client, args.project_root, args.allow_no_guard)
+        result = preflight(args.skills_dir, args.client, args.project_root, args.allow_no_guard, args.option)
         print(json.dumps(result, ensure_ascii=False) if args.json else result["message"])
         return 0 if result["ok"] else (4 if result["missing"] else 5)
     if args.command == "version":

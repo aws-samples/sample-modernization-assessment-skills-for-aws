@@ -146,8 +146,37 @@ CLI yourself when convenient; the agent does not install software during a run.
   the names are kept, the values are replaced at write time.
 - Source code: from repositories only dependency manifests and runtime declarations are read
   (package.json, requirements.txt, pyproject.toml, pom.xml, *.csproj, go.mod, Dockerfile `FROM`).
+  The one exception is the optional agentic readiness analysis (start option `ara`, below), which
+  reads the source of the checkouts you name after you agree to it.
 - From Amazon Inspector: finding metadata only (CVE, package, installed and fixed version,
   severity); code snippets are never requested.
+
+## Agentic readiness analysis (ARA)
+
+Off by default. With the start option `ara <path>[,<path>...]` the run adds the AWS Transform
+managed Agentic Readiness Analysis of each named local checkout, and the portfolio analysis when
+there are two or more.
+
+- **Consent.** ARA reads source bodies and configuration, not only dependency manifests, and cites
+  files and lines in its reports. The scope interview says so and asks before anything is read; a
+  no drops the option. `scope.json` records the consent (`agentic_readiness.consented`), and the
+  stage refuses to plan without it.
+- **What it reads and writes.** Only the checkouts in `scope.json`. ARA does not change them, does
+  not switch branches, and runs no builds, tests, package managers or network commands. Its four
+  files per repository are written under `04-agentic-readiness/` in the run folder.
+- **Secrets in cited snippets.** The sub-agents are told to cite the location and never copy a
+  secret value. After they finish, `ara.py redact` masks values that still look like secrets
+  (passwords and tokens in assignments, access key IDs, private keys, credentials in URLs, bearer
+  tokens, JWTs) in every ARA artifact, and the schema check fails while any remain. Only the counts
+  are kept (`redactions.json`). The masking is a pattern match, so treat the ARA files as the
+  repository owner's confidential data.
+- **Where it goes.** The excerpts are read by the agent, so they reach your client's model provider
+  like the rest of the evidence.
+- **AWS.** ARA makes no AWS calls, and the read-only guard is unchanged. The account corroboration
+  uses only the configuration stages 3 and 4 already collected.
+- **Unmodified definitions.** The ARA definitions are vendored byte for byte at a pinned commit
+  (`skills/aws-agentic-readiness/assets/upstream/lock.json`); `sync_upstream.py --check` and the
+  tests fail if a vendored file was edited.
 
 ## Kubernetes inspection
 

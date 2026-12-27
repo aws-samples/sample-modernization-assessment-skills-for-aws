@@ -34,6 +34,8 @@ Options can be given in any order. Anything you name is not asked again in the s
 | `ssm <instance-id,...>` \| `no-ssm` | Host inspection through SSM Run Command on the named instances, or none | `ssm i-0abc123` |
 | `k8s <export.json>` | Imports a Kubernetes export you made with `k8s_export.sh` (see [Safety](SAFETY.md#kubernetes-inspection)) | `k8s moda-k8s-export.json` |
 | `k8s` with `ssm <instance-id>` | Runs the same fixed Kubernetes export on that host through SSM, after you confirm | `ssm i-0abc123 k8s` |
+| `ara <path>[,<path>...]` | Agentic readiness analysis (ARA) of local repository checkouts: the AWS Transform managed definition, unmodified, per repository and as a portfolio for two or more, with account corroboration and an Agent readiness page in the report. Reads source code, so the scope interview asks first ([Safety](SAFETY.md#agentic-readiness-analysis-ara)). `<path>=<type>` sets the repo type (application, infrastructure-only, deployment-config, monorepo, library) | `ara ~/src/orders-api,~/src/infra=infrastructure-only` |
+| `ara-scope read-only\|write-enabled` | With `ara`: the agent access level ARA assumes; inferred from the code otherwise | `ara-scope write-enabled` |
 | `lang <tag>` | Report language; English by default, translated once at the end | `lang ko` |
 | `write-ok "<reason>"` | Continue with a profile that can change the account without the stage 1 pause; your reason is recorded | `write-ok "own sandbox account"` |
 | `allow-no-guard "<reason>"` | Start although the read-only guard hook is not running; your reason is recorded and the final message says so ([Safety](SAFETY.md#the-hooks)) | `allow-no-guard "hooks disabled by policy"` |
@@ -124,11 +126,36 @@ artifacts/<workload>/<UTC run id>/
   03-kubernetes/       sanitized Kubernetes export (only with k8s)
   03-as-is-enriched/   the merged evidence the review reads
   04-review/           findings, scorecard, software.json, kubernetes.json, diagrams/
+  04-agentic-readiness/  ARA reports per repository (services/<name>/), portfolio report, schema check,
+                       corroboration, agentic-readiness.json (only with ara)
   05-modernization/    specialist reviews and diagrams, pathways, target diagram
   06-assessment/       assessment.html and assessment.md (English)
   06-assessment-ko/    the translated report, with lang ko
   localization-work/   translation plan and checks
 ```
+
+## Agentic readiness (ARA)
+
+With `ara`, stage 4a runs between the review and the modernization stage:
+
+1. `ara.py plan` writes `04-agentic-readiness/plan.json`: output folders and the `additionalPlanContext` per repository.
+2. One sub-agent per repository runs the vendored definition (`skills/aws-agentic-readiness/assets/upstream/`) and writes
+   `<name>-ara-report.{md,json,html}` and `<name>-ara-report.metadata.json`; with two or more repositories the portfolio
+   definition then writes `<workload>-portfolio-ara-report.*`.
+3. `ara.py finish` masks secret-looking values, checks the four-artifact contract and the JSON schema, and adds the account
+   corroboration for AUTH-Q5, AUTH-Q6, STATE-Q5, OBS-Q1, OBS-Q2 and ENG-Q1: `resolved by account`, `confirmed`,
+   `conflicts` or `not checkable`, with the finding and evidence IDs. The ARA tier is never changed.
+
+The report gets a page **5 · Agent readiness** with the tier, BLOCKERs, the corroboration table and links to the full ARA
+reports. To compare a run with AWS Transform on the same repository:
+
+```bash
+python3 skills/aws-agentic-readiness/scripts/ara.py compare --reference <atx>/<name>-ara-report.json \
+  --candidate artifacts/<workload>/<run>/04-agentic-readiness/services/<name>/agentic-readiness-analysis/<name>-ara-report.json --markdown
+```
+
+To move the pinned definitions: `python3 skills/aws-agentic-readiness/scripts/sync_upstream.py --commit <sha>`, then
+`build_manifest.py`. The sync stops when the upstream layout changed.
 
 ## Report translation
 

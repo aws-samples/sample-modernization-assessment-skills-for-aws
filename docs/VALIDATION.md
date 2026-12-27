@@ -265,3 +265,43 @@ turn recorded 17 of 436 credits, and `/moda-skill report` afterwards added the w
 entry; the corrected report shows 436.24 credits over 391 requests, the figure Kiro's own status line reports.
 
 **203 tests passed.**
+
+## Agentic readiness (ARA)
+
+Optional stage 4a (`ara`), issue #11. The AWS Transform managed Agentic Readiness Analysis and Portfolio Agentic
+Readiness Analysis definitions are vendored unmodified from aws-samples/sample-agentic-readiness-analysis-orchestrator
+at commit `b48fd5ee1c94e56a7da76513ec388b6e00e886e5`. `sync_upstream.py` copied the same ten files from a local clone
+(`git show`) and from GitHub over HTTPS; both matched the lock.
+
+**Offline acceptance comparison** on a sample Spring Boot repository (ecommerce-backend), three ARA runs made outside
+this toolkit, checked with `ara.py check-report` and `ara.py compare --reference <AWS Transform>`:
+
+| Run | Schema check | Tier | BLOCKERs | Questions that differ from AWS Transform |
+|---|---|---|---|---|
+| AWS Transform | pass (extra key `repo_path`) | Not Agent-Integrable | API-Q4, AUTH-Q1, AUTH-Q6, DATA-Q1, DATA-Q2, STATE-Q1 | - |
+| Kiro CLI | pass (extra keys `readiness_profile`, `estimated_remediation`) | Not Agent-Integrable | the same without DATA-Q1 | 6 of 43 |
+| Claude Code | pass (extra key `blocker_question_ids`) | Not Agent-Integrable | the same without DATA-Q1 | 6 of 43 |
+
+The six differences are the same for both clients:
+
+- **DATA-Q1, BLOCKER in AWS Transform, RISK-SAFETY in the clients.** AWS Transform fired sub-check B1 because
+  `src/main/resources/static/data.sql` is served at `/data.sql` and holds plaintext passwords, emails and phone numbers.
+  The clients judged B1 on the DTOs only (UserDto excludes the password) and did not treat the statically served seed
+  file as an agent-facing response. Both readings are allowed by the question text. The tier does not change (five
+  BLOCKERs are already at least three).
+- **API-Q5, API-Q7, DISC-Q2, DISC-Q3: pass in AWS Transform, INFO findings in the clients.** These are INFO questions;
+  the clients emitted the observation as a finding, AWS Transform as a pass. INFO does not affect the tier.
+- **HITL-Q3: RISK-QUALITY in AWS Transform, pass in the clients.** The clients counted the dev and prod Spring profiles
+  as a staging environment. RISK-QUALITY does not affect the tier.
+
+The reference run on a repository with AgentCore Gateway IaC (legacy-shipping-api-gw, AUTH-Q1 and AUTH-Q7 passed), and
+the two-repository portfolio report, also pass the schema check. A dev run that used these outputs as stage input
+rendered the Agent readiness page with links to all three ARA HTML reports; the redaction pass masked 12 secret-looking
+values (database passwords in properties files, a committed API key) and kept the file and line references.
+
+Not yet done: a live run against an AWS account with the account corroboration filled in from real evidence, and an
+end-to-end run where the client's own sub-agents produce the ARA artifacts inside a `/moda-skill start ... ara` run.
+
+New tests in `tests/test_agentic_readiness.py` cover the pin and layout checks, the schema check and its failure
+messages, redaction, consent in `scope.json`, the corroboration results, the report page and the stage row in
+`moda.py status`.

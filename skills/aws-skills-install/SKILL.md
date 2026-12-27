@@ -1,6 +1,6 @@
 ---
 name: aws-skills-install
-description: Prepare the AWS modernization assessment environment end to end when the user says "prepare moda-skill" / "moda-skill 준비해줘" (or asks to install, set up, verify or update the assessment skills). Diagnose first with doctor.py, then install the five skills from the verifiable manifest, merge MCP configuration, fetch pinned companions, fix what fails, and finish with a readiness table. Works in Claude Code, Codex and Kiro.
+description: Prepare the AWS modernization assessment environment end to end when the user says "prepare moda-skill" / "moda-skill 준비해줘" (or asks to install, set up, verify or update the assessment skills). Diagnose first with doctor.py, then install the stage skills (five, plus the optional agentic readiness stage) from the verifiable manifest, merge MCP configuration, fetch pinned companions, fix what fails, and finish with a readiness table. Works in Claude Code, Codex and Kiro.
 ---
 
 # Prepare the AWS assessment environment

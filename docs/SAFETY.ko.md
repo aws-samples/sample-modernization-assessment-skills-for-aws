@@ -124,9 +124,33 @@ moda-skill launch claude --environment                                  # 이 �
 - ECS 태스크 정의, CodeBuild 프로젝트, Lambda 함수의 환경 변수 값: 이름은 남기고, 값은 파일에 쓸 때 다른 값으로
   바꿉니다.
 - 소스 코드: 저장소에서는 의존성 매니페스트와 런타임 선언만 읽습니다(package.json, requirements.txt, pyproject.toml,
-  pom.xml, *.csproj, go.mod, Dockerfile `FROM`).
+  pom.xml, *.csproj, go.mod, Dockerfile `FROM`). 예외는 선택 사항인 에이전트 준비도 분석(시작 옵션 `ara`, 아래)뿐이며,
+  동의를 받은 뒤 지정한 체크아웃의 소스를 읽습니다.
 - Amazon Inspector에서는 결과의 메타데이터(CVE, 패키지, 설치된 버전과 수정 버전, 심각도)만 받습니다. 코드 스니펫은
   요청하지 않습니다.
+
+## 에이전트 준비도 분석(ARA)
+
+기본값은 꺼짐입니다. 시작 옵션 `ara <path>[,<path>...]`를 주면 지정한 로컬 체크아웃마다 AWS Transform 관리형
+Agentic Readiness Analysis를 실행하고, 두 개 이상이면 포트폴리오 분석도 실행합니다.
+
+- **동의.** ARA는 의존성 매니페스트뿐 아니라 소스 본문과 설정을 읽고, 보고서에 파일과 줄을 인용합니다. 범위 인터뷰에서
+  이를 알리고 읽기 전에 묻습니다. 거절하면 옵션이 빠집니다. `scope.json`에 동의가 기록되며(`agentic_readiness.consented`),
+  동의가 없으면 이 단계는 계획을 세우지 않습니다.
+- **읽고 쓰는 것.** `scope.json`에 적힌 체크아웃만 읽습니다. 저장소를 바꾸거나 브랜치를 전환하지 않고, 빌드, 테스트,
+  패키지 관리자, 네트워크 명령도 실행하지 않습니다. 저장소마다 네 개의 파일을 실행 폴더의 `04-agentic-readiness/`에
+  씁니다.
+- **인용된 코드의 시크릿.** 서브에이전트에게 위치만 인용하고 시크릿 값은 옮기지 말라고 지시합니다. 끝난 뒤
+  `ara.py redact`가 모든 ARA 산출물에서 시크릿처럼 보이는 값(대입문의 비밀번호와 토큰, 액세스 키 ID, 개인 키, URL 안의
+  자격 증명, Bearer 토큰, JWT)을 가리고, 남아 있으면 스키마 검사가 실패합니다. 개수만 남깁니다(`redactions.json`).
+  패턴 일치 방식이므로 ARA 파일은 저장소 소유자의 기밀 데이터로 다뤄 주세요.
+- **데이터가 가는 곳.** 인용된 내용은 에이전트가 읽으므로 다른 증거와 마찬가지로 클라이언트의 모델 제공자에게
+  전달됩니다.
+- **AWS.** ARA는 AWS를 호출하지 않으며 읽기 전용 가드는 그대로입니다. 계정 교차 확인은 3, 4단계에서 이미 수집한
+  설정만 씁니다.
+- **수정하지 않은 정의.** ARA 정의는 고정 커밋에서 바이트 그대로 가져옵니다
+  (`skills/aws-agentic-readiness/assets/upstream/lock.json`). 가져온 파일을 고치면 `sync_upstream.py --check`와 테스트가
+  실패합니다.
 
 ## Kubernetes 점검
 

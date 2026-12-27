@@ -1,0 +1,69 @@
+{
+  "schema_version": "1.0",
+  "repository": "https://github.com/aws-samples/sample-agentic-readiness-analysis-orchestrator",
+  "commit": "b48fd5ee1c94e56a7da76513ec388b6e00e886e5",
+  "license": "MIT-0",
+  "note": "Vendored unmodified by scripts/sync_upstream.py. Do not edit these files; move the pin instead.",
+  "files": [
+    {
+      "path": "LICENSE",
+      "upstream_path": "LICENSE",
+      "bytes": 946,
+      "sha256": "5025c7bbedbc8da868b6dce2ab689225b3f33c43b3f03368b0a331809b6ada26"
+    },
+    {
+      "path": "agentic-readiness-analysis/SKILL.md",
+      "upstream_path": "definitions/managed/agentic-readiness-analysis/SKILL.md",
+      "bytes": 47140,
+      "sha256": "19f1cf30976e6ed72091e609779c3354d3b3a11d854e5871ea0cad48ee142529"
+    },
+    {
+      "path": "agentic-readiness-analysis/references/01-scoring-model.md",
+      "upstream_path": "definitions/managed/agentic-readiness-analysis/references/01-scoring-model.md",
+      "bytes": 17183,
+      "sha256": "7c177b9651f8b880303b9e1f0cff00a2801ff78a0f0366887253894c13344450"
+    },
+    {
+      "path": "agentic-readiness-analysis/references/02-question-bank.md",
+      "upstream_path": "definitions/managed/agentic-readiness-analysis/references/02-question-bank.md",
+      "bytes": 57015,
+      "sha256": "3e796027d2eb6bdb7291471f08c137170f6c3713ffba0a083ff3a51bad7ed5a1"
+    },
+    {
+      "path": "agentic-readiness-analysis/references/03-report-template.md",
+      "upstream_path": "definitions/managed/agentic-readiness-analysis/references/03-report-template.md",
+      "bytes": 16483,
+      "sha256": "1b5ea8be3bd9f5436cecd2de916e0e4169ed6bf2c34686bf522e0363f22600cb"
+    },
+    {
+      "path": "agentic-readiness-analysis/references/04-output-contract.md",
+      "upstream_path": "definitions/managed/agentic-readiness-analysis/references/04-output-contract.md",
+      "bytes": 23616,
+      "sha256": "80f843ce5ae68836b61cd9849344c55525f91962adb6d98227ee6afa2195f6f2"
+    },
+    {
+      "path": "portfolio-agentic-readiness-analysis/SKILL.md",
+      "upstream_path": "definitions/managed/portfolio-agentic-readiness-analysis/SKILL.md",
+      "bytes": 52306,
+      "sha256": "0e9f0b63e2488d76c4e57237deda0061a261ed38474ce2d6c37b1eaad32b380b"
+    },
+    {
+      "path": "portfolio-agentic-readiness-analysis/references/01-report-template.md",
+      "upstream_path": "definitions/managed/portfolio-agentic-readiness-analysis/references/01-report-template.md",
+      "bytes": 14486,
+      "sha256": "21f1a98db21c028532da700c74c061765f33207015c9aa38e077821a6ee8ae30"
+    },
+    {
+      "path": "portfolio-agentic-readiness-analysis/references/02-output-contract.md",
+      "upstream_path": "definitions/managed/portfolio-agentic-readiness-analysis/references/02-output-contract.md",
+      "bytes": 21618,
+      "sha256": "6f14d4886c321337e094dcc3a093b262080b8b0584be0b8d4e5f5503b4f31b97"
+    },
+    {
+      "path": "portfolio-agentic-readiness-analysis/references/program-library.md",
+      "upstream_path": "definitions/managed/portfolio-agentic-readiness-analysis/references/program-library.md",
+      "bytes": 70572,
+      "sha256": "495550abe13a74f1a44a5aa689da60b82d962d04298073c6e8284c407bfc6767"
+    }
+  ]
+}
