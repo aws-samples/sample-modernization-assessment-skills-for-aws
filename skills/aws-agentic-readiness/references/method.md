@@ -16,7 +16,7 @@ result keeps the ARA vocabulary and contract.
 | Basis | Questions | Account evidence |
 |---|---|---|
 | account | AUTH-Q2, OBS-Q2, ENG-Q1, ENG-Q3, ENG-Q5 | IAM wildcard and PassRole checks; alarm coverage and alarm targets; IaC coverage, stack drift, Config recorder; ECS deployment circuit breaker; RDS, EBS, S3 and ElastiCache encryption at rest |
-| account+source | API-Q2, API-Q6, API-Q7, API-Q8, AUTH-Q1, AUTH-Q5, AUTH-Q6, AUTH-Q7, STATE-Q5, DISC-Q3, OBS-Q1, OBS-Q3, ENG-Q2 | API Gateway APIs; queues, state machines, topics, EventBridge rules; WAF rate-based rules and usage plans; load balancer authenticate actions and Cognito; Secrets Manager rotation and secrets in task definitions; CloudTrail, access logs, log retention; Glue Data Catalog; Lambda X-Ray, tracing sidecars, the EKS observability add-on; custom metric namespaces; pipeline test stage |
+| account+source | API-Q2, API-Q6, API-Q7, API-Q8, AUTH-Q1, AUTH-Q5, AUTH-Q6, AUTH-Q7, STATE-Q5, DISC-Q3, OBS-Q1, OBS-Q3, ENG-Q2 | API Gateway APIs; queues, state machines, topics, EventBridge rules; WAF rate-based rules, API Gateway stage throttling and usage plans; API Gateway authorizers, load balancer authenticate actions and Cognito; usage plans that bind API keys; Secrets Manager rotation and secrets in task definitions; CloudTrail, access logs, log retention; Glue Data Catalog; X-Ray on Lambda functions and API Gateway stages, tracing sidecars in ECS task definitions, ADOT or CloudWatch observability add-ons on EKS; custom metric namespaces; pipeline test stage |
 | source | the other 25 | none: idempotency, compensation, concurrency, error bodies, field-level data scoping, residency statements, schema versioning and API tests are in code and documentation |
 
 The account result of a question is `gap` when a judged check fails or warns or a fact shows the control missing,
@@ -59,7 +59,8 @@ conditional and scope-calibrated questions as the question bank describes.
 
 - The account answers configuration, not behaviour: CloudTrail on does not show that the application logs the
   principal of each write; an alarm does not show that it is tuned to error rates.
-- API Gateway stage throttling and container X-Ray settings beyond sidecars are not collected yet.
+- API Gateway method-level IAM authorization and per-route throttling of HTTP APIs beyond the default route are not
+  read; X-Ray and Application Signals on EC2 instances are not collected.
 - CodeCommit is read at the commit the default branch points to, capped at 2,000 files and 20 MB per repository;
   binary and vendored files are skipped. Other Git hosts need a local checkout.
 

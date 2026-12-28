@@ -9,6 +9,7 @@ import re
 import sys
 import tempfile
 import unittest
+from types import SimpleNamespace
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tests"))
@@ -379,6 +380,72 @@ class StageTests(unittest.TestCase):
         self.assertEqual(pending.returncode, 0, pending.stderr)
         self.assertIn("has not finished", (run / "06-pending/assessment.html").read_text())
         self.assertEqual(json.loads((run / "06-pending/assessment-summary.json").read_text())["agentic_readiness"], "pending")
+
+    def test_api_gateway_reads_are_planned_for_in_scope_apis(self):
+        import argparse
+        from unittest.mock import patch
+        sup = load("supplement_for_ara", ROOT / "skills/aws-as-is-analysis/scripts/supplement.py")
+        acct, region = "111111111111", "us-east-1"
+        rest = {"id": f"{acct}:{region}:apigateway.rest-api:abc123", "type": "apigateway.rest-api", "native_id": "abc123", "name": "orders",
+                "account_id": acct, "region": region, "attributes": {"id": "abc123"}, "observations": {}, "evidence_ids": ["e0001"]}
+        http = dict(rest, id=f"{acct}:{region}:apigatewayv2.api:h1", type="apigatewayv2.api", native_id="h1", name="web")
+        inventory = {"account_id": acct, "regions": [region], "run_id": "fixture", "resources": [rest, http]}
+        commands = []
+
+        def fake(command, **kwargs):
+            commands.append(command)
+            body = {"items": [{"id": "p1", "name": "agents", "apiStages": [{"apiId": "abc123", "stage": "prod"}], "throttle": {"rateLimit": 10},
+                               "description": "dropped by the transform"}]} if "get-usage-plans" in command else {}
+            return SimpleNamespace(returncode=0, stdout=json.dumps(body), stderr="")
+        with tempfile.TemporaryDirectory() as temporary:
+            args = argparse.Namespace(profile="p", output=Path(temporary), max_calls=50, max_workers=1, max_stacks=5, max_instances=5, source_files=0,
+                                      timeout=10, max_findings=10, max_scan_targets=5, kubernetes=None, scope=Path(temporary) / "scope.json")
+            with patch.object(sup.shutil, "which", return_value="/fake/aws"), patch.object(sup.subprocess, "run", side_effect=fake):
+                job = sup.Supplement(args, inventory, {}, {"account_id": acct, "workload": {"type": "account"}})
+                job.enrich([], {"resources": [{"id": rest["id"]}, {"id": http["id"]}]}, {})
+            ops = {tuple(c[1:3]) for c in commands}
+            for op in (("apigateway", "get-stages"), ("apigateway", "get-authorizers"), ("apigateway", "get-usage-plans"),
+                       ("apigatewayv2", "get-stages"), ("apigatewayv2", "get-authorizers")):
+                self.assertIn(op, ops)
+            plan = next(r for r in job.records if r["operation"] == "get-usage-plans")
+            body = json.loads((Path(temporary) / plan["raw_path"]).read_text())
+            self.assertEqual(set(body["items"][0]), {"id", "name", "apiStages", "throttle", "quota"})
+
+    def test_api_gateway_and_eks_facts_answer_edge_and_tracing_questions(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            run = self.build(Path(temporary), repos=(), consent=False)
+            root = run / "03-as-is-enriched"
+            inv = json.loads((root / "inventory.json").read_text())
+            man = json.loads((root / "collection-manifest.json").read_text())
+            api = {"id": "111111111111:us-east-1:apigateway.rest-api:abc123", "type": "apigateway.rest-api", "native_id": "abc123", "name": "orders",
+                   "account_id": "111111111111", "region": "us-east-1", "attributes": {}, "observations": {}, "evidence_ids": ["e0001"]}
+            eks = dict(api, id="111111111111:us-east-1:eks.cluster:shop", type="eks.cluster", native_id="shop", name="shop")
+            inv["resources"] += [api, eks]
+            raws = {"s0001": ("apigateway", "get-stages", [api["id"]], {"item": [{"stageName": "prod", "tracingEnabled": True,
+                                                                                 "methodSettings": {"*/*": {"throttlingRateLimit": 50.0, "throttlingBurstLimit": 100}}}]}),
+                    "s0002": ("apigateway", "get-authorizers", [api["id"]], {"items": [{"id": "a1", "type": "COGNITO_USER_POOLS"}]}),
+                    "s0003": ("eks", "describe-addon", [eks["id"]], {"addon": {"addonName": "adot"}})}
+            for cid, (service, op, ids, body) in raws.items():
+                (root / f"raw/{cid}.json").write_text(json.dumps(body))
+                man["calls"].append({"id": cid, "service": service, "operation": op, "status": "ok", "raw_path": f"raw/{cid}.json", "resource_ids": ids})
+            (root / "inventory.json").write_text(json.dumps(inv))
+            (root / "collection-manifest.json").write_text(json.dumps(man))
+            acc = ara.Account(run)
+            rate = ara.signal("rate_limit_edge", acc)
+            self.assertIn(("PASS", "s0001"), [(x["status"], x["evidence_ids"][0]) for x in rate])
+            self.assertIn("rate 50.0/s, burst 100", " ".join(x["observation"] for x in rate))
+            auth = ara.signal("edge_authentication", acc)
+            self.assertIn("COGNITO_USER_POOLS", " ".join(x["observation"] for x in auth if x["status"] == "PASS"))
+            tracing = [(x["status"], x["evidence_ids"][0]) for x in ara.signal("tracing", acc)]
+            self.assertIn(("PASS", "s0001"), tracing)  # stage X-Ray tracing
+            self.assertIn(("PASS", "s0003"), tracing)  # ADOT add-on
+            plan = run_python(str(ARA), "plan", "--run-dir", str(run), capture_output=True, text=True)
+            self.assertEqual(plan.returncode, 0, plan.stderr)
+            done = run_python(str(ARA), "finish", "--run-dir", str(run), capture_output=True, text=True)
+            self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+            rows = {r["question_id"]: r for r in json.loads((run / "04-agentic-readiness/agentic-readiness.json").read_text())["questions"]}
+            self.assertEqual(rows["AUTH-Q1"]["outcome"], "pass")  # an authorizer at the edge answers it without source
+            self.assertEqual(rows["API-Q8"]["outcome"], "pass")  # stage throttling documents the limit
 
     def test_account_questions_cover_the_question_bank_and_name_real_rules(self):
         spec = json.loads((ROOT / "skills/aws-agentic-readiness/assets/account-questions.json").read_text())["questions"]

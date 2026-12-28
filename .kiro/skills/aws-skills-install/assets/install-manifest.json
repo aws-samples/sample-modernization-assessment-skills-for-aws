@@ -218,10 +218,10 @@
     {
       "name": "aws-as-is-analysis",
       "source": "skills/aws-as-is-analysis",
-      "digest": "433c1b111e8f17fbbf35ffbe47e96477da84c2dac7df681b7dd2b37ed583b91d",
+      "digest": "adaa2438e0c95ce130d389e9e9f5e49cc9053672f0fdc09b78eadc4163389dfa",
       "stamp": {
         "package": "moda-skills",
-        "sha256": "433c1b111e8f17fbbf35ffbe47e96477da84c2dac7df681b7dd2b37ed583b91d"
+        "sha256": "adaa2438e0c95ce130d389e9e9f5e49cc9053672f0fdc09b78eadc4163389dfa"
       },
       "files": [
         {
@@ -256,8 +256,8 @@
         },
         {
           "path": "references/workload-evidence.md",
-          "bytes": 8890,
-          "sha256": "b9b7a502cdfd769eaa69b84f799df00411c45d8dae05992d944d29154b506c2b"
+          "bytes": 8987,
+          "sha256": "96d440967e058d2ce85c1937fe15bde1bcfdc1092b490edacf06d293007b981c"
         },
         {
           "path": "scripts/_host_probe.py",
@@ -311,8 +311,8 @@
         },
         {
           "path": "scripts/supplement.py",
-          "bytes": 66963,
-          "sha256": "703de210a627ac0164d9c77fd4d864266655ca200a5e3e080533105ce220039e"
+          "bytes": 68241,
+          "sha256": "cedb5b547554325a2b77e8cf639d0e30077ce941c9c4694ab53f5cfa204a0bbb"
         }
       ]
     },
@@ -561,16 +561,16 @@
     {
       "name": "aws-agentic-readiness",
       "source": "skills/aws-agentic-readiness",
-      "digest": "a23ec41a0f4b11d8df93b57472db78c4bcf862b72577ed7b38de54000f234f32",
+      "digest": "0d82534bd43276cf846cd4a5ddd79cf5c23b9aa7e7b0c6f2509a7a59552956e0",
       "stamp": {
         "package": "moda-skills",
-        "sha256": "a23ec41a0f4b11d8df93b57472db78c4bcf862b72577ed7b38de54000f234f32"
+        "sha256": "0d82534bd43276cf846cd4a5ddd79cf5c23b9aa7e7b0c6f2509a7a59552956e0"
       },
       "files": [
         {
           "path": "SKILL.md",
-          "bytes": 8303,
-          "sha256": "789fa25bf1edead43476c8d98f3d0d5d05883a0648682cce56ab3f1ebd87d7ff"
+          "bytes": 8574,
+          "sha256": "b22eb38395b9646b237dc0a40c3bb9a6247e688f9a5d73b505a520404ec480a8"
         },
         {
           "path": "agents/openai.yaml",
@@ -579,8 +579,8 @@
         },
         {
           "path": "assets/account-questions.json",
-          "bytes": 7150,
-          "sha256": "978e858cfae918790faa8bcd4ec0b26a1e8ab48513bc01e77ee331ce8bd583a0"
+          "bytes": 7247,
+          "sha256": "6fa51ef29d08be6736676e40980e8eeefa93f5fdaef8720c00b5f74012626246"
         },
         {
           "path": "assets/upstream/LICENSE",
@@ -639,13 +639,13 @@
         },
         {
           "path": "references/method.md",
-          "bytes": 5727,
-          "sha256": "926ac2157a0d6c2eaafa24c8fe716059e042f32358134571ddf5b0cced431e6a"
+          "bytes": 5984,
+          "sha256": "bb94db6118fc4d8cdd39a359441badc045d2204db17d6cc6780dbe5e7fd037cd"
         },
         {
           "path": "scripts/ara.py",
-          "bytes": 69441,
-          "sha256": "3291c3585032b8c0c0217c1ab632cf3a54a18ffe1bcbbd4c2c7d21a12c27154d"
+          "bytes": 73063,
+          "sha256": "7120ac28aa395803ba5d9c392ea6a2725d7fc9a431a2cfdebeabbfa731aeb263"
         },
         {
           "path": "scripts/fetch_sources.py",

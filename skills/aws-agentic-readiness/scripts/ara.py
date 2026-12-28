@@ -194,7 +194,7 @@ def plan(run):
         fields = {"repo_type": repo.get("repo_type"), "agent_scope": repo.get("agent_scope") or record.get("agent_scope"),
                   "context": repo.get("context") or context, "tags": ["moda-skill", workload]}
         repos.append({"name": repo["name"], "path": str(path), "origin": repo["origin"], "repository": repo.get("repository"),
-                      "commit": repo.get("commit"), "output_dir": str(out),
+                      "commit": repo.get("commit"), "output_dir": str(out), "work_dir": str(run / ".work/ara" / repo["name"]),
                       "files": {k: f"{repo['name']}-ara-report.{k}" for k in ("md", "json", "html")} | {"metadata": f"{repo['name']}-ara-report.metadata.json"},
                       "additional_plan_context": yaml_block(fields)})
     if workload in {r["name"] for r in repos}:
@@ -205,6 +205,7 @@ def plan(run):
         inventory = [{"name": r["name"], "path": f"services/{r['name']}", "repo_type": rec.get("repo_type"),
                       "agent_scope": rec.get("agent_scope") or record.get("agent_scope")} for r, rec in zip(repos, found)]
         portfolio = {"portfolio_name": name, "portfolio_root": str(stage), "output_dir": str(stage / "agentic-readiness-analysis"),
+                     "work_dir": str(run / ".work/ara" / name),
                      "files": {k: f"{name}-portfolio-ara-report.{k}" for k in ("md", "json", "html")} | {"metadata": f"{name}-portfolio-ara-report.metadata.json"},
                      "additional_plan_context": yaml_block({"portfolio_name": name, "context": f"Repositories of the AWS workload {workload}.",
                                                             "service_inventory": inventory})}
@@ -556,6 +557,37 @@ def has_key(value, key):
     return False
 
 
+def in_scope(acc, call):
+    """The in-scope resource a supplementary call was made for, or None."""
+    for rid in call.get("resource_ids") or []:
+        if acc.scope is None or rid in acc.scope:
+            return acc.by_id.get(rid) or {"id": rid, "name": rid}
+    return None
+
+
+def api_stages(acc):
+    """(call, API resource, stage) for every collected API Gateway stage of an in-scope API."""
+    out = []
+    for call in acc.ok_calls("apigateway", "get-stages") + acc.ok_calls("apigatewayv2", "get-stages"):
+        api = in_scope(acc, call)
+        if api is None:
+            continue
+        data = acc.raw(call["id"]) or {}
+        out += [(call, api, st) for st in data.get("item") or data.get("Items") or []]
+    return out
+
+
+def stage_throttle(stage):
+    """'rate R/s, burst B' when the stage sets throttling (REST method settings or HTTP API default route), else None."""
+    settings = list((stage.get("methodSettings") or {}).values()) + [stage.get("DefaultRouteSettings") or {}] + list((stage.get("RouteSettings") or {}).values())
+    for m in settings:
+        rate = m.get("throttlingRateLimit", m.get("ThrottlingRateLimit"))
+        burst = m.get("throttlingBurstLimit", m.get("ThrottlingBurstLimit"))
+        if rate not in (None, -1, -1.0) and rate is not False:
+            return f"rate {rate}/s, burst {burst}"
+    return None
+
+
 def signal(kind, acc):
     """A list of {status PASS|WARN, resource_id, evidence_ids, observation} for one account fact."""
     out = []
@@ -586,6 +618,10 @@ def signal(kind, acc):
             plans = (acc.raw(call["id"]) or {}).get("items") or []
             if any(p.get("throttle") for p in plans):
                 add("PASS", None, "API Gateway usage plans set throttling limits.", [call["id"]])
+        for call, api, stage in api_stages(acc):
+            limit = stage_throttle(stage)
+            add("PASS" if limit else "WARN", api, f"API Gateway {api.get('name')} stage {stage.get('stageName') or stage.get('StageName')}: "
+                + (f"throttling {limit}." if limit else "no stage throttling set; only the account-level default applies."), [call["id"]])
     elif kind == "edge_authentication":
         for call in acc.ok_calls("elbv2", "describe-rules") + acc.ok_calls("elbv2", "describe-listeners"):
             data = acc.raw(call["id"]) or {}
@@ -601,13 +637,34 @@ def signal(kind, acc):
                 add("WARN", lb, f"Load balancer {lb.get('name')} forwards requests without an authenticate action; any identity check is left to the application.", [call["id"]])
         for r in acc.typed("cognito.user-pool"):
             add("PASS", r, f"Cognito user pool {r.get('name')} can issue machine identities (app clients).")
+        for call in acc.ok_calls("apigateway", "get-authorizers") + acc.ok_calls("apigatewayv2", "get-authorizers"):
+            api = in_scope(acc, call)
+            if api is None:
+                continue
+            data = acc.raw(call["id"]) or {}
+            kinds = sorted({a.get("type") or a.get("AuthorizerType") for a in (data.get("items") or data.get("Items") or []) if a.get("type") or a.get("AuthorizerType")})
+            add("PASS" if kinds else "WARN", api, f"API Gateway {api.get('name')}: " + (f"authorizers {', '.join(kinds)}." if kinds else
+                "no authorizer; methods may still use IAM authorization, which is not collected."), [call["id"]])
     elif kind == "revocable_identities":
         for r in acc.typed("cognito.user-pool"):
             add("PASS", r, f"Cognito user pool {r.get('name')}: individual users and app clients can be disabled.")
+        for call in acc.ok_calls("apigateway", "get-usage-plans"):
+            plans = [p for p in (acc.raw(call["id"]) or {}).get("items") or [] if p.get("apiStages")]
+            if plans:
+                add("PASS", None, f"API Gateway usage plans ({len(plans)}) bind API keys to stages; a key can be disabled on its own.", [call["id"]])
     elif kind == "data_catalog":
         for r in acc.typed("glue.database"):
             add("PASS", r, f"Glue Data Catalog database {r.get('name')} describes data in the account.")
     elif kind == "tracing":
+        for call, api, stage in api_stages(acc):
+            if "tracingEnabled" in stage:
+                add("PASS" if stage.get("tracingEnabled") else "WARN", api, f"API Gateway {api.get('name')} stage {stage.get('stageName')}: X-Ray tracing "
+                    + ("on." if stage.get("tracingEnabled") else "off."), [call["id"]])
+        for call in acc.ok_calls("eks", "describe-addon"):
+            cluster = in_scope(acc, call)
+            name = ((acc.raw(call["id"]) or {}).get("addon") or {}).get("addonName") or ""
+            if cluster is not None and re.search(r"(?i)adot|amazon-cloudwatch-observability|opentelemetry", name):
+                add("PASS", cluster, f"EKS cluster {cluster.get('name')}: add-on {name} collects traces.", [call["id"]])
         for r in acc.typed("lambda.function"):
             mode = ((r.get("attributes") or {}).get("TracingConfig") or {}).get("Mode")
             add("PASS" if mode == "Active" else "WARN", r, f"Lambda function {r.get('name')}: X-Ray tracing {mode or 'not set'}.")

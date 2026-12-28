@@ -583,6 +583,21 @@ class Supplement:
                 plans.append(self.plan("elbv2", "describe-rules", "--listener-arn", listener["ListenerArn"], resource_ids=ids))
         for tg in typed("elbv2.target-group"):
             plans.append(self.plan("elbv2", "describe-target-group-attributes", "--target-group-arn", tg["native_id"], resource_ids=[tg["id"]]))
+        # API Gateway: stage throttling, tracing and logging, authorizers, usage plans (the agent-facing edge).
+        rest = typed("apigateway.rest-api")
+        for api in rest:
+            ids = [api["id"]]
+            plans.append(self.plan("apigateway", "get-stages", "--rest-api-id", api["native_id"], resource_ids=ids))
+            plans.append(self.plan("apigateway", "get-authorizers", "--rest-api-id", api["native_id"], resource_ids=ids, empty_ok=True))
+        if rest:
+            plans.append(self.plan("apigateway", "get-usage-plans", locator="usage plans (throttle and quota only; API key values are not read)",
+                                   resource_ids=[a["id"] for a in rest], empty_ok=True,
+                                   transform=lambda d: {"items": [{k: p.get(k) for k in ("id", "name", "apiStages", "throttle", "quota")}
+                                                                  for p in d.get("items") or []]}))
+        for api in typed("apigatewayv2.api"):
+            ids = [api["id"]]
+            plans.append(self.plan("apigatewayv2", "get-stages", "--api-id", api["native_id"], resource_ids=ids))
+            plans.append(self.plan("apigatewayv2", "get-authorizers", "--api-id", api["native_id"], resource_ids=ids, empty_ok=True))
         # ECS: task definitions, running task placement.
         clusters = {}
         for svc in typed("ecs.service"):

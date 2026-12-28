@@ -329,8 +329,15 @@ The agent-readiness stage was run twice on the same snapshot:
   while the account shows the data stores encrypted. The repositories were unchanged afterwards; 7 secret-looking values
   in cited snippets were masked.
 
-Not yet done: a full `/moda-skill start ... ara` run in each client, where the entry skill drives the stages; API Gateway
-stage throttling and container X-Ray settings are not collected yet.
+A second fresh run on the same account with the branch code gave the same tiers, BLOCKERs and ENG-Q5 resolution; the
+write audit found no event for the run's principal.
+
+The stage now also reads, for in-scope API Gateway APIs, the stages (throttling, X-Ray tracing), the authorizers and
+the usage plans (throttle and quota only), and takes ADOT or CloudWatch observability add-ons on EKS as tracing. They
+answer AUTH-Q1, API-Q8, STATE-Q5, AUTH-Q7 and OBS-Q1 from the account where the workload has them; shopnow has no API
+Gateway in scope, so these were checked with fixtures, not live.
+
+Not yet done: a full `/moda-skill start ... ara` run in each client, where the entry skill drives the stages.
 
 New tests in `tests/test_agentic_readiness.py` cover the pin and layout checks, the schema check and its failure
 messages, redaction, consent in `scope.json` and in the source helper, the account-only and the combined evaluation, the
