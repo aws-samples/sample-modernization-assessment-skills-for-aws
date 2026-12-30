@@ -593,7 +593,11 @@ class Rules(unittest.TestCase):
                     "K8S_HOST_NAMESPACE": ("WARN", "MEDIUM", "Security"), "K8S_PRIVILEGE_ESCALATION": ("WARN", "MEDIUM", "Security"),
                     "K8S_RUN_AS_NON_ROOT": ("WARN", "MEDIUM", "Security"), "K8S_IMAGE_TAG": ("WARN", "LOW", "Security"),
                     "K8S_IMAGE_REGISTRY": ("WARN", "LOW", "Security"), "K8S_LOAD_BALANCER_SCHEME": ("WARN", "MEDIUM", "Security"),
-                    "K8S_NETWORK_POLICY": ("WARN", "LOW", "Security"), "K8S_REMOVED_API_VERSION": ("WARN", "MEDIUM", "Operational Excellence")}
+                    "K8S_NETWORK_POLICY": ("WARN", "LOW", "Security"), "K8S_REMOVED_API_VERSION": ("WARN", "MEDIUM", "Operational Excellence"),
+                    "K8S_CAPABILITIES_DROP": ("WARN", "LOW", "Security"), "K8S_SECCOMP_PROFILE": ("WARN", "LOW", "Security"),
+                    "K8S_READONLY_ROOT_FS": ("WARN", "LOW", "Security"), "K8S_SERVICE_ACCOUNT_TOKEN": ("WARN", "LOW", "Security"),
+                    "K8S_DEFAULT_SERVICE_ACCOUNT": ("WARN", "LOW", "Security"), "K8S_POD_SECURITY_ADMISSION": ("WARN", "MEDIUM", "Security"),
+                    "K8S_NAMESPACE_QUOTA": ("WARN", "LOW", "Reliability")}
         self.assertEqual(set(expected), set(k8s_rules.RULES))
         for rule_id, (status, severity, pillar) in expected.items():
             with self.subTest(rule_id):
@@ -604,6 +608,49 @@ class Rules(unittest.TestCase):
                 self.assertTrue(c["target"].endswith(" in shop"))
                 self.assertTrue(any(u.startswith(("https://docs.aws.amazon.com/eks/", "https://kubernetes.io/docs/")) for u in c["source_urls"]))
                 self.assertTrue(c.get("subject"))
+
+    def test_pod_security_rules_name_what_is_missing(self):
+        text = {c["rule_id"]: c["observation"] for c in self.checks if c["rule_id"].startswith("K8S_")}
+        # allowPrivilegeEscalation left unset counts too (Linux allows it by default); storefront sets it to false
+        self.assertIn("not set to false in 3 workloads", text["K8S_PRIVILEGE_ESCALATION"])
+        self.assertNotIn("shop/storefront", text["K8S_PRIVILEGE_ESCALATION"])
+        self.assertIn("payments (no label) and shop (no label)", text["K8S_POD_SECURITY_ADMISSION"])
+        self.assertIn("(shop)", text["K8S_NAMESPACE_QUOTA"], "payments has a quota and a LimitRange")
+        self.assertIn("no NetworkPolicy: shop", text["K8S_NETWORK_POLICY"])
+        self.assertNotIn("payments", text["K8S_NETWORK_POLICY"], "payments has a default-deny ingress policy")
+        self.assertIn("5 of 6 workloads run as the namespace's default ServiceAccount", text["K8S_DEFAULT_SERVICE_ACCOUNT"])
+        self.assertIn("the restricted Pod Security Standard does not check this", text["K8S_READONLY_ROOT_FS"])
+
+    def test_a_hardened_namespace_passes_the_pod_security_rules(self):
+        """One namespace whose pods follow the restricted standard, with a PSA label, a default-deny policy, its own
+        ServiceAccount without a token, and a quota: every pod-security rule passes."""
+        secure = {"runAsNonRoot": True, "runAsUser": 1000, "allowPrivilegeEscalation": False, "readOnlyRootFilesystem": True,
+                  "capabilities": {"drop": ["ALL"]}, "seccompProfile": {"type": "RuntimeDefault"}}
+        fx = k8s_fixture
+        doc = fx.export(REGISTRY, server=SERVER, instances=NODES)
+        items = {k: v["items"] for k, v in doc["lists"].items()}
+        for kind in list(items):
+            if kind != "nodes":
+                items[kind] = [o for o in items[kind] if (o.get("metadata") or {}).get("namespace") in ("kube-system", None) and kind != "namespaces"]
+        items["namespaces"] = [{"apiVersion": "v1", "kind": "Namespace", "metadata": fx.meta(n, labels={"pod-security.kubernetes.io/enforce": "restricted"} if n == "vault" else None),
+                                "status": {"phase": "Active"}} for n in ("vault", "kube-system")]
+        items["deployments"] = [d for d in items.get("deployments", [])] + [fx.deployment("api", "vault", 2, [fx.container("api", f"{REGISTRY}/vault/api:1.0", security=secure)],
+                                              serviceAccountName="api", securityContext={"seccompProfile": {"type": "RuntimeDefault"}},
+                                              topologySpreadConstraints=[{"topologyKey": "topology.kubernetes.io/zone", "maxSkew": 1}])]
+        items["serviceaccounts"] = [{"apiVersion": "v1", "kind": "ServiceAccount", "metadata": fx.meta("api", "vault"), "automountServiceAccountToken": False}]
+        items["networkpolicies"] = [{"apiVersion": "networking.k8s.io/v1", "kind": "NetworkPolicy", "metadata": fx.meta("deny", "vault"),
+                                     "spec": {"podSelector": {}, "policyTypes": ["Ingress"]}},
+                                    {"apiVersion": "networking.k8s.io/v1", "kind": "NetworkPolicy", "metadata": fx.meta("allow-alb", "vault"),
+                                     "spec": {"podSelector": {"matchLabels": {"app": "api"}}, "policyTypes": ["Ingress"], "ingress": [{"from": []}]}}]
+        items["resourcequotas"] = [{"apiVersion": "v1", "kind": "ResourceQuota", "metadata": fx.meta("q", "vault"), "spec": {"hard": {"pods": "20"}}}]
+        doc["lists"] = {k: {"apiVersion": "v1", "kind": "List", "items": v} for k, v in items.items()}
+        checks, _, kube, _ = reviewed(self, export=doc, inspector=False)
+        for rule in ("K8S_PRIVILEGE_ESCALATION", "K8S_CAPABILITIES_DROP", "K8S_SECCOMP_PROFILE", "K8S_READONLY_ROOT_FS", "K8S_SERVICE_ACCOUNT_TOKEN",
+                     "K8S_DEFAULT_SERVICE_ACCOUNT", "K8S_POD_SECURITY_ADMISSION", "K8S_NAMESPACE_QUOTA", "K8S_NETWORK_POLICY", "K8S_RUN_AS_NON_ROOT"):
+            with self.subTest(rule):
+                self.assertEqual(self.rule(rule, checks)["status"], "PASS", self.rule(rule, checks)["observation"])
+        ns = next(n for n in kube["exports"][0]["namespaces"] if n["name"] == "vault")
+        self.assertEqual((ns["default_deny"], ns["pod_security"]), (True, {"enforce": "restricted"}))
 
     def test_observations_name_the_workloads_and_skip_system_namespaces(self):
         text = {c["rule_id"]: c["observation"] for c in self.checks if c["rule_id"].startswith("K8S_")}

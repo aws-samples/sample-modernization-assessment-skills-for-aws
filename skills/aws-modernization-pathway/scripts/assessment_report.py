@@ -878,12 +878,13 @@ EVIDENCE_KIND_LABEL = {"configuration": "API configuration", "template_declared"
 
 ACCOUNT_RULES = ("SECURITYHUB_ENABLED", "GUARDDUTY_ENABLED", "CONFIG_RECORDER_ENABLED", "INSPECTOR_ENABLED", "IAM_ACCESS_ANALYZER",
                  "COMPUTE_OPTIMIZER_ENROLLMENT", "TRUSTED_ADVISOR_ACCESS", "HEALTH_OPEN_EVENTS", "ORGANIZATIONS_MEMBERSHIP", "COST_EXPLORER_VISIBILITY", "IAC_COVERAGE",
-                 "ROOT_MFA", "ROOT_ACCESS_KEYS")
+                 "ROOT_MFA", "ROOT_ACCESS_KEYS", "GUARDDUTY_ALERTING", "EBS_DEFAULT_ENCRYPTION")
 ACCOUNT_RULE_LABEL = {"SECURITYHUB_ENABLED": "Security Hub CSPM", "GUARDDUTY_ENABLED": "GuardDuty", "CONFIG_RECORDER_ENABLED": "AWS Config recorder",
                       "INSPECTOR_ENABLED": "Amazon Inspector", "IAM_ACCESS_ANALYZER": "IAM Access Analyzer", "COMPUTE_OPTIMIZER_ENROLLMENT": "Compute Optimizer",
                       "TRUSTED_ADVISOR_ACCESS": "Trusted Advisor (support plan)", "HEALTH_OPEN_EVENTS": "AWS Health events", "ORGANIZATIONS_MEMBERSHIP": "Organizations",
                       "COST_EXPLORER_VISIBILITY": "Cost Explorer (account bill)", "IAC_COVERAGE": "Infrastructure-as-code coverage",
-                      "ROOT_MFA": "Root user MFA", "ROOT_ACCESS_KEYS": "Root user access keys"}
+                      "ROOT_MFA": "Root user MFA", "ROOT_ACCESS_KEYS": "Root user access keys",
+                      "GUARDDUTY_ALERTING": "GuardDuty finding alerts", "EBS_DEFAULT_ENCRYPTION": "EBS encryption by default"}
 COVERAGE_LABEL = {"collected": "collected", "supplement_when_in_scope": "collected per stack when in scope", "not_collected": "seen, not collected",
                   "not_enabled": "service not enabled / no support plan", "denied": "permission denied", "skipped": "skipped (budget)"}
 

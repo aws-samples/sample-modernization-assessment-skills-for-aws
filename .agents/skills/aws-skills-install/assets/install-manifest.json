@@ -218,10 +218,10 @@
     {
       "name": "aws-as-is-analysis",
       "source": "skills/aws-as-is-analysis",
-      "digest": "433c1b111e8f17fbbf35ffbe47e96477da84c2dac7df681b7dd2b37ed583b91d",
+      "digest": "06f66f7864fe1208688237f6de82d6ef36f2a3f9c8a6ddf998b7e887ed7b1e1a",
       "stamp": {
         "package": "moda-skills",
-        "sha256": "433c1b111e8f17fbbf35ffbe47e96477da84c2dac7df681b7dd2b37ed583b91d"
+        "sha256": "06f66f7864fe1208688237f6de82d6ef36f2a3f9c8a6ddf998b7e887ed7b1e1a"
       },
       "files": [
         {
@@ -256,8 +256,8 @@
         },
         {
           "path": "references/workload-evidence.md",
-          "bytes": 8890,
-          "sha256": "b9b7a502cdfd769eaa69b84f799df00411c45d8dae05992d944d29154b506c2b"
+          "bytes": 8984,
+          "sha256": "ffe7816ad1391ced93600f3822af76e4a75d1878aab6cdbaf8657cff54975519"
         },
         {
           "path": "scripts/_host_probe.py",
@@ -266,8 +266,8 @@
         },
         {
           "path": "scripts/_k8s_probe.py",
-          "bytes": 28024,
-          "sha256": "5607e0910ea1df1abe135002c1aa4987c5a0969553a8dae9284f8a747b3b51b4"
+          "bytes": 28756,
+          "sha256": "eb9c577418ebdfca34f9086b98ac96f77e6fcc4327012c36d55b481755753201"
         },
         {
           "path": "scripts/as_is_digest.py",
@@ -311,24 +311,24 @@
         },
         {
           "path": "scripts/supplement.py",
-          "bytes": 66963,
-          "sha256": "703de210a627ac0164d9c77fd4d864266655ca200a5e3e080533105ce220039e"
+          "bytes": 67993,
+          "sha256": "990f927dce296709e0f2d4e7d9fe8a433843f3d8934a89212e9c7341b7f6db03"
         }
       ]
     },
     {
       "name": "aws-architecture-review",
       "source": "skills/aws-architecture-review",
-      "digest": "f8fab96a870a84345aebfb69cc289a9b244fdb5ddd1110f566b2e1523898c9eb",
+      "digest": "4f9e364bd37c21e72ba156f344bd0aed2bb78f204747f62f7262ffa2d6fb133e",
       "stamp": {
         "package": "moda-skills",
-        "sha256": "f8fab96a870a84345aebfb69cc289a9b244fdb5ddd1110f566b2e1523898c9eb"
+        "sha256": "4f9e364bd37c21e72ba156f344bd0aed2bb78f204747f62f7262ffa2d6fb133e"
       },
       "files": [
         {
           "path": "SKILL.md",
-          "bytes": 14045,
-          "sha256": "540eb44e4925df5300b0cd8b62a5971b3dcb891514fe5488a70174f8c4a17773"
+          "bytes": 14644,
+          "sha256": "bf9f06328572750639dae8300ba4a27330480df062ce416315e5c4b342993da3"
         },
         {
           "path": "agents/openai.yaml",
@@ -342,8 +342,8 @@
         },
         {
           "path": "assets/references.json",
-          "bytes": 21085,
-          "sha256": "db834fb06b819c1de8d7c5cde4fbd0d5c0ceded9a3375b1c334aeb73b03931ca"
+          "bytes": 22560,
+          "sha256": "b0b7948f442f23050aa968511688d06f52cac3d3308d724b42dbb0ad0b96de5d"
         },
         {
           "path": "references/diagram-workflow.md",
@@ -352,8 +352,8 @@
         },
         {
           "path": "references/review-method.md",
-          "bytes": 19525,
-          "sha256": "dcca3d7c29e054763e38bd0233cf4b70a989d27684a20fa9e8a9897a22696839"
+          "bytes": 20886,
+          "sha256": "5fdb8ad7bb583b880631cb178ad6f15881b2073c1ad1e6ebf19a811577ff7384"
         },
         {
           "path": "references/service-screener.md",
@@ -382,13 +382,13 @@
         },
         {
           "path": "scripts/k8s_rules.py",
-          "bytes": 44682,
-          "sha256": "2bfcfe4911492f85edc6c8d17437d9ca4b2d63ec8c1925818c8827e4e522edcd"
+          "bytes": 56239,
+          "sha256": "2bb010e292313edd097f4a3aafdcea560c5a01d764803e23dbc041728af4ca48"
         },
         {
           "path": "scripts/platform_rules.py",
-          "bytes": 61602,
-          "sha256": "252e25374f57034d1258787f708a7682bf0572853e093aa35f1ca1c3569c97d9"
+          "bytes": 63192,
+          "sha256": "b331edd64be4726a9a6624e442ae4a763dea185ea629bea8fd7122fe57b58049"
         },
         {
           "path": "scripts/report_kit.py",
@@ -397,8 +397,8 @@
         },
         {
           "path": "scripts/review.py",
-          "bytes": 57021,
-          "sha256": "c3bb66303bf89bc6f79b54c9ce21f1ad38d3898ebde82d09457b054aa4a9c98e"
+          "bytes": 57373,
+          "sha256": "60e7a3c0b5b135c053d55db8dfaeac18d1a9ef1801c358d743ce79292cf160b6"
         },
         {
           "path": "scripts/software.py",
@@ -407,18 +407,18 @@
         },
         {
           "path": "scripts/workload_rules.py",
-          "bytes": 68322,
-          "sha256": "b9ca06be9f01e383b3675acac1495ea0bdd66923e41579ce007dda17e1b0dd62"
+          "bytes": 74352,
+          "sha256": "3c2311b2e386996815a655f19d41140e59af79315422490938e5f4cc14b0964a"
         }
       ]
     },
     {
       "name": "aws-modernization-pathway",
       "source": "skills/aws-modernization-pathway",
-      "digest": "4db62a169afbfb3b95d4b4226609cb8797537779ea0cd9e3971fbe0929971edf",
+      "digest": "81847694d811a9ceac450de6f0d8a50741503efdb6edf0eeb483e66ec1fe65f0",
       "stamp": {
         "package": "moda-skills",
-        "sha256": "4db62a169afbfb3b95d4b4226609cb8797537779ea0cd9e3971fbe0929971edf"
+        "sha256": "81847694d811a9ceac450de6f0d8a50741503efdb6edf0eeb483e66ec1fe65f0"
       },
       "files": [
         {
@@ -453,8 +453,8 @@
         },
         {
           "path": "assets/references.json",
-          "bytes": 21085,
-          "sha256": "db834fb06b819c1de8d7c5cde4fbd0d5c0ceded9a3375b1c334aeb73b03931ca"
+          "bytes": 22560,
+          "sha256": "b0b7948f442f23050aa968511688d06f52cac3d3308d724b42dbb0ad0b96de5d"
         },
         {
           "path": "references/genai-ai-fit.md",
@@ -523,8 +523,8 @@
         },
         {
           "path": "scripts/assessment_report.py",
-          "bytes": 185642,
-          "sha256": "030c3d5924be2684adbbbb67e17f7225885775456f1ff272cbed1f3240b2e428"
+          "bytes": 185817,
+          "sha256": "2de30de9288f94410075965ae964accfdb5188f2ddc240fdd4b95888c1104fdc"
         },
         {
           "path": "scripts/benefits.py",

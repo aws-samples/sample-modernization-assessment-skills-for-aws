@@ -648,11 +648,17 @@ class Supplement:
             plans.append(self.plan("secretsmanager", "describe-secret", "--secret-id", secret, locator="metadata only; no GetSecretValue"))
         if typed("rds.cluster") or typed("rds.instance") or typed("dynamodb.table") or by_type.get("AWS::EFS::FileSystem"):
             plans += [self.plan("backup", "list-backup-plans"), self.plan("backup", "list-protected-resources")]
+        # Account default for new EBS volumes (nodes, Karpenter, EBS CSI volumes created without an explicit setting)
+        if typed("ec2.instance") or typed("eks.cluster") or typed("ec2.volume"):
+            plans.append(self.plan("ec2", "get-ebs-encryption-by-default", locator="account and region default for new EBS volumes"))
         # Containers registry
         repos = [p.rsplit("/", 1)[-1] if p.startswith("arn:") else p for p in phys("AWS::ECR::Repository")]
         if repos:
             plans.append(self.plan("ecr", "describe-repositories", "--repository-names", *repos))
             for repo in repos:
+                # LifecyclePolicyNotFoundException (status not_found) means the repository has no lifecycle policy
+                plans.append(self.plan("ecr", "get-lifecycle-policy", "--repository-name", repo, origin=repo,
+                                       locator="lifecycle policy rules (whether old images expire)"))
                 plans.append(self.plan("ecr", "describe-images", "--repository-name", repo, "--max-items", "20", complete=False,
                                        locator="up to 20 images"))
         # Delivery
@@ -860,6 +866,10 @@ class Supplement:
                     for ng in data.get("nodegroups", [])]
         elif op == ("eks", "describe-nodegroup") and (data.get("nodegroup") or {}).get("nodeRole"):
             out += self.role_plans(data["nodegroup"]["nodeRole"], ids)
+        elif op == ("eks", "list-access-entries"):
+            out += [self.plan("eks", "list-associated-access-policies", "--cluster-name", args[1], "--principal-arn", principal, origin=principal,
+                              locator="access policies of one access entry", resource_ids=ids)
+                    for principal in (data.get("accessEntries") or [])[:20]]
         elif op == ("eks", "list-addons"):
             out += [self.plan("eks", "describe-addon", "--cluster-name", args[1], "--addon-name", a, resource_ids=ids)
                     for a in data.get("addons", [])]

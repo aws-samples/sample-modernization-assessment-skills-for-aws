@@ -144,6 +144,19 @@ def evaluate_platform(emit, resources, evidence, scoped, now=None):
         elif ok(det):
             details = [obs(det, f"detector:{i}") for i in ids]
             features = sorted({f.get("Name") for d in details if d for f in d.get("Features", []) if f.get("Status") == "ENABLED"})
+            # Detection without alerts: findings are only seen when someone opens the console.
+            rules = [r for r in typed("events.rule") if r["region"] == det["region"]]
+            if typed("events.bus") and any(b["region"] == det["region"] for b in typed("events.bus")):
+                routed = [r for r in rules if r["attributes"].get("State") == "ENABLED"
+                          and any(src in str(r["attributes"].get("EventPattern") or "") for src in ("aws.guardduty", "aws.securityhub"))]
+                emit("GUARDDUTY_ALERTING", "Security", det, "PASS" if routed else "WARN",
+                     (f"EventBridge rule(s) {', '.join(r['name'] for r in routed[:3])} route GuardDuty or Security Hub findings in {det['region']}." if routed else
+                      f"GuardDuty is on in {det['region']} but no enabled EventBridge rule matches GuardDuty or Security Hub findings, so a finding is seen only "
+                      "when someone opens the console."),
+                     "Consider an EventBridge rule on `source: aws.guardduty` (and `aws.securityhub` when it aggregates findings) for the severities the team acts on, "
+                     "sending to an SNS topic with a subscriber or to the incident tool; Security Hub automation rules can filter first.",
+                     "https://docs.aws.amazon.com/guardduty/latest/ug/guardduty_findings_eventbridge.html", weight=2, severity="MEDIUM", target=target,
+                     evidence=list(dict.fromkeys(det["evidence_ids"] + [r["evidence_ids"][0] for r in (routed or rules) if r["evidence_ids"]])))
             emit("GUARDDUTY_ENABLED", "Security", det, "PASS",
                  f"GuardDuty detector enabled in {det['region']}" + (f"; protections on: {', '.join(features[:6])}." if features else "."),
                  f"Keep GuardDuty enabled and review which protection plans the workload needs. {plans_text}",
