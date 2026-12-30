@@ -303,6 +303,10 @@
    "title": "EKS Best Practices: Running highly-available applications",
    "url": "https://docs.aws.amazon.com/eks/latest/best-practices/application.html"
   },
+  "eks_bp_iam": {
+   "title": "EKS Best Practices: Identity and Access Management",
+   "url": "https://docs.aws.amazon.com/eks/latest/best-practices/identity-and-access-management.html"
+  },
   "eks_bp_pod_security": {
    "title": "EKS Best Practices: Pod Security",
    "url": "https://docs.aws.amazon.com/eks/latest/best-practices/pod-security.html"
@@ -606,6 +610,30 @@
   ],
   "K8S_REMOVED_API_VERSION": [
    "eks_bp_upgrades"
+  ],
+  "K8S_CAPABILITIES_DROP": [
+   "eks_bp_pod_security"
+  ],
+  "K8S_SECCOMP_PROFILE": [
+   "eks_bp_pod_security"
+  ],
+  "K8S_READONLY_ROOT_FS": [
+   "eks_bp_pod_security"
+  ],
+  "K8S_SERVICE_ACCOUNT_TOKEN": [
+   "eks_bp_iam"
+  ],
+  "K8S_DEFAULT_SERVICE_ACCOUNT": [
+   "eks_bp_iam"
+  ],
+  "K8S_POD_SECURITY_ADMISSION": [
+   "eks_bp_pod_security"
+  ],
+  "K8S_NAMESPACE_QUOTA": [
+   "eks_bp_application"
+  ],
+  "EKS_NODE_IMDS_HOP_LIMIT": [
+   "eks_bp_iam"
   ]
  }
 }

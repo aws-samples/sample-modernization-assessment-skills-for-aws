@@ -136,6 +136,12 @@ def workload(user_data_state="running"):
         instance("i-ops", "ops-bastion", az="us-east-1b"),
         instance("i-asg", "web", tags=[("aws:autoscaling:groupName", "web-asg")]),
         instance("i-node", "node", tags=[("aws:eks:cluster-name", "k1"), ("aws:autoscaling:groupName", "eks-ng")]),
+        dict(instance("i-node2", "node2", tags=[("aws:eks:cluster-name", "k1"), ("karpenter.sh/nodepool", "default")]),
+             attributes=dict(instance("i-node2", "node2", tags=[("aws:eks:cluster-name", "k1"), ("karpenter.sh/nodepool", "default")])["attributes"],
+                             MetadataOptions={"HttpTokens": "required", "HttpPutResponseHopLimit": 2, "HttpEndpoint": "enabled"})),
+        dict(instance("i-node3", "node3", tags=[("aws:eks:cluster-name", "k1")]),
+             attributes=dict(instance("i-node3", "node3", tags=[("aws:eks:cluster-name", "k1")])["attributes"],
+                             MetadataOptions={"HttpTokens": "required", "HttpPutResponseHopLimit": 1, "HttpEndpoint": "enabled"})),
         instance("i-off", "old", state="stopped"),
         instance("i-spot", "spot-worker", tags=[("aws:ec2spot:fleet-request-id", "sfr-1")]),
         instance("i-chat", "chat", profile=PROFILE),
@@ -309,6 +315,15 @@ class StaticRules(unittest.TestCase):
         self.assertEqual((ops["status"], ops["severity"]), ("WARN", "LOW"))
         self.assertIn("administration host", ops["observation"])
         self.assertEqual(self.one("EC2_SINGLE_INSTANCE_NO_ASG", rid("ec2.instance", "i-asg"))["status"], "PASS")
+
+    def test_eks_node_imds_hop_limit_lets_pods_reach_the_node_role(self):
+        wide = self.one("EKS_NODE_IMDS_HOP_LIMIT", rid("ec2.instance", "i-node2"))
+        self.assertEqual((wide["status"], wide["severity"], wide["pillar"]), ("WARN", "MEDIUM", "Security"))
+        self.assertIn("hop limit 2", wide["observation"])
+        self.assertEqual(self.one("EKS_NODE_IMDS_HOP_LIMIT", rid("ec2.instance", "i-node3"))["status"], "PASS")
+        judged = {c["resource_id"] for c in self.checks("EKS_NODE_IMDS_HOP_LIMIT")}
+        self.assertNotIn(rid("ec2.instance", "i-chat"), judged, "not an EKS node")
+        self.assertNotIn(rid("ec2.instance", "i-node"), judged, "no MetadataOptions collected")
         judged = {c["resource_id"] for c in self.checks("EC2_SINGLE_INSTANCE_NO_ASG")}
         self.assertNotIn(rid("ec2.instance", "i-node"), judged, "EKS nodes are judged by their node group")
         self.assertNotIn(rid("ec2.instance", "i-off"), judged, "only running instances")

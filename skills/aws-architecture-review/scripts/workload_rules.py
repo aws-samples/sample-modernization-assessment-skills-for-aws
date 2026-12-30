@@ -494,6 +494,20 @@ def evaluate_workload(emit, resources, evidence, scoped, outside=None, context=N
              "https://docs.aws.amazon.com/eks/latest/userguide/autoscaling.html", severity="MEDIUM", evidence=[call["id"]],
              target=ng.get("nodegroupArn") or ng.get("nodegroupName"))
 
+    # EKS nodes: an IMDS hop limit above 1 lets pods (not only the node) reach the node role's credentials.
+    for node in [i for i in typed("ec2.instance") if running(i) and is_eks_node(i["attributes"])]:
+        options = node["attributes"].get("MetadataOptions") or {}
+        hops = options.get("HttpPutResponseHopLimit")
+        if options.get("HttpEndpoint") == "disabled" or not isinstance(hops, int):
+            continue
+        emit("EKS_NODE_IMDS_HOP_LIMIT", "Security", node, "WARN" if hops > 1 else "PASS",
+             f"{instance_label(node)}: IMDS response hop limit {hops}" + (", so a pod on the node can reach the instance metadata service and "
+             "use the node role's credentials." if hops > 1 else "; only the node itself reaches the instance metadata service."),
+             "Consider a hop limit of 1 in the launch template or Karpenter EC2NodeClass (metadataOptions.httpPutResponseHopLimit) once every pod "
+             "that calls AWS has its own role through EKS Pod Identity or IRSA; pods with hostNetwork still reach IMDS. The change applies to new nodes.",
+             "https://docs.aws.amazon.com/eks/latest/best-practices/identity-and-access-management.html#_restrict_access_to_the_instance_profile_assigned_to_the_worker_node",
+             severity="MEDIUM", subject=f"IMDS reachable from pods on {instance_label(node)}")
+
     # AWS Backup coverage for databases in scope.
     plans = evidence.records("backup", "list-backup-plans")
     protected = evidence.records("backup", "list-protected-resources")

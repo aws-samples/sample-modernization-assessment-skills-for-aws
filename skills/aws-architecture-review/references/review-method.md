@@ -1,6 +1,6 @@
 # Assessment method
 
-The starter helper checks public administrative SG ports, IMDSv2, EBS encryption/attachment, RDS public access/encryption/backups/resilience, S3 BPA, DynamoDB PITR, CloudTrail logging and log retention; `workload_rules.py` adds the workload checks (TLS listeners, IAM wildcards, alarm targets, ECR/ECS/EKS settings, ElastiCache, Aurora, secrets rotation, Bedrock governance, autoscaling, backup plans, CI gates, Graviton, observability); `platform_rules.py` (2.1.5) adds account posture, lifecycle and edge rules listed in SKILL.md step 3; `software.py` adds the software checks below (vulnerable packages, scan coverage, container settings, EKS insights and add-ons, runtime and AWS SDK support). Configuration alone does not establish performance, complete cost/sustainability posture, recovery-test success or operating procedures.
+The starter helper checks public administrative SG ports, IMDSv2, EBS encryption/attachment, RDS public access/encryption/backups/resilience, S3 BPA, DynamoDB PITR, CloudTrail logging and log retention; `workload_rules.py` adds the workload checks (TLS listeners, IAM wildcards, alarm targets, ECR/ECS/EKS settings including the IMDS hop limit of EKS nodes, ElastiCache, Aurora, secrets rotation, Bedrock governance, autoscaling, backup plans, CI gates, Graviton, observability); `platform_rules.py` (2.1.5) adds account posture, lifecycle and edge rules listed in SKILL.md step 3; `software.py` adds the software checks below (vulnerable packages, scan coverage, container settings, EKS insights and add-ons, runtime and AWS SDK support). Configuration alone does not establish performance, complete cost/sustainability posture, recovery-test success or operating procedures.
 
 | Pillar | Assess | Additional evidence |
 |---|---|---|
@@ -74,12 +74,19 @@ are software components of kind `k8s.image` (above), so their vulnerabilities an
 | `K8S_AUTOSCALING` | Performance Efficiency (related Cost Optimization) | WARN LOW: a multi-replica Deployment or StatefulSet no HPA targets (an input for the specialist); PASS; UNKNOWN when HPAs were not readable. |
 | `K8S_PRIVILEGED_CONTAINER` | Security | FAIL HIGH: a privileged container or a hostPath volume in a user workload; PASS. |
 | `K8S_HOST_NAMESPACE` | Security | WARN MEDIUM: hostNetwork, hostPID or hostIPC; PASS. |
-| `K8S_PRIVILEGE_ESCALATION` | Security | WARN MEDIUM: allowPrivilegeEscalation set to true; PASS. |
+| `K8S_PRIVILEGE_ESCALATION` | Security | WARN MEDIUM: allowPrivilegeEscalation set to true; WARN LOW: not set to false (Linux allows escalation by default); PASS. |
+| `K8S_CAPABILITIES_DROP` | Security | WARN LOW: containers that do not drop ALL Linux capabilities; PASS. |
+| `K8S_SECCOMP_PROFILE` | Security | WARN LOW: containers without a RuntimeDefault or Localhost seccomp profile on the pod or the container; PASS. |
+| `K8S_READONLY_ROOT_FS` | Security | WARN LOW: containers with a writable root file system (the restricted Pod Security Standard does not check it); PASS. |
+| `K8S_SERVICE_ACCOUNT_TOKEN` | Security | WARN LOW: pods that mount a Kubernetes API token while neither the pod nor its ServiceAccount sets automountServiceAccountToken: false; PASS; UNKNOWN when ServiceAccounts were not readable. |
+| `K8S_DEFAULT_SERVICE_ACCOUNT` | Security | WARN LOW: workloads running as the namespace's default ServiceAccount; PASS. |
+| `K8S_POD_SECURITY_ADMISSION` | Security | WARN MEDIUM: application namespaces without a `pod-security.kubernetes.io/enforce` label of baseline or restricted; PASS. |
+| `K8S_NAMESPACE_QUOTA` | Reliability | WARN LOW: application namespaces with neither a ResourceQuota nor a LimitRange; PASS. |
 | `K8S_RUN_AS_NON_ROOT` | Security | WARN MEDIUM: runAsUser 0 or runAsNonRoot false; WARN LOW: neither runAsNonRoot nor a non-zero runAsUser set; PASS. |
 | `K8S_IMAGE_TAG` | Security | WARN LOW: images referenced by `latest` or without a tag or digest; PASS. |
 | `K8S_IMAGE_REGISTRY` | Security | WARN LOW: images from public registries outside Amazon ECR (Docker Hub, Quay, GitHub, registry.k8s.io, ...); ECR Public and private registries pass. |
 | `K8S_LOAD_BALANCER_SCHEME` | Security | WARN MEDIUM: a LoadBalancer Service that is internet-facing (scheme annotation, or the matching load balancer's Scheme in the inventory) or has no internal annotation; PASS when all are internal. |
-| `K8S_NETWORK_POLICY` | Security | WARN LOW: a namespace with user workloads and no NetworkPolicy; PASS; UNKNOWN when NetworkPolicies were not readable. |
+| `K8S_NETWORK_POLICY` | Security | WARN LOW: a namespace with user workloads and no NetworkPolicy, or with policies but no default-deny ingress policy (empty podSelector, Ingress, no ingress rule); PASS; UNKNOWN when NetworkPolicies were not readable. |
 | `K8S_REMOVED_API_VERSION` | Operational Excellence | WARN MEDIUM: objects whose last kubectl apply or served apiVersion is not served in the cluster's next minor version (`kubernetes_removed_apis` in `assets/lifecycle-tables.json`, from the Kubernetes deprecation guide); PASS; NOT_APPLICABLE without apply records. EKS upgrade insights (`EKS_UPGRADE_INSIGHTS`) judge the API calls; this rule judges the manifests. |
 
 Use a host-derived snapshot for [SSH/SSM evidence](../../aws-as-is-analysis/references/host-inspection.md). Deployed package/dependency/path metadata is a clue, not proof of vulnerable versions, compatibility, database schemas or traffic. Preserve host partial coverage and remote-execution side effects.

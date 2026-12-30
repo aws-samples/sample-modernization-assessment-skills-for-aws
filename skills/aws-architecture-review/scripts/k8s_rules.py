@@ -19,14 +19,27 @@ the workloads it concerns; 04-review/kubernetes.json records the facts per workl
   K8S_AUTOSCALING           Performance Efficiency  WARN LOW: a multi-replica Deployment or StatefulSet no HPA targets
   K8S_PRIVILEGED_CONTAINER  Security      FAIL HIGH: a privileged container or a hostPath volume in a user workload
   K8S_HOST_NAMESPACE        Security      WARN MEDIUM: hostNetwork, hostPID or hostIPC
-  K8S_PRIVILEGE_ESCALATION  Security      WARN MEDIUM: allowPrivilegeEscalation set to true
+  K8S_PRIVILEGE_ESCALATION  Security      WARN MEDIUM: allowPrivilegeEscalation set to true; WARN LOW: not set to false (the
+                                          default allows it unless the container drops CAP_SYS_ADMIN and is not privileged)
+  K8S_CAPABILITIES_DROP     Security      WARN LOW: containers that do not drop ALL Linux capabilities
+  K8S_SECCOMP_PROFILE       Security      WARN LOW: containers without a RuntimeDefault or Localhost seccomp profile (pod or
+                                          container securityContext)
+  K8S_READONLY_ROOT_FS      Security      WARN LOW: containers whose root file system is writable (the restricted Pod Security
+                                          Standard does not check this)
+  K8S_SERVICE_ACCOUNT_TOKEN Security      WARN LOW: pods that mount a Kubernetes API token although neither the pod nor its
+                                          ServiceAccount sets automountServiceAccountToken: false
+  K8S_DEFAULT_SERVICE_ACCOUNT Security    WARN LOW: workloads that run as the namespace's default ServiceAccount
+  K8S_POD_SECURITY_ADMISSION Security     WARN MEDIUM: application namespaces without a pod-security.kubernetes.io/enforce label
+                                          of baseline or restricted
+  K8S_NAMESPACE_QUOTA       Reliability   WARN LOW: application namespaces without a ResourceQuota or a LimitRange
   K8S_RUN_AS_NON_ROOT       Security      WARN MEDIUM: runAsUser 0 or runAsNonRoot false; WARN LOW: neither runAsNonRoot nor a
                                           non-zero runAsUser is set (the image's user decides, root unless it sets USER)
   K8S_IMAGE_TAG             Security      WARN LOW: images referenced by `latest` or without a tag or digest
   K8S_IMAGE_REGISTRY        Security      WARN LOW: images pulled from public registries outside Amazon ECR
   K8S_LOAD_BALANCER_SCHEME  Security      WARN MEDIUM: a Service of type LoadBalancer that is internet-facing (annotation or the
                                           matching load balancer in the inventory) or carries no internal annotation
-  K8S_NETWORK_POLICY        Security      WARN LOW: a namespace with user workloads and no NetworkPolicy
+  K8S_NETWORK_POLICY        Security      WARN LOW: a namespace with user workloads and no NetworkPolicy, or policies but none
+                                          that denies ingress by default (an empty podSelector with Ingress and no ingress rule)
   K8S_REMOVED_API_VERSION   Operational Excellence  WARN MEDIUM: objects whose manifest (the apiVersion of the last
                                           `kubectl apply`) or served version is removed in the cluster's version or the next
                                           minor (assets/lifecycle-tables.json kubernetes_removed_apis); EKS upgrade insights
@@ -45,7 +58,10 @@ REMOVED = TABLES.get("kubernetes_removed_apis") or {"apis": []}
 OPERATION = "kubectl-get-export"
 RULES = ("K8S_SINGLE_REPLICA", "K8S_DISRUPTION_BUDGET", "K8S_HEALTH_PROBES", "K8S_ZONE_SPREAD", "K8S_RESOURCE_REQUESTS", "K8S_MEMORY_LIMITS",
          "K8S_AUTOSCALING", "K8S_PRIVILEGED_CONTAINER", "K8S_HOST_NAMESPACE", "K8S_PRIVILEGE_ESCALATION", "K8S_RUN_AS_NON_ROOT",
-         "K8S_IMAGE_TAG", "K8S_IMAGE_REGISTRY", "K8S_LOAD_BALANCER_SCHEME", "K8S_NETWORK_POLICY", "K8S_REMOVED_API_VERSION")
+         "K8S_IMAGE_TAG", "K8S_IMAGE_REGISTRY", "K8S_LOAD_BALANCER_SCHEME", "K8S_NETWORK_POLICY", "K8S_REMOVED_API_VERSION",
+         "K8S_CAPABILITIES_DROP", "K8S_SECCOMP_PROFILE", "K8S_READONLY_ROOT_FS", "K8S_SERVICE_ACCOUNT_TOKEN", "K8S_DEFAULT_SERVICE_ACCOUNT",
+         "K8S_POD_SECURITY_ADMISSION", "K8S_NAMESPACE_QUOTA")
+PSA_ENFORCE = "pod-security.kubernetes.io/enforce"
 ZONE_KEYS = {"topology.kubernetes.io/zone", "failure-domain.beta.kubernetes.io/zone"}
 PUBLIC_REGISTRIES = {"docker.io", "registry-1.docker.io", "index.docker.io", "quay.io", "ghcr.io", "gcr.io", "registry.k8s.io", "k8s.gcr.io",
                      "mcr.microsoft.com", "registry.gitlab.com", "docker.elastic.co", "nvcr.io"}
@@ -63,6 +79,10 @@ URL = {
     "probes": "https://kubernetes.io/docs/tasks/configure-pod-container/configure-liveness-readiness-startup-probes/",
     "pss": "https://kubernetes.io/docs/concepts/security/pod-security-standards/",
     "netpol": "https://kubernetes.io/docs/concepts/services-networking/network-policies/",
+    "psa": "https://kubernetes.io/docs/concepts/security/pod-security-admission/",
+    "seccomp": "https://kubernetes.io/docs/tutorials/security/seccomp/",
+    "sa_token": "https://kubernetes.io/docs/tasks/configure-pod-container/configure-service-account/",
+    "quota": "https://kubernetes.io/docs/concepts/policy/resource-quotas/",
     "images": "https://kubernetes.io/docs/concepts/containers/images/",
     "deprecation": "https://kubernetes.io/docs/reference/using-api/deprecation-guide/",
 }
@@ -204,10 +224,14 @@ def container_facts(c, pod, defaults):
     user = ctx.get("runAsUser", pctx.get("runAsUser"))
     non_root = ctx.get("runAsNonRoot", pctx.get("runAsNonRoot"))
     root = "explicit" if user == 0 or non_root is False else ("ok" if non_root is True or (isinstance(user, int) and user > 0) else "unset")
+    seccomp = ((ctx.get("seccompProfile") or {}).get("type") or (pctx.get("seccompProfile") or {}).get("type"))
+    drops = [str(d).upper() for d in ((ctx.get("capabilities") or {}).get("drop") or [])]
     return {"name": c.get("name"), "image": c.get("image"), "cpu_request": requested("cpu"), "memory_request": requested("memory"),
             "memory_limit": quantity(limits.get("memory")) or quantity(limit_default.get("memory")),
             "readiness": bool(c.get("readinessProbe")), "liveness": bool(c.get("livenessProbe")),
-            "privileged": ctx.get("privileged") is True, "escalation": ctx.get("allowPrivilegeEscalation") is True, "root": root}
+            "privileged": ctx.get("privileged") is True, "escalation": ctx.get("allowPrivilegeEscalation") is True, "root": root,
+            "escalation_unset": ctx.get("allowPrivilegeEscalation") is not False and ctx.get("allowPrivilegeEscalation") is not True,
+            "seccomp": seccomp in ("RuntimeDefault", "Localhost"), "drop_all": "ALL" in drops, "readonly_root": ctx.get("readOnlyRootFilesystem") is True}
 
 
 def facts(call, document, cluster, run_scope, resources):
@@ -224,6 +248,8 @@ def facts(call, document, cluster, run_scope, resources):
     pdbs = k8s.items(document, "poddisruptionbudgets")
     accounts = {((s.get("metadata") or {}).get("namespace"), (s.get("metadata") or {}).get("name")): (s.get("metadata") or {}).get("annotations") or {}
                 for s in k8s.items(document, "serviceaccounts")}
+    account_automount = {((s.get("metadata") or {}).get("namespace"), (s.get("metadata") or {}).get("name")): s.get("automountServiceAccountToken")
+                         for s in k8s.items(document, "serviceaccounts")}
     nodes = node_facts(document)
     rows = []
     for w in k8s.workloads(document, include):
@@ -257,6 +283,11 @@ def facts(call, document, cluster, run_scope, resources):
             "privileged": [c["name"] for c in main + init if c["privileged"]], "host_path": [v.get("path") or v.get("name") for v in volumes],
             "host_namespaces": [k for k in ("hostNetwork", "hostPID", "hostIPC") if spec.get(k) is True],
             "escalation": [c["name"] for c in main + init if c["escalation"]],
+            "escalation_unset": [c["name"] for c in main + init if c["escalation_unset"] and not c["privileged"]],
+            "capabilities_kept": [c["name"] for c in main + init if not c["drop_all"]],
+            "seccomp_missing": [c["name"] for c in main + init if not c["seccomp"]],
+            "writable_root": [c["name"] for c in main if not c["readonly_root"]],
+            "token_mounted": spec.get("automountServiceAccountToken") is not False and account_automount.get((ns, account)) is not False,
             "root_explicit": [c["name"] for c in main if c["root"] == "explicit"], "root_unset": [c["name"] for c in main if c["root"] == "unset"],
             "applied_api_version": (w["object"].get("moda") or {}).get("applied_api_version"), "finding_ids": []})
     namespaces = []
@@ -265,8 +296,15 @@ def facts(call, document, cluster, run_scope, resources):
     names = sorted({(n.get("metadata") or {}).get("name") for n in k8s.items(document, "namespaces")} | {r["namespace"] for r in rows})
     for ns in [n for n in names if n]:
         count = lambda objs: sum(1 for o in objs if (o.get("metadata") or {}).get("namespace") == ns)  # noqa: E731
+        ns_obj = next((n for n in k8s.items(document, "namespaces") if (n.get("metadata") or {}).get("name") == ns), {})
+        labels = (ns_obj.get("metadata") or {}).get("labels") or {}
+        policies = [o for o in netpols if (o.get("metadata") or {}).get("namespace") == ns]
+        deny = any(not ((o.get("spec") or {}).get("podSelector") or {}).get("matchLabels") and not ((o.get("spec") or {}).get("podSelector") or {}).get("matchExpressions")
+                   and "Ingress" in ((o.get("spec") or {}).get("policyTypes") or ["Ingress"]) and (o.get("spec") or {}).get("ingressRules") == 0 for o in policies)
         namespaces.append({"name": ns, "user": k8s.user_namespace(ns, include), "workloads": sum(1 for r in rows if r["namespace"] == ns),
-                           "network_policies": count(netpols), "resource_quotas": count(quotas), "limit_ranges": count(ranges)})
+                           "network_policies": count(netpols), "resource_quotas": count(quotas), "limit_ranges": count(ranges),
+                           "default_deny": deny if all("ingressRules" in (o.get("spec") or {}) for o in policies) else None,
+                           "pod_security": {k.rsplit("/", 1)[-1]: v for k, v in labels.items() if k.startswith("pod-security.kubernetes.io/")} if ns_obj else None})
     lbs = {str((r.get("attributes") or {}).get("DNSName") or "").lower(): r for r in resources if r["type"] in ("elbv2.load-balancer", "elb.load-balancer")}
     balancers = []
     for s in services:
@@ -472,11 +510,48 @@ def judge(emit, doc, document, cluster, call, run_scope):
           "Consider removing hostNetwork, hostPID and hostIPC from application pods; they see the node's interfaces and processes.",
           [URL["pod_security"], URL["pss"]], 2, "MEDIUM", hostns, subject=f"{len(hostns)} workloads in host namespaces in {label}")
     escalate = [r for r in rows if r["escalation"]]
-    check("K8S_PRIVILEGE_ESCALATION", "Security", "WARN" if escalate else "PASS",
-          (f"{label}: allowPrivilegeEscalation is true in {plain(r['namespace'] + '/' + r['name'] for r in escalate)}, so a process can gain more privileges than its parent."
-           if escalate else f"{label}: no user workload sets allowPrivilegeEscalation: true."),
+    escalate_unset = [r for r in rows if r["escalation_unset"] and r not in escalate]
+    check("K8S_PRIVILEGE_ESCALATION", "Security", "WARN" if escalate or escalate_unset else "PASS",
+          (f"{label}: " + (f"allowPrivilegeEscalation is true in {plain(r['namespace'] + '/' + r['name'] for r in escalate)}, so a process can gain more privileges than its parent"
+                           if escalate else "") + ("; " if escalate and escalate_unset else "")
+           + (f"allowPrivilegeEscalation is not set to false in {len(escalate_unset)} workloads ({plain(r['namespace'] + '/' + r['name'] for r in escalate_unset)}), "
+              "and Linux allows escalation by default" if escalate_unset else "") + "."
+           if escalate or escalate_unset else f"{label}: every container sets allowPrivilegeEscalation: false."),
           "Consider `allowPrivilegeEscalation: false` with `capabilities: drop: [ALL]` in each container's securityContext (the restricted Pod "
-          "Security Standard).", [URL["pod_security"], URL["pss"]], 2, "MEDIUM", escalate, subject=f"{len(escalate)} workloads allowing privilege escalation in {label}")
+          "Security Standard).", [URL["pod_security"], URL["pss"]], 2, "MEDIUM" if escalate else "LOW", escalate + escalate_unset,
+          subject=f"{len(escalate) + len(escalate_unset)} workloads allowing privilege escalation in {label}")
+    for rule, key, what, fix, url in (
+            ("K8S_CAPABILITIES_DROP", "capabilities_kept", "do not drop all Linux capabilities, so the container runtime's default set stays "
+             "(including NET_RAW, which lets a process craft packets)", "Consider `capabilities: drop: [ALL]` in each container's securityContext and "
+             "adding back only what the process needs (for example NET_BIND_SERVICE).", URL["pss"]),
+            ("K8S_SECCOMP_PROFILE", "seccomp_missing", "run without a seccomp profile, so every system call the kernel offers is open to them",
+             "Consider `seccompProfile: {type: RuntimeDefault}` in the pod securityContext; the container runtime's default profile blocks the "
+             "system calls container escapes rely on and rarely affects applications.", URL["seccomp"]),
+            ("K8S_READONLY_ROOT_FS", "writable_root", "have a writable root file system, so a compromised process can change binaries and drop tools; "
+             "the restricted Pod Security Standard does not check this", "Consider `readOnlyRootFilesystem: true` with an emptyDir volume for the "
+             "paths the application writes (/tmp, caches); enforce it with a policy engine, since Pod Security Admission does not.", URL["pod_security"])):
+        flagged = [r for r in rows if r[key]]
+        check(rule, "Security", "WARN" if flagged else "PASS",
+              (f"{label}: {len(flagged)} of {total} workloads have containers that {what} ({plain(r['namespace'] + '/' + r['name'] for r in flagged)})."
+               if flagged else f"{label}: every container of the {scope_text} is set for this."),
+              fix, [URL["pod_security"], url], 1, "LOW", flagged, subject=f"{len(flagged)} workloads in {label}: {rule.replace('K8S_', '').replace('_', ' ').lower()}")
+    if readable.get("serviceaccounts", False):
+        tokens = [r for r in rows if r["token_mounted"]]
+        check("K8S_SERVICE_ACCOUNT_TOKEN", "Security", "WARN" if tokens else "PASS",
+              (f"{label}: {len(tokens)} of {total} workloads mount a Kubernetes API token (neither the pod nor its ServiceAccount sets "
+               f"automountServiceAccountToken: false): {plain(r['namespace'] + '/' + r['name'] for r in tokens)}. A process that breaks out of the "
+               "application can use the token against the API server." if tokens else f"{label}: no user workload mounts an API token it does not ask for."),
+              "Consider `automountServiceAccountToken: false` on the ServiceAccount or pod of every workload that does not call the Kubernetes API; "
+              "workloads that do call it keep the token with a Role limited to what they read.", [URL["pod_security"], URL["sa_token"]], 1, "LOW", tokens,
+              subject=f"{len(tokens)} workloads mounting an API token in {label}")
+        defaults = [r for r in rows if r["service_account"] == "default"]
+        check("K8S_DEFAULT_SERVICE_ACCOUNT", "Security", "WARN" if defaults else "PASS",
+              (f"{label}: {len(defaults)} of {total} workloads run as the namespace's default ServiceAccount ({plain(r['namespace'] + '/' + r['name'] for r in defaults)}); "
+               "a RoleBinding to `default` then reaches every pod of the namespace." if defaults else f"{label}: every user workload runs as its own ServiceAccount."),
+              "Consider one ServiceAccount per application, so its Kubernetes RBAC and its Pod Identity or IRSA role belong to that application only.",
+              [URL["pod_security"], URL["sa_token"]], 1, "LOW", defaults, subject=f"{len(defaults)} workloads on the default ServiceAccount in {label}")
+    else:
+        unknown("K8S_SERVICE_ACCOUNT_TOKEN", "Security", "serviceaccounts", "which pods mount an API token")
     explicit = [r for r in rows if r["root_explicit"]]
     unset = [r for r in rows if r["root_unset"] and r not in explicit]
     check("K8S_RUN_AS_NON_ROOT", "Security", "WARN" if explicit or unset else "PASS",
@@ -521,15 +596,42 @@ def judge(emit, doc, document, cluster, call, run_scope):
     user_ns = [n for n in doc["namespaces"] if n["user"] and n["workloads"]]
     if user_ns and readable.get("networkpolicies", False):
         open_ns = [n for n in user_ns if not n["network_policies"]]
-        check("K8S_NETWORK_POLICY", "Security", "WARN" if open_ns else "PASS",
-              (f"{label}: namespaces with workloads and no NetworkPolicy: {plain(n['name'] for n in open_ns)}; every pod in the cluster can reach "
-               "their pods." if open_ns else f"{label}: every namespace with user workloads has at least one NetworkPolicy."),
+        allow_only = [n for n in user_ns if n["network_policies"] and n.get("default_deny") is False]
+        check("K8S_NETWORK_POLICY", "Security", "WARN" if open_ns or allow_only else "PASS",
+              (f"{label}: " + (f"namespaces with workloads and no NetworkPolicy: {plain(n['name'] for n in open_ns)}; every pod in the cluster can reach "
+                               "their pods" if open_ns else "")
+               + ("; " if open_ns and allow_only else "") + (f"namespaces with policies but no default-deny ingress policy: {plain(n['name'] for n in allow_only)}; "
+                                                             "pods no policy selects stay open" if allow_only else "") + "."
+               if open_ns or allow_only else f"{label}: every namespace with user workloads has a NetworkPolicy"
+               + (" and a default-deny ingress policy." if all(n.get("default_deny") for n in user_ns) else ".")),
               "Consider a default-deny NetworkPolicy per application namespace with explicit allows for the paths the workload needs; on EKS the VPC "
               "CNI enforces them once network policy is turned on in the add-on.", [URL["network"], URL["netpol"]], 1, "LOW",
-              [r for r in rows if r["namespace"] in {n["name"] for n in open_ns}], target_text=f"Kubernetes namespaces in {label}",
-              subject=f"{len(open_ns)} namespaces without network policy in {label}")
+              [r for r in rows if r["namespace"] in {n["name"] for n in open_ns + allow_only}], target_text=f"Kubernetes namespaces in {label}",
+              subject=f"{len(open_ns) + len(allow_only)} namespaces without default-deny network policy in {label}")
     elif user_ns:
         unknown("K8S_NETWORK_POLICY", "Security", "networkpolicies", "network isolation between namespaces", f"Kubernetes namespaces in {label}")
+    labelled = [n for n in user_ns if n.get("pod_security") is not None]
+    if labelled:
+        weak = [n for n in labelled if (n["pod_security"] or {}).get("enforce") not in ("baseline", "restricted")]
+        check("K8S_POD_SECURITY_ADMISSION", "Security", "WARN" if weak else "PASS",
+              (f"{label}: {len(weak)} of {len(labelled)} application namespaces enforce no Pod Security Standard ({plain(n['name'] + ' (' + ((n['pod_security'] or {}).get('enforce') or 'no label') + ')' for n in weak)}); "
+               "each deployment then decides its own pod security settings." if weak else
+               f"{label}: every application namespace enforces the baseline or restricted Pod Security Standard."),
+              "Consider `pod-security.kubernetes.io/enforce: restricted` on application namespaces: first on those whose pods already comply "
+              "(running pods stay, new pods that violate it are refused), then on the others after their pod settings are fixed; "
+              "`warn` and `audit` labels show the violations first.", [URL["pod_security"], URL["psa"]], 2, "MEDIUM",
+              [r for r in rows if r["namespace"] in {n["name"] for n in weak}], target_text=f"Kubernetes namespaces in {label}",
+              subject=f"{len(weak)} namespaces without Pod Security Admission in {label}")
+    if user_ns and readable.get("resourcequotas", False) and readable.get("limitranges", False):
+        unbounded = [n for n in user_ns if not n["resource_quotas"] and not n["limit_ranges"]]
+        check("K8S_NAMESPACE_QUOTA", "Reliability", "WARN" if unbounded else "PASS",
+              (f"{label}: {len(unbounded)} of {len(user_ns)} application namespaces have neither a ResourceQuota nor a LimitRange "
+               f"({plain(n['name'] for n in unbounded)}); one namespace can take the capacity of the others." if unbounded else
+               f"{label}: every application namespace has a ResourceQuota or a LimitRange."),
+              "Consider a ResourceQuota per application namespace and a LimitRange with default requests and limits, so a runaway deployment "
+              "is bounded by its namespace.", [URL["quota"], URL["application"]], 1, "LOW",
+              [r for r in rows if r["namespace"] in {n["name"] for n in unbounded}], target_text=f"Kubernetes namespaces in {label}",
+              subject=f"{len(unbounded)} namespaces without quotas in {label}", related=["Security", "Cost Optimization"])
 
     # Operational excellence
     hits, applied = removed_hits(document, include_namespaces(run_scope), doc["kube_version"])

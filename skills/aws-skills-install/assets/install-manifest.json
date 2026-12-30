@@ -218,10 +218,10 @@
     {
       "name": "aws-as-is-analysis",
       "source": "skills/aws-as-is-analysis",
-      "digest": "433c1b111e8f17fbbf35ffbe47e96477da84c2dac7df681b7dd2b37ed583b91d",
+      "digest": "47e6a80c5632f4619aae36c47e247e8c9e6c24339824c11d96efcef8a3a3e9d8",
       "stamp": {
         "package": "moda-skills",
-        "sha256": "433c1b111e8f17fbbf35ffbe47e96477da84c2dac7df681b7dd2b37ed583b91d"
+        "sha256": "47e6a80c5632f4619aae36c47e247e8c9e6c24339824c11d96efcef8a3a3e9d8"
       },
       "files": [
         {
@@ -266,8 +266,8 @@
         },
         {
           "path": "scripts/_k8s_probe.py",
-          "bytes": 28024,
-          "sha256": "5607e0910ea1df1abe135002c1aa4987c5a0969553a8dae9284f8a747b3b51b4"
+          "bytes": 28756,
+          "sha256": "eb9c577418ebdfca34f9086b98ac96f77e6fcc4327012c36d55b481755753201"
         },
         {
           "path": "scripts/as_is_digest.py",
@@ -319,16 +319,16 @@
     {
       "name": "aws-architecture-review",
       "source": "skills/aws-architecture-review",
-      "digest": "f8fab96a870a84345aebfb69cc289a9b244fdb5ddd1110f566b2e1523898c9eb",
+      "digest": "17b58571ce0e452e9041ff902748b9cad85a309d7001114e5a808e05c685eb06",
       "stamp": {
         "package": "moda-skills",
-        "sha256": "f8fab96a870a84345aebfb69cc289a9b244fdb5ddd1110f566b2e1523898c9eb"
+        "sha256": "17b58571ce0e452e9041ff902748b9cad85a309d7001114e5a808e05c685eb06"
       },
       "files": [
         {
           "path": "SKILL.md",
-          "bytes": 14045,
-          "sha256": "540eb44e4925df5300b0cd8b62a5971b3dcb891514fe5488a70174f8c4a17773"
+          "bytes": 14344,
+          "sha256": "87706d7d55013a67b5bb32d3e1bbadaf6822d349e2abeaff1daefb540b336fa3"
         },
         {
           "path": "agents/openai.yaml",
@@ -342,8 +342,8 @@
         },
         {
           "path": "assets/references.json",
-          "bytes": 21085,
-          "sha256": "db834fb06b819c1de8d7c5cde4fbd0d5c0ceded9a3375b1c334aeb73b03931ca"
+          "bytes": 21732,
+          "sha256": "40c722d1048bb9122efacd1677f1fd85f283c2161ff9cdbbf5e5b37ff6e0d629"
         },
         {
           "path": "references/diagram-workflow.md",
@@ -352,8 +352,8 @@
         },
         {
           "path": "references/review-method.md",
-          "bytes": 19525,
-          "sha256": "dcca3d7c29e054763e38bd0233cf4b70a989d27684a20fa9e8a9897a22696839"
+          "bytes": 20802,
+          "sha256": "28568862214b2baf427df4560a49adc31d9227f156f17da61a21425cf5ef81b9"
         },
         {
           "path": "references/service-screener.md",
@@ -382,8 +382,8 @@
         },
         {
           "path": "scripts/k8s_rules.py",
-          "bytes": 44682,
-          "sha256": "2bfcfe4911492f85edc6c8d17437d9ca4b2d63ec8c1925818c8827e4e522edcd"
+          "bytes": 56239,
+          "sha256": "2bb010e292313edd097f4a3aafdcea560c5a01d764803e23dbc041728af4ca48"
         },
         {
           "path": "scripts/platform_rules.py",
@@ -407,18 +407,18 @@
         },
         {
           "path": "scripts/workload_rules.py",
-          "bytes": 68322,
-          "sha256": "b9ca06be9f01e383b3675acac1495ea0bdd66923e41579ce007dda17e1b0dd62"
+          "bytes": 69692,
+          "sha256": "4dcbae284aaafbe154e2a0792380f63f11fb06a3453900d4b5627cd7ad89f7c3"
         }
       ]
     },
     {
       "name": "aws-modernization-pathway",
       "source": "skills/aws-modernization-pathway",
-      "digest": "4db62a169afbfb3b95d4b4226609cb8797537779ea0cd9e3971fbe0929971edf",
+      "digest": "34164d6e2278070bc9a82f85a3b30c9db7cb0fa7e19f5a88d287ba790f0a9559",
       "stamp": {
         "package": "moda-skills",
-        "sha256": "4db62a169afbfb3b95d4b4226609cb8797537779ea0cd9e3971fbe0929971edf"
+        "sha256": "34164d6e2278070bc9a82f85a3b30c9db7cb0fa7e19f5a88d287ba790f0a9559"
       },
       "files": [
         {
@@ -453,8 +453,8 @@
         },
         {
           "path": "assets/references.json",
-          "bytes": 21085,
-          "sha256": "db834fb06b819c1de8d7c5cde4fbd0d5c0ceded9a3375b1c334aeb73b03931ca"
+          "bytes": 21732,
+          "sha256": "40c722d1048bb9122efacd1677f1fd85f283c2161ff9cdbbf5e5b37ff6e0d629"
         },
         {
           "path": "references/genai-ai-fit.md",

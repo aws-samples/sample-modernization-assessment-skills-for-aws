@@ -260,6 +260,14 @@ def message_status(state, counts):
     return out
 
 
+def rule_count(spec, direction):
+    """Rules of a NetworkPolicy in one direction; idempotent, so a sanitized export sanitizes to itself."""
+    key = direction + "Rules"
+    if isinstance(spec.get(direction), list):
+        return len(spec[direction])
+    return spec[key] if isinstance(spec.get(key), int) and not isinstance(spec.get(key), bool) else 0
+
+
 def reduce_object(obj, counts):
     """The sanitized, reduced form of one object; None for kinds the export does not keep."""
     kind = check_kind(obj)
@@ -332,7 +340,9 @@ def reduce_object(obj, counts):
         out["spec"] = dict(pick(spec, ("minAvailable", "maxUnavailable", "unhealthyPodEvictionPolicy")), selector=selector(spec.get("selector")))
         out["status"] = pick(status, ("currentHealthy", "desiredHealthy", "disruptionsAllowed", "expectedPods"))
     elif kind == "NetworkPolicy":
-        out["spec"] = dict(pick(spec, ("policyTypes",)), podSelector=selector(spec.get("podSelector")) or {})
+        # rule counts only (the peers and ports stay out): enough to tell a default-deny policy from an allow
+        out["spec"] = dict(pick(spec, ("policyTypes",)), podSelector=selector(spec.get("podSelector")) or {},
+                           ingressRules=rule_count(spec, "ingress"), egressRules=rule_count(spec, "egress"))
     elif kind == "ResourceQuota":
         out["spec"] = {"hard": {str(k): str(v) for k, v in (spec.get("hard") or {}).items()}}
     elif kind == "LimitRange":
@@ -341,6 +351,8 @@ def reduce_object(obj, counts):
                                   for x in spec.get("limits") or [] if isinstance(x, dict)]}
     elif kind == "ServiceAccount":
         out["metadata"] = pick(meta, ("name", "namespace", "annotations"))  # names and annotations only
+        if isinstance(obj.get("automountServiceAccountToken"), bool):
+            out["automountServiceAccountToken"] = obj["automountServiceAccountToken"]
         out.pop("moda", None)
     elif kind == "Node":
         out["metadata"] = pick(meta, ("name", "labels", "creationTimestamp"))
