@@ -303,6 +303,18 @@
    "title": "EKS Best Practices: Running highly-available applications",
    "url": "https://docs.aws.amazon.com/eks/latest/best-practices/application.html"
   },
+  "ebs_default_encryption": {
+   "title": "Amazon EBS encryption by default",
+   "url": "https://docs.aws.amazon.com/ebs/latest/userguide/encryption-by-default.html"
+  },
+  "ecr_lifecycle": {
+   "title": "Automate the cleanup of images by using lifecycle policies in Amazon ECR",
+   "url": "https://docs.aws.amazon.com/AmazonECR/latest/userguide/LifecyclePolicies.html"
+  },
+  "guardduty_eventbridge": {
+   "title": "Processing GuardDuty findings with Amazon EventBridge",
+   "url": "https://docs.aws.amazon.com/guardduty/latest/ug/guardduty_findings_eventbridge.html"
+  },
   "eks_bp_iam": {
    "title": "EKS Best Practices: Identity and Access Management",
    "url": "https://docs.aws.amazon.com/eks/latest/best-practices/identity-and-access-management.html"
@@ -634,6 +646,19 @@
   ],
   "EKS_NODE_IMDS_HOP_LIMIT": [
    "eks_bp_iam"
+  ],
+  "EKS_CLUSTER_ADMIN_ACCESS": [
+   "eks_bp_iam"
+  ],
+  "EBS_DEFAULT_ENCRYPTION": [
+   "ebs_default_encryption"
+  ],
+  "ECR_LIFECYCLE_POLICY": [
+   "eks_bp_image_security",
+   "ecr_lifecycle"
+  ],
+  "GUARDDUTY_ALERTING": [
+   "guardduty_eventbridge"
   ]
  }
 }

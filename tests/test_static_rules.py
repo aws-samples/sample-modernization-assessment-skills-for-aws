@@ -253,6 +253,20 @@ def workload(user_data_state="running"):
         {"id": "s0023", "service": "logs", "operation": "describe-log-streams", "arguments": ["--log-group-name", "/app/worker"], "data": {"logStreams": []}},
         {"id": "s0024", "service": "logs", "operation": "describe-log-streams", "arguments": ["--log-group-name", "/app/chat"], "data": {"logStreams": []}},
         {"id": "s0025", "service": "sns", "operation": "list-subscriptions-by-topic", "arguments": ["--topic-arn", TOPIC], "data": {"Subscriptions": []}},
+        {"id": "s0026", "service": "ec2", "operation": "get-ebs-encryption-by-default", "arguments": [], "data": {"EbsEncryptionByDefault": False}},
+        {"id": "s0027", "service": "ecr", "operation": "get-lifecycle-policy", "arguments": ["--repository-name", "app/api"],
+         "data": {"repositoryName": "app/api", "lifecyclePolicyText": "{\"rules\": []}"}},
+        {"id": "s0028", "service": "ecr", "operation": "get-lifecycle-policy", "arguments": ["--repository-name", "json/api"], "status": "not_found",
+         "error_code": "LifecyclePolicyNotFoundException"},
+        {"id": "s0029", "service": "eks", "operation": "list-associated-access-policies", "arguments": ["--cluster-name", "k1", "--principal-arn", f"arn:aws:iam::{ACCOUNT}:role/Ops"],
+         "data": {"clusterName": "k1", "principalArn": f"arn:aws:iam::{ACCOUNT}:role/Ops", "associatedAccessPolicies": [
+             {"policyArn": "arn:aws:eks::aws:cluster-access-policy/AmazonEKSClusterAdminPolicy", "accessScope": {"type": "cluster"}}]}},
+        {"id": "s0030", "service": "eks", "operation": "list-associated-access-policies", "arguments": ["--cluster-name", "k1", "--principal-arn", f"arn:aws:iam::{ACCOUNT}:role/Deploy"],
+         "data": {"clusterName": "k1", "principalArn": f"arn:aws:iam::{ACCOUNT}:role/Deploy", "associatedAccessPolicies": [
+             {"policyArn": "arn:aws:eks::aws:cluster-access-policy/AmazonEKSClusterAdminPolicy", "accessScope": {"type": "cluster"}}]}},
+        {"id": "s0031", "service": "eks", "operation": "list-associated-access-policies", "arguments": ["--cluster-name", "k1", "--principal-arn", f"arn:aws:iam::{ACCOUNT}:role/Dev"],
+         "data": {"clusterName": "k1", "principalArn": f"arn:aws:iam::{ACCOUNT}:role/Dev", "associatedAccessPolicies": [
+             {"policyArn": "arn:aws:eks::aws:cluster-access-policy/AmazonEKSEditPolicy", "accessScope": {"type": "namespace", "namespaces": ["app"]}}]}},
     ]
     return resources, calls
 
@@ -262,6 +276,11 @@ def write_snapshot(root, resources, calls):
     (root / "raw").mkdir(parents=True, exist_ok=True)
     records = []
     for call in calls:
+        if call.get("status", "ok") != "ok":  # a failed call keeps no raw file (for example not_found)
+            records.append({"id": call["id"], "service": call["service"], "operation": call["operation"], "region": call.get("region", REGION),
+                            "arguments": call.get("arguments", []), "status": call["status"], "error_code": call.get("error_code"), "raw_path": None,
+                            "sha256": None, "resource_ids": call.get("resource_ids", []), "provenance": {"origin": "workload"}})
+            continue
         body = json.dumps(call["data"]).encode()
         path = f"raw/{call['id']}.json"
         (root / path).write_bytes(body)
@@ -315,6 +334,18 @@ class StaticRules(unittest.TestCase):
         self.assertEqual((ops["status"], ops["severity"]), ("WARN", "LOW"))
         self.assertIn("administration host", ops["observation"])
         self.assertEqual(self.one("EC2_SINGLE_INSTANCE_NO_ASG", rid("ec2.instance", "i-asg"))["status"], "PASS")
+
+    def test_account_ebs_default_ecr_lifecycle_and_eks_admin_access(self):
+        ebs = self.checks("EBS_DEFAULT_ENCRYPTION")
+        self.assertEqual([(c["status"], c["severity"]) for c in ebs], [("WARN", "MEDIUM")])
+        self.assertIn("off in us-east-1", ebs[0]["observation"])
+        self.assertEqual(self.one("ECR_LIFECYCLE_POLICY", "app/api")["status"], "PASS")
+        missing = self.one("ECR_LIFECYCLE_POLICY", "json/api")
+        self.assertEqual((missing["status"], missing["severity"]), ("WARN", "LOW"))
+        admin = self.checks("EKS_CLUSTER_ADMIN_ACCESS")
+        self.assertEqual([c["status"] for c in admin], ["WARN"])
+        self.assertIn("2 principals hold cluster-wide administrator access (Ops, Deploy)", admin[0]["observation"])
+        self.assertNotIn("Dev", admin[0]["observation"], "a namespace-scoped edit policy is not cluster admin")
 
     def test_eks_node_imds_hop_limit_lets_pods_reach_the_node_role(self):
         wide = self.one("EKS_NODE_IMDS_HOP_LIMIT", rid("ec2.instance", "i-node2"))

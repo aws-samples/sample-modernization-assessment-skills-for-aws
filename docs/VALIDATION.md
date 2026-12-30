@@ -265,3 +265,31 @@ turn recorded 17 of 436 credits, and `/moda-skill report` afterwards added the w
 entry; the corrected report shows 436.24 credits over 391 requests, the figure Kiro's own status line reports.
 
 **203 tests passed.**
+
+## EKS security checks from the EKS best practices
+
+Prompted by a 44-item EKS security checklist written against the EKS Best Practices Guide. The review now also judges:
+
+- From the Kubernetes export (`k8s`), with no new call: capabilities not dropped, missing seccomp profiles, writable root
+  file systems, mounted API tokens, workloads on the default ServiceAccount, namespaces without a Pod Security Admission
+  enforce label, namespaces without quotas or LimitRanges. Privilege escalation left unset is now flagged too, at LOW.
+  Namespaces with policies but no default-deny ingress policy are flagged as well. The sanitizer keeps the rule counts of
+  NetworkPolicies and the token setting of ServiceAccounts, idempotently.
+- From the AWS API:
+  - the IMDS hop limit of EKS nodes;
+  - EBS encryption by default (`ec2 get-ebs-encryption-by-default`);
+  - ECR lifecycle policies (`ecr get-lifecycle-policy`);
+  - principals with cluster-wide EKS admin access (`eks list-associated-access-policies`);
+  - GuardDuty without an EventBridge rule that routes its findings.
+
+  The new calls are read-only metadata calls that `ReadOnlyAccess` allows and the guard approves.
+
+On the shopnow snapshot (us-east-1, 7 stacks) the new AWS-side rules found:
+- both EKS nodes at hop limit 2;
+- EBS encryption by default off;
+- four ECR repositories without a lifecycle policy;
+- two principals with cluster admin;
+- GuardDuty on with no alert route.
+
+The review grew from 159 to 168 checks. The Kubernetes-side rules were checked with fixtures, including a hardened
+namespace where every one passes; shopnow was not assessed with an export.

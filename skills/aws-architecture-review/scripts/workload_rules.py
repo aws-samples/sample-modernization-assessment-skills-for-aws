@@ -783,6 +783,61 @@ def evaluate_workload(emit, resources, evidence, scoped, outside=None, context=N
                  "so other hosts in the same subnets cannot connect. Keeping a CIDR rule is reasonable for clients outside AWS, such as an on-premises network over VPN.",
                  url, weight=3, severity="HIGH" if public else "MEDIUM")
 
+    # Account default for new EBS volumes.
+    for call in evidence.records("ec2", "get-ebs-encryption-by-default"):
+        on = (evidence.data(call) or {}).get("EbsEncryptionByDefault")
+        if on is None:
+            continue
+        region = call.get("region")
+        emit("EBS_DEFAULT_ENCRYPTION", "Security", None, "PASS" if on else "WARN",
+             (f"EBS encryption by default is on in {region}; new volumes are encrypted whatever the launch template says." if on else
+              f"EBS encryption by default is off in {region}; a node group, Karpenter node class or EBS CSI StorageClass that omits `encrypted` creates unencrypted volumes."),
+             "Consider turning on EBS encryption by default in each Region the workload uses: it applies to new volumes only, changes nothing that runs, "
+             "and closes the gap left by launch templates and StorageClasses without an encryption setting.",
+             "https://docs.aws.amazon.com/ebs/latest/userguide/encryption-by-default.html", severity="MEDIUM", evidence=[call["id"]],
+             target=f"EBS default encryption · {region}", enablement="enabled" if on else "not_enabled")
+
+    # ECR lifecycle policies (a repository without one keeps every image, including old vulnerable ones).
+    lifecycle = [c for c in evidence.calls.values() if c.get("service") == "ecr" and c.get("operation") == "get-lifecycle-policy"
+                 and c.get("status") in ("ok", "not_found")]
+    for call in lifecycle:
+        name = evidence.arg(call, "--repository-name")
+        repo = next((r for r in typed("ecr.repository") if (r["attributes"].get("repositoryName") or r["name"]) == name), None)
+        if repo is None or excluded("ecr.repository", name):
+            continue
+        has = call["status"] == "ok"
+        emit("ECR_LIFECYCLE_POLICY", "Security", repo, "PASS" if has else "WARN",
+             f"{name}: " + ("a lifecycle policy expires old images." if has else "no lifecycle policy, so every pushed image stays, "
+                                                                                  "including old ones with known vulnerabilities that can still be pulled."),
+             "Consider a lifecycle policy that keeps the images a rollback needs (for example the last 20 tagged) and expires untagged ones after a few days.",
+             "https://docs.aws.amazon.com/AmazonECR/latest/userguide/LifecyclePolicies.html", severity="LOW", evidence=repo["evidence_ids"] + [call["id"]],
+             related_pillars=["Cost Optimization"])
+
+    # EKS principals with cluster-wide administrator access.
+    admins = {}
+    for call in evidence.records("eks", "list-associated-access-policies"):
+        cluster_name = evidence.arg(call, "--cluster-name")
+        if excluded("eks.cluster", cluster_name) or record_outside(call):
+            continue
+        data = evidence.data(call) or {}
+        if any(str(p.get("policyArn", "")).endswith(("/AmazonEKSClusterAdminPolicy", "/AmazonEKSAdminPolicy")) and (p.get("accessScope") or {}).get("type") == "cluster"
+               for p in data.get("associatedAccessPolicies") or []):
+            admins.setdefault(cluster_name, []).append((data.get("principalArn") or evidence.arg(call, "--principal-arn"), call["id"]))
+    for cluster_name in sorted({evidence.arg(c, "--cluster-name") for c in evidence.records("eks", "list-associated-access-policies")} - {None}):
+        if excluded("eks.cluster", cluster_name):
+            continue
+        eks = next((r for r in typed("eks.cluster") if (r["attributes"].get("name") or r["native_id"]) == cluster_name), None)
+        found = admins.get(cluster_name, [])
+        names = [str(a).rsplit("/", 1)[-1] for a, _ in found]
+        emit("EKS_CLUSTER_ADMIN_ACCESS", "Security", eks, "WARN" if len(found) > 1 else "PASS",
+             (f"{cluster_name}: {len(found)} principals hold cluster-wide administrator access ({', '.join(names[:5])}); each one can read every Secret "
+              "and change every workload." if len(found) > 1 else
+              f"{cluster_name}: {len(found)} principal holds cluster-wide administrator access{(' (' + names[0] + ')') if names else ''}."),
+             "Consider keeping cluster-wide admin to one break-glass role and the deployment role, and giving people namespace-scoped access policies "
+             "(AmazonEKSEditPolicy or AmazonEKSViewPolicy on their namespaces) through IAM Identity Center roles.",
+             "https://docs.aws.amazon.com/eks/latest/userguide/access-policies.html", severity="LOW",
+             evidence=(eks["evidence_ids"] if eks else []) + [e for _, e in found], target=None if eks else cluster_name)
+
     # EKS access entries and secrets encryption.
     for call in evidence.records("eks", "list-access-entries"):
         cluster_name = evidence.arg(call, "--cluster-name")

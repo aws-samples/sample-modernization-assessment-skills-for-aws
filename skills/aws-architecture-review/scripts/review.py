@@ -388,7 +388,10 @@ def evaluate(inventory, manifest, calls, root=None, scoped=None, run_scope=None,
         workload_rules.evaluate_workload(emit, resources, records, kept, outside=outside if scoped is not None else set(),
                                          context={"environment": (run_scope or {}).get("environment"), "inventory": inventory,
                                                   "truncations": manifest.get("truncations") or []})
-    platform_rules.evaluate_platform(emit, resources, records, kept)
+    # Finding routing is account-wide: the EventBridge rules that carry GuardDuty or Security Hub findings belong to no
+    # workload, so the platform rules see them even outside the scope (they judge only that routing).
+    routing = [r for r in inventory["resources"] if r["type"] in ("events.bus", "events.rule") and r["id"] not in kept]
+    platform_rules.evaluate_platform(emit, resources + routing, records, kept)
     doc = software.evaluate(emit, resources, records, kept, include_namespaces=k8s_rules.include_namespaces(run_scope))
     if facts is not None:
         facts.update(doc)

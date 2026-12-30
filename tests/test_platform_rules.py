@@ -254,6 +254,24 @@ class PlatformRules(unittest.TestCase):
         self.assertEqual(by_rule["HEALTH_OPEN_EVENTS"]["status"], "UNKNOWN")
         self.assertNotIn("TRUSTED_ADVISOR_FLAGGED", by_rule)
 
+    def test_guardduty_findings_need_an_alert_route(self):
+        detector = {"Status": "ENABLED", "Features": []}
+        calls = [{"id": "e1", "service": "guardduty", "operation": "list-detectors", "data": {"DetectorIds": ["d1"]}},
+                 {"id": "e2", "service": "events", "operation": "list-rules", "data": {"Rules": []}}]
+        det = res("guardduty.detector", ACCOUNT, {"DetectorIds": ["d1"]}, ["e1"], collection={"status": "ok", "error_code": None},
+                  observations={"detector:d1": {"status": "ok", "data": detector}})
+        bus = res("events.bus", "default", {"Name": "default"}, ["e2"])
+        other = res("events.rule", "arn:r1", {"Name": "ecs", "State": "ENABLED", "EventPattern": '{"source": ["aws.ecs"]}'}, ["e2"], name="ecs")
+        by_rule, _ = self.evaluate([det, bus, other], calls)
+        self.assertEqual((by_rule["GUARDDUTY_ALERTING"]["status"], by_rule["GUARDDUTY_ALERTING"]["severity"]), ("WARN", "MEDIUM"))
+        self.assertIn("seen only when someone opens the console", by_rule["GUARDDUTY_ALERTING"]["observation"])
+        route = res("events.rule", "arn:r2", {"Name": "gd-findings", "State": "ENABLED", "EventPattern": '{"source": ["aws.guardduty"]}'}, ["e2"], name="gd-findings")
+        by_rule, _ = self.evaluate([det, bus, other, route], calls)
+        self.assertEqual(by_rule["GUARDDUTY_ALERTING"]["status"], "PASS")
+        self.assertIn("gd-findings", by_rule["GUARDDUTY_ALERTING"]["observation"])
+        by_rule, _ = self.evaluate([det], calls[:1])
+        self.assertNotIn("GUARDDUTY_ALERTING", by_rule, "without the EventBridge listing nothing is judged")
+
     def test_cost_explorer_visibility_rule(self):
         bill = {"ResultsByTime": []}
         # not enabled yet -> WARN with a suggestion; readable -> PASS with the trend
